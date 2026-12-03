@@ -140,9 +140,9 @@ export const PLANAR_FRAG = /* glsl */ `
     vec2 edge = smoothstep( vec2( 0.0 ), vec2( 0.04 ), ruv ) * ( 1.0 - smoothstep( vec2( 0.96 ), vec2( 1.0 ), ruv ) );
     float a = clamp( rc.a, 0.0, 1.0 ) * edge.x * edge.y;
     // polish: lift the mirror where Fresnel alone would lose it under the
-    // diffuse, less so toward grazing angles where it is strong already
+    // diffuse, easing off toward grazing angles where it is strong already
     float nv = saturate( dot( normal, geometryViewDir ) );
-    float gain = mix( 1.0, uReflGain, nv * nv );
+    float gain = mix( uReflGain, 1.0, pow( 1.0 - nv, 3.0 ) );
     radiance = mix( radiance, rc.rgb / max( rc.a, 1e-3 ) * gain, a );
   }
   #endif

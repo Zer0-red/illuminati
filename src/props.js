@@ -7,6 +7,8 @@ import { materials, portraitMaterial } from './materials.js';
 import { addCollider, addOccluder } from './collision.js';
 import { place, cloneModel, blobs, localTips, hideMaterial, bounds } from './models.js';
 import { owlGeometry, gildedMaterial, effigyGeometry, effigyMaterial } from './sculpt.js';
+import { sweep, sideToward, PROFILES } from './archi.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -347,51 +349,219 @@ export function painting(ctx, x, y, z, ry, opts, { w = 1.3, h = 1.7 } = {}) {
   b.add(plane, portraitMaterial(opts), mtx(x + fx * 0.105, y, z + fz * 0.105, 0, ry, 0));
 }
 
+let sootMat = null;
+function sootBrick() {
+  if (!sootMat) {
+    sootMat = materials().brick.clone();
+    sootMat.color = new THREE.Color(0x2a1e1a);
+  }
+  return sootMat;
+}
+
+// A carved marble chimneypiece in local space (x along the wall, y up, z
+// out of the wall from its face): a surround with a serpentine opening and a
+// tall frieze, console jambs, a moulded shelf, ormolu mounts, and inside it a
+// brick firebox with canted cheeks, a cast-iron fireback, firedogs and logs.
+function chimneypiece(W, h) {
+  return P(`chimney-${W}-${h}`, () => {
+    const OW = W - 1.0, OH = h * 0.62, TOP = h + 0.39, D = 0.38;
+    const out = { marble: [], gilt: [], brick: [], iron: [], soot: [], logs: [] };
+    const ext = (shape, depth, bevel = 0.02, seg = 3) => new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelSegments: seg, curveSegments: 18 });
+    // the surround: one piece, the opening cut up into it
+    const S = new THREE.Shape();
+    S.moveTo(-W / 2, 0);
+    S.lineTo(-W / 2, TOP);
+    S.lineTo(W / 2, TOP);
+    S.lineTo(W / 2, 0);
+    S.lineTo(OW / 2, 0);
+    S.lineTo(OW / 2, OH - 0.14);
+    S.quadraticCurveTo(OW / 2, OH, OW / 2 - 0.16, OH);
+    S.bezierCurveTo(OW * 0.2, OH, OW * 0.12, OH + 0.1, 0, OH + 0.1);
+    S.bezierCurveTo(-OW * 0.12, OH + 0.1, -OW * 0.2, OH, -OW / 2 + 0.16, OH);
+    S.quadraticCurveTo(-OW / 2, OH, -OW / 2, OH - 0.14);
+    S.lineTo(-OW / 2, 0);
+    S.closePath();
+    out.marble.push(ext(S, D, 0.022));
+    // console jambs: an S-curve in profile ending in a scroll under the shelf
+    const C = new THREE.Shape();
+    C.moveTo(D - 0.02, 0);
+    C.lineTo(D + 0.13, 0);
+    C.lineTo(D + 0.13, 0.1);
+    C.quadraticCurveTo(D + 0.13, 0.14, D + 0.1, 0.15);
+    C.bezierCurveTo(D + 0.06, 0.4, D + 0.06, 0.9, D + 0.1, TOP - 0.55);
+    C.bezierCurveTo(D + 0.14, TOP - 0.38, D + 0.17, TOP - 0.3, D + 0.15, TOP - 0.24);
+    C.quadraticCurveTo(D + 0.15, TOP - 0.2, D + 0.11, TOP - 0.2);
+    C.lineTo(D - 0.02, TOP - 0.2);
+    C.closePath();
+    for (const sx of [-1, 1]) {
+      const g = ext(C, 0.22, 0.014, 2);
+      g.rotateY(-Math.PI / 2);
+      g.translate(sx * (W / 2 - 0.2) + 0.11, 0, 0);
+      out.marble.push(g);
+      // a gilt rosette on the scroll
+      const r = new THREE.CylinderGeometry(0.045, 0.05, 0.03, 16).rotateX(Math.PI / 2);
+      r.translate(sx * (W / 2 - 0.2), TOP - 0.26, D + 0.17);
+      out.gilt.push(r);
+    }
+    // the shelf: a slab with a moulded edge on the front and both returns
+    const UP = new THREE.Vector3(0, 1, 0);
+    const shelfPath = [new THREE.Vector3(-W / 2 - 0.06, TOP, 0), new THREE.Vector3(-W / 2 - 0.06, TOP, D + 0.02), new THREE.Vector3(W / 2 + 0.06, TOP, D + 0.02), new THREE.Vector3(W / 2 + 0.06, TOP, 0)];
+    const cove = [];
+    for (let i = 0; i <= 8; i++) { const a = Math.PI - (i / 8) * Math.PI / 2; cove.push([0.075 + Math.cos(a) * 0.06, -0.18 + Math.sin(a) * 0.06]); }
+    const torus = [];
+    for (let i = 0; i <= 6; i++) { const a = -Math.PI / 2 + (i / 6) * Math.PI; torus.push([0.085 + Math.cos(a) * 0.022, -0.074 + Math.sin(a) * 0.022]); }
+    const shelfProfile = [[0, -0.21], [0.015, -0.21], ...cove, [0.085, -0.12], [0.085, -0.096], ...torus.slice(1), [0.15, -0.046], [0.158, -0.036], [0.16, 0.012], [0.152, 0.028], [0, 0.028]];
+    out.marble.push(sweep(shelfProfile, shelfPath, { up: UP, side: sideToward(shelfPath, UP, new THREE.Vector3(-W, TOP, 0.2)) }));
+    const plate = new THREE.BoxGeometry(W + 0.12, 0.03, D + 0.02);
+    plate.translate(0, TOP + 0.013, (D + 0.02) / 2);
+    out.marble.push(plate);
+    // an ormolu fillet round the frieze panel and a cartouche at its centre
+    const fy0 = OH + 0.22, fy1 = TOP - 0.32, fx = OW / 2 - 0.05;
+    const OUTZ = new THREE.Vector3(0, 0, 1);
+    const fr = [new THREE.Vector3(-fx, fy0, D + 0.02), new THREE.Vector3(-fx, fy1, D + 0.02), new THREE.Vector3(fx, fy1, D + 0.02), new THREE.Vector3(fx, fy0, D + 0.02)];
+    const fprof = PROFILES.frame.map(([a, b]) => [a * 0.55, b * 0.55]);
+    out.gilt.push(sweep(fprof, fr, { up: OUTZ, closed: true, side: sideToward(fr, OUTZ, new THREE.Vector3(0, (fy0 + fy1) / 2, D)) }));
+    const cy = (fy0 + fy1) / 2;
+    const oval = new THREE.Shape().absellipse(0, 0, 0.2, 0.13, 0, Math.PI * 2, false);
+    const cart = ext(oval, 0.012, 0.012, 2);
+    cart.translate(0, cy, D + 0.02);
+    out.gilt.push(cart);
+    // within it, the eye in its triangle
+    const tri = new THREE.Shape();
+    tri.moveTo(-0.1, -0.06); tri.lineTo(0.1, -0.06); tri.lineTo(0, 0.1); tri.closePath();
+    tri.holes.push(new THREE.Path().absellipse(0, -0.005, 0.042, 0.022, 0, Math.PI * 2, true));
+    const tg = ext(tri, 0.01, 0.006, 1);
+    tg.translate(0, cy, D + 0.052);
+    out.marble.push(tg);
+    const pupil = new THREE.SphereGeometry(0.014, 12, 8);
+    pupil.translate(0, cy - 0.005, D + 0.05);
+    out.gilt.push(pupil);
+    // swags hanging from the cartouche: a chain of gilt beads
+    for (const sx of [-1, 1]) {
+      for (let i = 1; i <= 9; i++) {
+        const t = i / 10;
+        const bx = sx * (0.2 + t * (fx - 0.32));
+        const by = cy + 0.02 - Math.sin(t * Math.PI) * 0.12;
+        const bead = new THREE.SphereGeometry(0.016 + 0.01 * Math.sin(t * Math.PI), 10, 8);
+        bead.scale(1.3, 1, 0.7);
+        bead.translate(bx, by, D + 0.03);
+        out.gilt.push(bead);
+      }
+    }
+    // the firebox: canted brick cheeks, a brick back and hearth, a sooty throat
+    const bw = OW / 2 - 0.13, fz = D - 0.01;
+    for (const sx of [-1, 1]) {
+      const g = new THREE.PlaneGeometry(1, OH + 0.12);
+      const len = Math.hypot(OW / 2 - bw, fz - 0.02);
+      g.scale(len, 1, 1);
+      g.rotateY(-sx * Math.atan2(fz - 0.02, OW / 2 - bw));
+      g.translate(sx * (OW / 2 + bw) / 2 - sx * 0.004, (OH + 0.12) / 2, (fz + 0.02) / 2);
+      out.brick.push(g);
+    }
+    const back = new THREE.PlaneGeometry(bw * 2, OH + 0.12);
+    back.translate(0, (OH + 0.12) / 2, 0.02);
+    out.brick.push(back);
+    const floorB = new THREE.PlaneGeometry(OW, fz).rotateX(-Math.PI / 2);
+    floorB.translate(0, 0.008, fz / 2);
+    out.brick.push(floorB);
+    const throat = new THREE.PlaneGeometry(OW, fz).rotateX(Math.PI / 2);
+    throat.translate(0, OH - 0.03, fz / 2);
+    out.soot.push(throat);
+    // the fireback: an arched iron plate with a raised border
+    const FB = new THREE.Shape();
+    const fw = bw * 0.82, fh = OH * 0.62;
+    FB.moveTo(-fw, 0); FB.lineTo(fw, 0); FB.lineTo(fw, fh * 0.7);
+    FB.quadraticCurveTo(fw, fh, 0, fh); FB.quadraticCurveTo(-fw, fh, -fw, fh * 0.7); FB.closePath();
+    const fb = ext(FB, 0.015, 0.012, 2);
+    fb.translate(0, 0.01, 0.026);
+    out.iron.push(fb);
+    const ring = new THREE.TorusGeometry(0.12, 0.012, 6, 32);
+    ring.translate(0, fh * 0.55, 0.06);
+    out.iron.push(ring);
+    // firedogs: an iron billet running back from a brass-capped upright
+    for (const sx of [-1, 1]) {
+      const x = sx * OW * 0.3;
+      const bar = new THREE.BoxGeometry(0.035, 0.035, fz - 0.06);
+      bar.translate(x, 0.1, (fz - 0.06) / 2 + 0.03);
+      out.iron.push(bar);
+      const post = new THREE.LatheGeometry([[0, 0], [0.05, 0], [0.05, 0.02], [0.025, 0.05], [0.02, 0.2], [0.035, 0.24], [0.02, 0.27], [0, 0.27]].map(([r, y]) => new THREE.Vector2(r, y)), 14);
+      post.translate(x, 0, fz + 0.02);
+      out.iron.push(post);
+      const ball = new THREE.SphereGeometry(0.045, 16, 12);
+      ball.translate(x, 0.31, fz + 0.02);
+      out.gilt.push(ball);
+      const urn = new THREE.LatheGeometry([[0, 0], [0.03, 0], [0.025, 0.03], [0.012, 0.05], [0, 0.06]].map(([r, y]) => new THREE.Vector2(r, y)), 12);
+      urn.translate(x, 0.35, fz + 0.02);
+      out.gilt.push(urn);
+    }
+    // logs: knotted, split, charred, laid across the dogs
+    const logAt = [[-0.04, 0.19, 0.15, 0.12, 1.25], [0.06, 0.2, 0.28, -0.08, 1.15], [0.0, 0.31, 0.22, 0.25, 1.0]];
+    logAt.forEach(([lx, ly, lz, yaw, len], k) => {
+      const g = new THREE.CylinderGeometry(0.068, 0.075, len * OW * 0.62, 12, 6);
+      const p = g.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+        const a = Math.atan2(z, x);
+        const r = 1 + 0.08 * Math.sin(a * 5 + k * 2 + y * 9) + 0.05 * Math.sin(a * 11 + y * 23) + (Math.abs(y) > 0.001 ? 0 : 0);
+        p.setXYZ(i, x * r, y, z * r);
+      }
+      g.computeVertexNormals();
+      g.rotateZ(Math.PI / 2);
+      g.rotateY(yaw);
+      g.translate(lx, ly, lz);
+      out.logs.push(g);
+    });
+    const res = {};
+    for (const [k, list] of Object.entries(out)) {
+      res[k] = list.length ? mergeGeometries(list.map((g) => {
+        const n = g.index ? g.toNonIndexed() : g;
+        for (const name of Object.keys(n.attributes)) if (!['position', 'normal', 'uv'].includes(name)) n.deleteAttribute(name);
+        return n;
+      })) : null;
+    }
+    return res;
+  });
+}
+
 export function fireplace(ctx, x, z, ry, { w = 2.6, h = 2.0 } = {}) {
   const m = materials();
   const b = ctx.b;
   const fx = Math.sin(ry), fz = Math.cos(ry);
   const c = Math.cos(ry), s = Math.sin(ry);
   const loc = (lx, lz) => [x + lx * c + lz * s, z - lx * s + lz * c];
-  // surround
-  for (const sx of [-1, 1]) {
-    const [px, pz] = loc(sx * (w / 2 - 0.2), 0.25);
-    b.add(worldBox(0.4, h, 0.5, 1), m.marbleWhite, mtx(px, h / 2, pz, 0, ry, 0));
-  }
-  const [tx, tz] = loc(0, 0.25);
-  b.add(worldBox(w, 0.45, 0.55, 1), m.marbleWhite, mtx(tx, h + 0.1, tz, 0, ry, 0));
-  const [mx, mz] = loc(0, 0.38);
-  b.add(worldBox(w + 0.4, 0.1, 0.8, 1), m.marbleBlack, mtx(mx, h + 0.37, mz, 0, ry, 0));
-  // firebox (black recess) and embers
-  const [ix, iz] = loc(0, 0.05);
-  b.add(new THREE.PlaneGeometry(w - 0.8, h - 0.1), m.void, mtx(ix, (h - 0.1) / 2, iz, 0, ry, 0));
-  const [ex, ez] = loc(0, 0.3);
-  b.add(worldBox(w - 1.0, 0.12, 0.35, 1), m.ember, mtx(ex, 0.08, ez, 0, ry, 0));
-  for (let i = 0; i < 4; i++) {
-    const [lx, lz] = loc((i - 1.5) * 0.28, 0.32);
-    b.put(G.cyl8(), m.blackWood, lx, 0.18, lz, ry + 0.3 * (i % 2 ? 1 : -1), 0, Math.PI / 2, 0.07, 0.9, 0.07);
-  }
+  const cp = chimneypiece(w, h);
+  const M = mtx(x, 0, z, 0, ry, 0);
+  b.add(cp.marble, m.marbleBlack, M); // black Belgian marble, the ormolu bright against it
+  b.add(cp.gilt, m.gold, M);
+  b.add(cp.brick, sootBrick(), M);
+  b.add(cp.iron, m.iron, M);
+  b.add(cp.soot, m.void, M);
+  b.add(cp.logs, m.blackWood, M);
+  const OW = w - 1.0;
+  // embers beneath the logs
+  const [ex, ez] = loc(0, 0.22);
+  b.add(worldBox(OW - 0.4, 0.03, 0.24, 1), m.ember, mtx(ex, 0.025, ez, 0, ry, 0));
   // the fire: noise-driven flame sheets turned to face the viewer, over a
   // bed of breathing coals
   const fm = fireMaterial(ctx.lights);
-  for (let i = 0; i < 3; i++) {
-    const [px, pz] = loc((i - 1) * (w - 1.3) * 0.3, 0.3 + (i % 2) * 0.06);
-    const fw = (w - 1.0) * (i === 1 ? 0.62 : 0.48), fh = i === 1 ? 1.05 : 0.8;
+  for (let i = 0; i < 5; i++) {
+    const [px, pz] = loc((i - 2) * OW * 0.14, 0.2 + (i % 2) * 0.05);
+    const fw = OW * (i === 2 ? 0.42 : 0.3), fh = i === 2 ? 0.95 : 0.55 + 0.12 * (i % 2);
     const g = new THREE.PlaneGeometry(fw, fh);
     g.translate(0, fh / 2, 0);
     const seed = new Float32Array(g.attributes.position.count).fill(i * 3.7 + Math.random());
     g.setAttribute('seed', new THREE.BufferAttribute(seed, 1));
     const fire = new THREE.Mesh(g, fm);
-    fire.position.set(px, 0.12, pz);
+    fire.position.set(px, 0.14, pz);
     fire.renderOrder = 4;
     ctx.group.add(fire);
   }
-  const coals = new THREE.Mesh(new THREE.PlaneGeometry(w - 1.05, 0.38, 1, 1), coalMaterial(ctx.lights));
-  const [cx0, cz0] = loc(0, 0.3);
-  coals.position.set(cx0, 0.145, cz0);
+  const coals = new THREE.Mesh(new THREE.PlaneGeometry(OW - 0.2, 0.3, 1, 1), coalMaterial(ctx.lights));
+  const [cx0, cz0] = loc(0, 0.2);
+  coals.position.set(cx0, 0.045, cz0);
   coals.rotation.set(-Math.PI / 2, ry, 0, 'YXZ');
   ctx.group.add(coals);
-  // on the mantel: a clock between two candlesticks
+// on the mantel: a clock between two candlesticks
   const [kx, kz] = loc(0, 0.42);
   place(ctx, 'mantel_clock_01', kx, h + 0.42, kz, ry, { width: 0.55 });
   for (const sx of [-1, 1]) {
@@ -400,13 +570,86 @@ export function fireplace(ctx, x, z, ry, { w = 2.6, h = 2.0 } = {}) {
     if (o) lightCandles(ctx, o, 0.035);
   }
   // hearth slab
-  const [hx, hz] = loc(0, 0.75);
-  b.add(worldBox(w + 0.4, 0.06, 0.9, 1), m.marbleBlack, mtx(hx, 0.03, hz, 0, ry, 0));
+  const [hx, hz] = loc(0, 0.84);
+  b.add(worldBox(w + 0.3, 0.04, 0.9, 1), m.marbleBlack, mtx(hx, 0.02, hz, 0, ry, 0));
   ctx.lights.addSource(ctx.room, V(x + fx * 1.25, 1.2, z + fz * 1.25), { color: 0xff6a20, intensity: 10, range: 9, flicker: 0.22, bias: 2, shadow: V(fx * 4, -0.5, fz * 4), haloAt: V(x + fx * 0.35, 0.55, z + fz * 0.35), halo: 0.45 });
   const hw = Math.abs(c) * w / 2 + Math.abs(s) * 0.55;
   const hd = Math.abs(s) * w / 2 + Math.abs(c) * 0.55;
   const [ccx, ccz] = loc(0, 0.25);
   addCollider(ccx - hw, ccz - hd, ccx + hw, ccz + hd);
+}
+
+// A curtain of pleated velvet `W` wide hanging from height `H`: regular
+// pleats at the pole, gathered toward the outer edge (`side`) by a tie-back
+// a third of the way up, falling free below it and pooling on the floor.
+function curtainGeometry(W, H, side) {
+  return P('curtain' + W + '-' + H.toFixed(2) + side, () => {
+    const NU = 56, NV = 44;
+    const pos = [], uv = [], idx = [];
+    for (let j = 0; j <= NV; j++) {
+      const v = j / NV; // 0 at the pole, 1 at the floor
+      const y = H * (1 - v);
+      const pinch = curtainPinch(1 - v);
+      const width = W * pinch;
+      for (let i = 0; i <= NU; i++) {
+        const u = i / NU;
+        const folds = 6;
+        // deeper folds where the cloth is gathered, flaring again at the hem
+        const amp = 0.035 + 0.075 * (1 - pinch) + 0.03 * Math.max(0, v - 0.85) / 0.15;
+        const ph = u * folds * Math.PI * 2 + v * 0.8 + Math.sin(u * 9.0) * 0.3;
+        const depth = amp * (0.5 + 0.5 * Math.sin(ph)) + 0.01 * Math.sin(ph * 2.3 + 1.1);
+        // the outer edge stays at the wall end; the inner edge is drawn back to the tie
+        const xu = side * (W * 0.5) - side * (u * width);
+        const pool = Math.max(0, v - 0.95) / 0.05; // the hem spreading on the floor
+        pos.push(xu - side * pool * 0.04 * u, Math.max(0.006, y - pool * 0.02), depth + pool * 0.1 * (0.6 + 0.4 * Math.sin(ph)));
+        uv.push(u * width * 3, v * H * 0.7);
+      }
+    }
+    const row = NU + 1;
+    for (let j = 0; j < NV; j++) for (let i = 0; i < NU; i++) {
+      const a = j * row + i, b2 = a + 1, c2 = a + row, d = c2 + 1;
+      if (side > 0) idx.push(a, c2, b2, b2, c2, d);
+      else idx.push(a, b2, c2, b2, d, c2);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  });
+}
+
+const CURTAIN_TIE = 0.36; // tie-back height as a fraction of the drop
+// width of a curtain at height fraction `hf`: full at the pole, gathered at the tie-back, freer below
+function curtainPinch(hf) {
+  const T = CURTAIN_TIE;
+  return hf > T ? 0.4 + 0.6 * Math.pow((hf - T) / (1 - T), 1.4) : 0.4 + 0.26 * Math.pow((T - hf) / T, 0.8);
+}
+
+// the cord that gathers it: a loop round the bunched cloth
+function curtainCord(W, H, side) {
+  return P('cord' + W + '-' + H.toFixed(2) + side, () => {
+    const wt = W * curtainPinch(CURTAIN_TIE);
+    const g = new THREE.TorusGeometry(1, 0.014, 6, 40);
+    g.scale(wt / 2 + 0.02, 0.07, 1);
+    g.rotateX(Math.PI / 2);
+    g.scale(1, 1, 1);
+    const pos = g.attributes.position;
+    for (let i = 0; i < pos.count; i++) pos.setZ(i, pos.getZ(i) * 0.75 + 0.045);
+    g.translate(side * (W / 2 - wt / 2), H * CURTAIN_TIE, 0);
+    g.computeVertexNormals();
+    return g;
+  });
+}
+
+let curtainMat = null;
+function curtainMaterial() {
+  if (!curtainMat) {
+    curtainMat = materials().velvet.clone();
+    curtainMat.side = THREE.DoubleSide;
+  }
+  return curtainMat;
 }
 
 export function tallWindow(ctx, x, z, ry, { w = 2, h = 5, y0 = 1.2, shaft = true } = {}) {
@@ -421,9 +664,22 @@ export function tallWindow(ctx, x, z, ry, { w = 2, h = 5, y0 = 1.2, shaft = true
   for (const sx of [-1, 1]) {
     b.add(worldBox(0.15, h, 0.18, 1), m.stoneWall, mtx(x + c * sx * (w / 2 + 0.07), y0 + h / 2, z - s * sx * (w / 2 + 0.07), 0, ry, 0));
   }
-  // heavy drapes
+  // heavy velvet drapes hung from a gilt pole, tied back, pooling on the floor
+  const top = y0 + h + 0.45;
+  const CW = 1.1;
   for (const sx of [-1, 1]) {
-    b.add(worldBox(0.5, h + 1.2, 0.12, 1), m.velvet, mtx(x + c * sx * (w / 2 + 0.3) + fx * 0.15, y0 + (h + 1.2) / 2 - 0.6, z - s * sx * (w / 2 + 0.3) + fz * 0.15, 0, ry, 0));
+    const M = mtx(x + c * sx * (w / 2) + fx * 0.22, 0, z - s * sx * (w / 2) + fz * 0.22, 0, ry, 0);
+    b.add(curtainGeometry(CW, top, sx), curtainMaterial(), M);
+    b.add(curtainCord(CW, top, sx), m.oldGold, M);
+    // the tie-back's tassel
+    const ty = top * CURTAIN_TIE;
+    const off = w / 2 + CW / 2 - CW * curtainPinch(CURTAIN_TIE) / 2;
+    b.put(P('curtainTassel', () => new THREE.LatheGeometry([[0, 0], [0.03, 0.01], [0.045, 0.05], [0.04, 0.12], [0.02, 0.16], [0.012, 0.2], [0, 0.21]].map(([r, yy]) => new THREE.Vector2(r, yy)), 12)), m.oldGold,
+      x + c * sx * off + fx * 0.32, ty - 0.26, z - s * sx * off + fz * 0.32, ry);
+  }
+  b.add(P('curtainPole', () => new THREE.CylinderGeometry(0.03, 0.03, 1, 12).rotateZ(Math.PI / 2)), m.oldGold, mtx(x + fx * 0.22, top + 0.04, z + fz * 0.22, 0, ry, 0, w + 1.5, 1, 1));
+  for (const sx of [-1, 1]) {
+    b.put(P('poleFinial', () => new THREE.SphereGeometry(0.055, 12, 10)), m.oldGold, x + c * sx * (w / 2 + 0.78) + fx * 0.22, top + 0.04, z - s * sx * (w / 2 + 0.78) + fz * 0.22);
   }
   if (shaft) {
     // Moonlight: the window swept into the room as a volume the scattering
@@ -493,15 +749,15 @@ function fireMaterial(lights) {
         vec2 warp = vec2(fbm(vec2(q.x * 3.0, q.y * 2.0 - t * 1.3)), fbm(vec2(q.x * 3.0 + 5.2, q.y * 2.0 - t * 1.1)));
         float lick = fbm(vec2(q.x * 5.0 + warp.x * 1.4, q.y * 3.2 - t * 2.4) + warp * 0.8);
         // tongues: several narrow flames rising from the logs
-        float tongues = 0.55 + 0.45 * sin(q.x * 19.0 + vSeed * 3.0 + sin(t * 1.7 + q.y * 4.0) * 1.2);
+        float tongues = pow(0.5 + 0.5 * sin(q.x * 17.0 + vSeed * 3.0 + sin(t * 1.7 + q.y * 4.0) * 1.2), 1.6);
         float width = mix(0.5, 0.05, pow(vUv.y, 0.75));
         float body = smoothstep(width, width * 0.25, abs(q.x + (warp.x - 0.5) * 0.35 * vUv.y));
-        float heat = body * (1.25 - vUv.y * 1.35) * mix(0.75, 1.15, tongues) + (lick - 0.5) * 1.1;
+        float heat = body * (1.25 - vUv.y * 1.35) * mix(0.45, 1.2, tongues) + (lick - 0.5) * 1.1 - vUv.y * 0.15;
         heat = clamp(heat * 1.5, 0.0, 1.0) * smoothstep(0.0, 0.06, vUv.y);
         vec3 col = vec3(1.0, 0.18, 0.02) * smoothstep(0.08, 0.4, heat)
                  + vec3(1.2, 0.55, 0.12) * smoothstep(0.35, 0.7, heat)
                  + vec3(1.0, 0.85, 0.55) * smoothstep(0.7, 1.0, heat);
-        gl_FragColor = vec4(col * 2.2, 1.0);
+        gl_FragColor = vec4(col * 1.45, 1.0);
       }`,
     transparent: true,
     depthWrite: false,

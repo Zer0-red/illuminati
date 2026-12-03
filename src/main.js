@@ -1068,14 +1068,14 @@ class Game {
         if (!o.isMesh) continue;
         if (o.material === m.mosaic) {
           // the inlaid eye reflects the same room, a little less sharply
-          inlay ||= Object.assign(boxProjected(m.mosaic, env, min, max, at, 0.6, this.mirror.uniforms, { gain: 0.9, blur: 30 }), { roughness: 0.32 });
+          inlay ||= Object.assign(boxProjected(m.mosaic, env, min, max, at, 0.6, this.mirror.uniforms, { gain: 3, blur: 10 }), { roughness: 0.32 });
           o.material = inlay;
           this.mirror.receivers.push(o);
         }
         if (o.material !== floor) continue;
         if (!mat) {
           const marble = R.floor === 'marble';
-          mat = boxProjected(floor, env, min, max, at, marble ? 0.75 : 0.6, this.mirror.uniforms, marble ? { gain: 4, blur: 30 } : { gain: 2.5, blur: 24 });
+          mat = boxProjected(floor, env, min, max, at, marble ? 0.75 : 0.6, this.mirror.uniforms, marble ? { gain: 14, blur: 5 } : { gain: 6, blur: 10 });
           if (marble) mat.roughness = 1.1; // polished: show the chandeliers
           if (mat.specularIntensity !== undefined) mat.specularIntensity = marble ? 1 : 0.7;
         }

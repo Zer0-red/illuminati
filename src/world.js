@@ -763,13 +763,23 @@ function furnishSanctum(ctx) {
     const slab = (sw, sh, sd, y, mat) => b.add(worldBox(sw, sh, sd, 1), mat, mtx(0, y, az));
     slab(w + 0.6, 0.12, d + 0.6, 0.06, m.marbleBlack);
     slab(w + 0.3, 0.1, d + 0.3, 0.17, m.marbleBlack);
-    slab(w, h - 0.4, d, 0.22 + (h - 0.4) / 2, m.marbleBlack);
-    slab(w + 0.02, 0.02, d + 0.02, 0.24, m.oldGold);
-    slab(w + 0.02, 0.02, d + 0.02, h - 0.2, m.oldGold);
-    slab(w + 0.08, 0.05, d + 0.08, h - 0.155, m.marbleBlack);
-    slab(w + 0.16, 0.04, d + 0.16, h - 0.11, m.marbleBlack);
-    slab(w + 0.26, 0.07, d + 0.26, h - 0.035, m.marbleWhite);
-    const fw = 1.5, fh = h - 0.42, fz = az + d / 2 + 0.014;
+    slab(w, h - 0.29, d, 0.22 + (h - 0.29) / 2, m.marbleBlack);
+    // a base and a cornice run round the block, gilt beads above and below the dado
+    const UP = V(0, 1, 0);
+    const ring = (y) => [V(-w / 2, y, az - d / 2), V(w / 2, y, az - d / 2), V(w / 2, y, az + d / 2), V(-w / 2, y, az + d / 2)];
+    const runRound = (prof, y, mat) => {
+      const path = ring(y);
+      b.add(sweep(prof, path, { closed: true, side: sideToward(path, UP, V(0, y, az - 5)) }), mat);
+    };
+    const torus = [];
+    for (let i = 0; i <= 8; i++) { const a = -Math.PI / 2 + (i / 8) * Math.PI; torus.push([0.06 + Math.cos(a) * 0.035, 0.045 + Math.sin(a) * 0.035]); }
+    runRound([[0, 0], [0.06, 0], ...torus.slice(1), [0.05, 0.08], [0.03, 0.1], [0.022, 0.13], [0.012, 0.15], [0, 0.155]], 0.22, m.marbleBlack);
+    const bead = [[0, -0.012], [0.007, -0.01], [0.011, -0.005], [0.012, 0], [0.011, 0.005], [0.007, 0.01], [0, 0.012]];
+    runRound(bead, 0.42, m.oldGold);
+    runRound(bead, h - 0.285, m.oldGold);
+    runRound(PROFILES.cornice.map(([a, c]) => [a * 0.3, c * 0.3]), h - 0.07, m.marbleBlack);
+    slab(w + 0.3, 0.07, d + 0.3, h - 0.035, m.agedMarble);
+    const fw = 1.5, fh = h - 0.76, fz = az + d / 2 + 0.014;
     b.add(P('frontal', () => {
       const g = new THREE.PlaneGeometry(fw, fh, 48, 4);
       const p = g.attributes.position;
@@ -779,13 +789,13 @@ function furnishSanctum(ctx) {
       }
       g.computeVertexNormals();
       return g;
-    }), m.velvet, mtx(0, h - 0.2 - fh / 2, fz));
-    b.add(new THREE.PlaneGeometry(0.62, 0.62), m.eyeGold, mtx(0, h - 0.2 - fh * 0.46, fz + 0.012));
-    b.add(worldBox(fw + 0.04, 0.035, 0.03, 1), m.oldGold, mtx(0, h - 0.215, fz));
-    b.add(worldBox(fw + 0.04, 0.02, 0.025, 1), m.oldGold, mtx(0, h - 0.2 - fh, fz + 0.004));
+    }), m.velvet, mtx(0, h - 0.31 - fh / 2, fz));
+    b.add(new THREE.PlaneGeometry(0.36, 0.36), m.eyeGold, mtx(0, h - 0.31 - fh * 0.5, fz + 0.012));
+    b.add(worldBox(fw + 0.04, 0.035, 0.03, 1), m.oldGold, mtx(0, h - 0.325, fz));
+    b.add(worldBox(fw + 0.04, 0.02, 0.025, 1), m.oldGold, mtx(0, h - 0.31 - fh, fz + 0.004));
     for (let i = 0; i < 40; i++) {
       const x = -fw / 2 + (i + 0.5) * (fw / 40);
-      b.put(P('tassel', () => new THREE.CylinderGeometry(0.006, 0.011, 0.07, 6)), m.gold, x, h - 0.2 - fh - 0.045, fz + 0.006);
+      b.put(P('tassel', () => new THREE.CylinderGeometry(0.006, 0.011, 0.07, 6)), m.gold, x, h - 0.31 - fh - 0.045, fz + 0.006);
     }
   }
   addCollider(-1.9, -44.1, 1.9, -42.3);

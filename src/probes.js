@@ -43,6 +43,7 @@ export function boxProjected(material, env, min, max, at, intensity = material.e
     shader.fragmentShader = f;
   };
   m.customProgramCacheKey = () => (planar ? 'boxprobe-planar' : 'boxprobe');
+  m.userData.probeUniforms = uniforms;
   return m;
 }
 
