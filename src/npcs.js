@@ -8,6 +8,8 @@ import { damp, dampAngle, wrapAngle, mulberry32 } from './util.js';
 
 const clampAbs = (x, m) => Math.max(-m, Math.min(m, x));
 const ROBES = [0x1a1820, 0x3a1018, 0x141c30, 0x261a30, 0x2a2219, 0x4a0a10, 0x1e1e1e, 0x16261c];
+// gowns are where the colour of the ball is: jewel tones under the candles
+const GOWNS = [0x5a0c16, 0x0e1c46, 0x0c3220, 0x4a3410, 0x34123c, 0x121216, 0x601a0c, 0x1a2a3a];
 const MASKS = ['volto', 'gold', 'bauta', 'colombina', 'silver', 'plague', 'volto', 'bauta', 'gold'];
 
 export class NPC {
@@ -102,7 +104,7 @@ export class NPCManager {
     const headwear = gown ? (r() < 0.5 ? 'bun' : 'hood') : r() < 0.62 ? 'hood' : 'tricorn';
     return {
       build: gown ? 'gown' : 'robe',
-      robe: ROBES[Math.floor(r() * ROBES.length)],
+      robe: gown ? GOWNS[Math.floor(r() * GOWNS.length)] : ROBES[Math.floor(r() * ROBES.length)],
       mask: gown && r() < 0.5 ? (r() < 0.5 ? 'colombina' : 'feather') : mask,
       headwear,
       hair: [0x1a1210, 0x3a2414, 0x0a0806, 0x5a4030, 0xc8b89a][Math.floor(r() * 5)],
