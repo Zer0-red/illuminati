@@ -61,10 +61,17 @@ const VolumeShader = /* glsl */ `
   vec3 safeInv(vec3 d) { return 1.0 / (sign(d) * max(abs(d), vec3(1e-5)) + vec3(equal(d, vec3(0.0))) * 1e-5); }
 
   // the window's leading, as the light carries it
-  float panes(vec2 u) {
-    float bars = max(smoothstep(0.035, 0.012, abs(u.x - 0.5)), smoothstep(0.03, 0.01, abs(u.y - 0.67)));
-    float edge = smoothstep(0.0, 0.08, u.x) * smoothstep(1.0, 0.92, u.x) * smoothstep(0.0, 0.06, u.y) * smoothstep(1.0, 0.94, u.y);
-    return edge * (1.0 - 0.9 * bars);
+  // The beam through a window, in its own frame: x across the opening, y up
+  // it, z along the beam. The moon is a disc, not a point, so the edges blur
+  // and the glazing bars' shadows fade the further the beam has run; and it
+  // only gathers out of the air a little way in from the glass, which
+  // leaves the view through the window clear.
+  float panes(vec3 u) {
+    float soft = 0.05 + 0.32 * u.z;
+    float bw = 0.012 + 0.05 * u.z;
+    float bars = max(smoothstep(bw * 2.5, bw, abs(u.x - 0.5)), smoothstep(bw * 2.2, bw * 0.8, abs(u.y - 0.67)));
+    float edge = smoothstep(0.0, soft, u.x) * smoothstep(1.0, 1.0 - soft, u.x) * smoothstep(0.0, soft, u.y) * smoothstep(1.0, 1.0 - soft, u.y);
+    return edge * (1.0 - 0.85 * bars * (1.0 - u.z)) * smoothstep(0.0, 0.2, u.z);
   }
 
   void main() {
@@ -121,7 +128,7 @@ const VolumeShader = /* glsl */ `
         vec3 u = o + d * t;
         vec3 w = camPos + rd * t;
         float dust = 0.35 + 1.3 * fbm(w * vec3(1.6, 0.9, 1.6) + vec3(time * 0.05, time * 0.02, -time * 0.04));
-        acc += panes(u.xy) * (1.0 - 0.55 * u.z) * dust;
+        acc += panes(u) * (1.0 - 0.45 * u.z) * dust;
       }
       scat += sCol[j].rgb * acc * dt * shaftGain;
     }
