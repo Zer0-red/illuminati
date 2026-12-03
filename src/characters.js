@@ -1432,7 +1432,7 @@ export function createCharacter(opts = {}) {
   }
   if (o.mask === 'feather') {
     const fm = cached(matCache, 'feather', () => new THREE.MeshStandardMaterial({
-      map: featherTexture(), color: 0xd8d2c6, alphaTest: 0.3, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.85, envMapIntensity: 0.5,
+      map: featherTexture(), color: 0xe2e4ec, alphaTest: 0.3, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.85, envMapIntensity: 0.5,
     }));
     // each plume arches back and droops at the tip, a little to one side
     const plume = geo('plume', () => {
