@@ -10,6 +10,203 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
+import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { VOL_LIGHTS, VOL_SHAFTS } from './lights.js';
+
+// Participating media, from the scene's depth: the glow of air around every
+// candle and chandelier (the closed-form integral of an inverse-square light
+// along each view ray, clipped to the light's room so it never bleeds
+// through walls), moonlight shafts through the windows, ray-marched through
+// the leading of the panes, and a slow, low ground mist in the vaults.
+const VolumeShader = /* glsl */ `
+  #define NL ${VOL_LIGHTS}
+  #define NS ${VOL_SHAFTS}
+  uniform sampler2D tDiffuse;
+  uniform sampler2D tDepth;
+  uniform mat4 projInv;
+  uniform mat4 camWorld;
+  uniform vec3 camPos;
+  uniform float time;
+  uniform int vCount;
+  uniform vec4 vPos[NL];
+  uniform vec3 vCol[NL];
+  uniform vec4 vBox[NL];
+  uniform int sCount;
+  uniform mat4 sInv[NS];
+  uniform vec4 sCol[NS];
+  uniform vec4 media;   // halo density, mist density, mist height, mist ambient
+  uniform vec3 mistTint;
+  uniform float shaftGain;
+  uniform float glowGain;
+  varying vec2 vUv;
+
+  float hash3(vec3 p) {
+    p = fract(p * 0.3183099 + 0.1);
+    p *= 17.0;
+    return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+  }
+  float noise(vec3 x) {
+    vec3 i = floor(x), f = fract(x);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(hash3(i), hash3(i + vec3(1, 0, 0)), f.x), mix(hash3(i + vec3(0, 1, 0)), hash3(i + vec3(1, 1, 0)), f.x), f.y),
+               mix(mix(hash3(i + vec3(0, 0, 1)), hash3(i + vec3(1, 0, 1)), f.x), mix(hash3(i + vec3(0, 1, 1)), hash3(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+  }
+  float fbm(vec3 p) { return noise(p) * 0.62 + noise(p * 2.13 + 7.1) * 0.38; }
+
+  vec2 slab(vec3 ro, vec3 inv, vec3 lo, vec3 hi) {
+    vec3 a = (lo - ro) * inv, b = (hi - ro) * inv;
+    vec3 mn = min(a, b), mx = max(a, b);
+    return vec2(max(max(mn.x, mn.y), mn.z), min(min(mx.x, mx.y), mx.z));
+  }
+  vec3 safeInv(vec3 d) { return 1.0 / (sign(d) * max(abs(d), vec3(1e-5)) + vec3(equal(d, vec3(0.0))) * 1e-5); }
+
+  // the window's leading, as the light carries it
+  float panes(vec2 u) {
+    float bars = max(smoothstep(0.035, 0.012, abs(u.x - 0.5)), smoothstep(0.03, 0.01, abs(u.y - 0.67)));
+    float edge = smoothstep(0.0, 0.08, u.x) * smoothstep(1.0, 0.92, u.x) * smoothstep(0.0, 0.06, u.y) * smoothstep(1.0, 0.94, u.y);
+    return edge * (1.0 - 0.9 * bars);
+  }
+
+  void main() {
+    vec3 col = texture2D(tDiffuse, vUv).rgb;
+    float depth = texture2D(tDepth, vUv).x;
+    vec4 v = projInv * vec4(vUv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+    v /= v.w;
+    vec3 wp = (camWorld * vec4(v.xyz, 1.0)).xyz;
+    vec3 rd = wp - camPos;
+    float L = length(rd);
+    rd /= L;
+    L = min(L, 60.0);
+    vec3 inv = safeInv(rd);
+    float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + time * 0.618);
+    vec3 scat = vec3(0.0);
+
+    // halos: the analytic in-scattering of each source over the stretch of
+    // the ray that lies inside its room
+    for (int i = 0; i < NL; i++) {
+      if (i >= vCount) break;
+      vec4 bx = vBox[i];
+      vec2 tt = slab(camPos, inv, vec3(bx.x, -0.5, bx.y), vec3(bx.z, vPos[i].w, bx.w));
+      float a = max(tt.x, 0.0), b = min(tt.y, L);
+      if (b <= a) continue;
+      vec3 oc = vPos[i].xyz - camPos;
+      float t0 = dot(oc, rd);
+      float h2 = max(dot(oc, oc) - t0 * t0, 0.0);
+      // a faint haze (1/d^2) and a tighter glow, 1/(d^2 + r^2)^2, whose
+      // radius grows with the source
+      float h = sqrt(h2 + 0.03);
+      float haze = (atan((b - t0) / h) - atan((a - t0) / h)) / h;
+      float I = dot(vCol[i], vec3(0.3, 0.5, 0.2));
+      float r = 0.22 + 0.055 * sqrt(I);
+      float c = h2 + r * r, hc = sqrt(c);
+      float sa = a - t0, sb = b - t0;
+      float glow = (sb / (2.0 * c * (c + sb * sb)) + atan(sb / hc) / (2.0 * c * hc)) - (sa / (2.0 * c * (c + sa * sa)) + atan(sa / hc) / (2.0 * c * hc));
+      vec3 pc = camPos + rd * clamp(t0, a, b);
+      float n = noise(pc * 0.9 + vec3(0.0, -time * 0.18, time * 0.06));
+      scat += vCol[i] * (haze * media.x * (0.6 + 0.8 * n) + glow * glowGain * (0.8 + 0.4 * n));
+    }
+
+    // moonlight shafts
+    for (int j = 0; j < NS; j++) {
+      if (j >= sCount) break;
+      vec3 o = (sInv[j] * vec4(camPos, 1.0)).xyz;
+      vec3 d = (sInv[j] * vec4(rd, 0.0)).xyz;
+      vec2 tt = slab(o, safeInv(d), vec3(0.0), vec3(1.0));
+      float a = max(tt.x, 0.0), b = min(tt.y, L);
+      if (b <= a) continue;
+      float dt = (b - a) / float(SHAFT_STEPS);
+      float acc = 0.0;
+      for (int k = 0; k < SHAFT_STEPS; k++) {
+        float t = a + (float(k) + jit) * dt;
+        vec3 u = o + d * t;
+        vec3 w = camPos + rd * t;
+        float dust = 0.35 + 1.3 * fbm(w * vec3(1.6, 0.9, 1.6) + vec3(time * 0.05, time * 0.02, -time * 0.04));
+        acc += panes(u.xy) * (1.0 - 0.55 * u.z) * dust;
+      }
+      scat += sCol[j].rgb * acc * dt * shaftGain;
+    }
+
+    // ground mist: marched through the layer below its ceiling
+    if (media.y > 0.0) {
+      float H = media.z;
+      float ta = 0.0, tb = L;
+      if (camPos.y > H) {
+        if (rd.y < -1e-4) ta = (H - camPos.y) / rd.y; else tb = -1.0;
+      } else if (rd.y > 1e-4) tb = min(L, (H - camPos.y) / rd.y);
+      if (tb > ta) {
+        float dt = (tb - ta) / float(MIST_STEPS);
+        float T = 1.0;
+        vec3 ins = vec3(0.0);
+        for (int k = 0; k < MIST_STEPS; k++) {
+          float t = ta + (float(k) + jit) * dt;
+          vec3 p = camPos + rd * t;
+          float hgt = clamp(1.0 - p.y / H, 0.0, 1.0);
+          float n = fbm(p * vec3(0.55, 1.6, 0.55) + vec3(time * 0.07, -time * 0.02, time * 0.04));
+          float dens = media.y * hgt * hgt * smoothstep(0.38, 0.85, n + hgt * 0.15);
+          vec3 Li = mistTint * media.w;
+          for (int i = 0; i < NL; i++) {
+            if (i >= vCount) break;
+            vec4 bx = vBox[i];
+            if (p.x < bx.x || p.x > bx.z || p.z < bx.y || p.z > bx.w) continue;
+            vec3 dl = vPos[i].xyz - p;
+            Li += vCol[i] / (dot(dl, dl) + 1.0) * 0.05;
+          }
+          float ext = dens * dt;
+          ins += T * Li * ext;
+          T *= exp(-ext);
+        }
+        col = col * T + ins;
+      }
+    }
+
+    gl_FragColor = vec4(col + scat, 1.0);
+  }
+`;
+
+class VolumePass extends Pass {
+  constructor(camera, volume) {
+    super();
+    this.camera = camera;
+    this.material = new THREE.ShaderMaterial({
+      defines: { SHAFT_STEPS: 10, MIST_STEPS: 10 },
+      uniforms: {
+        ...volume,
+        tDiffuse: { value: null },
+        tDepth: { value: null },
+        projInv: { value: new THREE.Matrix4() },
+        camWorld: { value: new THREE.Matrix4() },
+        camPos: { value: new THREE.Vector3() },
+        time: { value: 0 },
+        media: { value: new THREE.Vector4(0.0003, 0, 1, 0) },
+        mistTint: { value: new THREE.Color(0x8090a8) },
+        shaftGain: { value: 0.09 },
+        glowGain: { value: 0.0011 },
+      },
+      vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+      fragmentShader: VolumeShader,
+      depthTest: false,
+      depthWrite: false,
+    });
+    this.quad = new FullScreenQuad(this.material);
+  }
+
+  setSteps(n) {
+    this.material.defines.SHAFT_STEPS = n;
+    this.material.defines.MIST_STEPS = n;
+    this.material.needsUpdate = true;
+  }
+
+  render(renderer, writeBuffer, readBuffer) {
+    const u = this.material.uniforms;
+    u.tDiffuse.value = readBuffer.texture;
+    u.tDepth.value = readBuffer.depthTexture;
+    u.projInv.value.copy(this.camera.projectionMatrixInverse);
+    u.camWorld.value.copy(this.camera.matrixWorld);
+    u.camPos.value.setFromMatrixPosition(this.camera.matrixWorld);
+    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
+    this.quad.render(renderer);
+  }
+}
 
 const GradeShader = {
   uniforms: {
@@ -73,11 +270,16 @@ const GradeShader = {
   `,
 };
 
-export function createComposer(renderer, scene, camera, quality = 'high') {
+export function createComposer(renderer, scene, camera, quality = 'high', volume) {
   const size = renderer.getSize(new THREE.Vector2());
   const target = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: quality === 'high' ? 4 : 0 });
+  target.depthTexture = new THREE.DepthTexture(size.x, size.y);
+  target.depthTexture.type = THREE.UnsignedIntType;
   const composer = new EffectComposer(renderer, target);
   composer.addPass(new RenderPass(scene, camera));
+  const vol = new VolumePass(camera, volume);
+  vol.setSteps(quality === 'high' ? 10 : 5);
+  composer.addPass(vol);
   const ao = new GTAOPass(scene, camera, size.x, size.y);
   ao.blendIntensity = 0.85;
   ao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.5, thickness: 1.2, scale: 1.0, samples: 12, distanceFallOff: 1.0 });
@@ -88,12 +290,17 @@ export function createComposer(renderer, scene, camera, quality = 'high') {
   dof.enabled = false;
   composer.addPass(dof);
   const bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.6, 0.5, 0.9);
+  // halation: the wider the glow, the warmer and redder it runs, as light
+  // scatters back through the film base
+  const tints = [[1, 1, 1], [1, 0.93, 0.85], [1, 0.82, 0.66], [1, 0.68, 0.48], [1, 0.52, 0.34]];
+  bloom.bloomTintColors.forEach((c, i) => c.set(...tints[i]));
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
   const grade = new ShaderPass(GradeShader);
   composer.addPass(grade);
   return {
     composer,
+    vol,
     bloom,
     grade,
     ao,
@@ -113,6 +320,7 @@ export function createComposer(renderer, scene, camera, quality = 'high') {
     setQuality(q) {
       this.quality = q;
       ao.enabled = q === 'high';
+      vol.setSteps(q === 'high' ? 10 : 5);
       if (q !== 'high') dof.enabled = false;
       composer.renderTarget1.samples = composer.renderTarget2.samples = q === 'high' ? 4 : 0;
       composer.renderTarget1.dispose();

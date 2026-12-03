@@ -1,6 +1,7 @@
 // Input handling, the player's body and the third-person camera.
 import * as THREE from 'three';
 import { createCharacter } from './characters.js';
+import { Gait } from './gait.js';
 import { moveCircle, raycastOccluders } from './collision.js';
 import { clamp, damp, dampAngle, wrapAngle } from './util.js';
 import { ROOMS, roomAt } from './world.js';
@@ -82,6 +83,11 @@ export class Player {
     this.stepCallback = null;
     this.lastStep = 0;
     this.room = 'foyer';
+    this.crouch = 0;
+    this.t = 0;
+    this.gait = new Gait(this.char);
+    this.gait.onStep = () => this.stepCallback && this.stepCallback(this);
+    this.look = { yaw: 0, pitch: 0 };
   }
 
   teleport(x, z, facing) {
@@ -90,7 +96,7 @@ export class Player {
     this.room = roomAt(x, z) || this.room;
   }
 
-  update(dt, input, camYaw, canMove) {
+  update(dt, input, camYaw, canMove, camPitch = 0.2) {
     let fx = 0, fz = 0;
     if (canMove) {
       if (input.down('KeyW') || input.down('ArrowUp')) fz -= 1;
@@ -101,7 +107,7 @@ export class Player {
     const sneaking = canMove && (input.down('KeyC') || input.down('ControlLeft') || input.down('ControlRight'));
     const hurrying = canMove && !sneaking && (input.down('ShiftLeft') || input.down('ShiftRight'));
     this.mode = sneaking ? 'sneak' : hurrying ? 'hurry' : 'walk';
-    const target = this.mode === 'sneak' ? 1.5 : this.mode === 'hurry' ? 4.9 : 2.5;
+    const target = this.mode === 'sneak' ? 1.45 : this.mode === 'hurry' ? 4.6 : 2.15;
     const len = Math.hypot(fx, fz);
     this.moving = len > 0;
     if (len > 0) {
@@ -117,39 +123,18 @@ export class Player {
       this.speed = damp(this.speed, 0, 10, dt);
     }
     this.room = roomAt(this.pos.x, this.pos.z) || this.room;
+    this.look.yaw = wrapAngle(camYaw - this.facing);
+    this.look.pitch = camPitch - 0.2;
     this.animate(dt);
   }
 
   animate(dt) {
     const ch = this.char;
-    const sp = this.moving ? this.speed : 0;
-    this.phase += dt * (sp > 0.1 ? 2.2 + sp * 1.25 : 0);
-    const swing = this.moving ? Math.min(1, sp / 2.5) : 0;
-    this.swing = damp(this.swing || 0, swing, 10, dt);
-    const s = Math.sin(this.phase * 2);
-    const crouch = this.mode === 'sneak' ? 1 : 0;
-    this.crouch = damp(this.crouch || 0, crouch, 8, dt);
+    this.t += dt;
     ch.root.position.copy(this.pos);
     ch.root.rotation.y = this.facing;
-    ch.body.position.y = Math.abs(Math.cos(this.phase * 2)) * 0.035 * this.swing - this.crouch * 0.18;
-    ch.body.rotation.x = this.crouch * 0.22 + this.swing * 0.05 * (this.mode === 'hurry' ? 2 : 1);
-    ch.body.rotation.z = s * 0.02 * this.swing;
-    if (ch.legs.length) {
-      ch.legs[0].rotation.x = s * 0.55 * this.swing - this.crouch * 0.4;
-      ch.legs[1].rotation.x = -s * 0.55 * this.swing - this.crouch * 0.4;
-    }
-    if (ch.arms.length) {
-      ch.arms[0].rotation.x = -s * 0.45 * this.swing;
-      ch.arms[1].rotation.x = s * 0.45 * this.swing;
-    }
-    // footsteps
-    if (this.swing > 0.3) {
-      const stepIndex = Math.floor((this.phase * 2) / Math.PI);
-      if (stepIndex !== this.lastStep) {
-        this.lastStep = stepIndex;
-        if (this.stepCallback) this.stepCallback(this);
-      }
-    }
+    this.gait.update(dt, this.t, { speed: this.speed, moving: this.moving, mode: this.mode, facing: this.facing, look: this.look });
+    this.crouch = this.gait.crouch;
   }
 
   headPos(out = new THREE.Vector3()) {

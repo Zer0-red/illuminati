@@ -18,8 +18,8 @@ export const ROOMS = {
   gallery: { name: 'The Gallery of Ancestors', x0: 10, x1: 17, z0: -29, z1: -7, h: 7, floor: 'parquet', floorTile: 3, wall: 'damaskRed', wainscot: true, fog: 0.034 },
   archive: { name: 'The Counting House', x0: 8, x1: 20, z0: -7, z1: 5, h: 5.5, floor: 'stoneFloor', floorTile: 4, wall: 'panel', wallTile: 1.6, restricted: true, fog: 0.04 },
   vault: { name: 'The Vault', x0: 20, x1: 24, z0: -4, z1: 2, h: 3.6, floor: 'stoneFloor', floorTile: 3, wall: 'vaultSteel', restricted: true, fog: 0.03 },
-  sanctum: { name: 'The Sanctum of the Eye', x0: -7, x1: 7, z0: -45, z1: -29, h: 12, floor: 'stoneFloor', floorTile: 3, wall: 'stoneWall', wallTile: 4, ceiling: 'stoneWall', restricted: true, fog: 0.05, fogColor: 0x0c0204 },
-  crypt: { name: 'The Crypt', x0: 52, x1: 68, z0: -46, z1: -30, h: 4.6, floor: 'flagstone', floorTile: 3, wall: 'stoneWall', wallTile: 3, ceiling: 'stoneWall', restricted: true, fog: 0.07, fogColor: 0x020404 },
+  sanctum: { name: 'The Sanctum of the Eye', x0: -7, x1: 7, z0: -45, z1: -29, h: 12, floor: 'stoneFloor', floorTile: 3, wall: 'stoneWall', wallTile: 4, ceiling: 'stoneWall', restricted: true, fog: 0.05, fogColor: 0x0c0204, haze: 1.6, mist: 0.6, mistHeight: 0.5, mistGlow: 0.35 },
+  crypt: { name: 'The Crypt', x0: 52, x1: 68, z0: -46, z1: -30, h: 4.6, floor: 'flagstone', floorTile: 3, wall: 'stoneWall', wallTile: 3, ceiling: 'stoneWall', restricted: true, fog: 0.07, fogColor: 0x020404, haze: 1.4, mist: 1.1, mistHeight: 0.6, mistGlow: 0.45 },
 };
 
 // axis 'z': wall perpendicular to z at z=at, door centred on x=pos.

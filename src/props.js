@@ -2,6 +2,7 @@
 // geometry into a Batcher and registers lights / flames / colliders.
 import * as THREE from 'three';
 import { P, worldBox, mtx } from './builder.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { materials, portraitMaterial } from './materials.js';
 import { addCollider, addOccluder } from './collision.js';
 import { place, cloneModel, blobs, localTips, hideMaterial, bounds } from './models.js';
@@ -370,10 +371,26 @@ export function fireplace(ctx, x, z, ry, { w = 2.6, h = 2.0 } = {}) {
     const [lx, lz] = loc((i - 1.5) * 0.28, 0.32);
     b.put(G.cyl8(), m.blackWood, lx, 0.18, lz, ry + 0.3 * (i % 2 ? 1 : -1), 0, Math.PI / 2, 0.07, 0.9, 0.07);
   }
-  for (let i = 0; i < 7; i++) {
-    const [fx2, fz2] = loc((Math.random() - 0.5) * (w - 1.3), 0.32);
-    ctx.lights.addFlame(ctx.room, V(fx2, 0.32 + Math.random() * 0.2, fz2), 0.16 + Math.random() * 0.08);
+  // the fire: noise-driven flame sheets turned to face the viewer, over a
+  // bed of breathing coals
+  const fm = fireMaterial(ctx.lights);
+  for (let i = 0; i < 3; i++) {
+    const [px, pz] = loc((i - 1) * (w - 1.3) * 0.3, 0.3 + (i % 2) * 0.06);
+    const fw = (w - 1.0) * (i === 1 ? 0.62 : 0.48), fh = i === 1 ? 1.05 : 0.8;
+    const g = new THREE.PlaneGeometry(fw, fh);
+    g.translate(0, fh / 2, 0);
+    const seed = new Float32Array(g.attributes.position.count).fill(i * 3.7 + Math.random());
+    g.setAttribute('seed', new THREE.BufferAttribute(seed, 1));
+    const fire = new THREE.Mesh(g, fm);
+    fire.position.set(px, 0.12, pz);
+    fire.renderOrder = 4;
+    ctx.group.add(fire);
   }
+  const coals = new THREE.Mesh(new THREE.PlaneGeometry(w - 1.05, 0.38, 1, 1), coalMaterial(ctx.lights));
+  const [cx0, cz0] = loc(0, 0.3);
+  coals.position.set(cx0, 0.145, cz0);
+  coals.rotation.set(-Math.PI / 2, ry, 0, 'YXZ');
+  ctx.group.add(coals);
   // on the mantel: a clock between two candlesticks
   const [kx, kz] = loc(0, 0.42);
   place(ctx, 'mantel_clock_01', kx, h + 0.42, kz, ry, { width: 0.55 });
@@ -385,7 +402,7 @@ export function fireplace(ctx, x, z, ry, { w = 2.6, h = 2.0 } = {}) {
   // hearth slab
   const [hx, hz] = loc(0, 0.75);
   b.add(worldBox(w + 0.4, 0.06, 0.9, 1), m.marbleBlack, mtx(hx, 0.03, hz, 0, ry, 0));
-  ctx.lights.addSource(ctx.room, V(x + fx * 1.25, 0.8, z + fz * 1.25), { color: 0xff6a20, intensity: 10, range: 9, flicker: 0.22, bias: 2, shadow: V(fx * 4, -0.5, fz * 4) });
+  ctx.lights.addSource(ctx.room, V(x + fx * 1.25, 1.2, z + fz * 1.25), { color: 0xff6a20, intensity: 10, range: 9, flicker: 0.22, bias: 2, shadow: V(fx * 4, -0.5, fz * 4), haloAt: V(x + fx * 0.35, 0.55, z + fz * 0.35), halo: 0.45 });
   const hw = Math.abs(c) * w / 2 + Math.abs(s) * 0.55;
   const hd = Math.abs(s) * w / 2 + Math.abs(c) * 0.55;
   const [ccx, ccz] = loc(0, 0.25);
@@ -409,16 +426,152 @@ export function tallWindow(ctx, x, z, ry, { w = 2, h = 5, y0 = 1.2, shaft = true
     b.add(worldBox(0.5, h + 1.2, 0.12, 1), m.velvet, mtx(x + c * sx * (w / 2 + 0.3) + fx * 0.15, y0 + (h + 1.2) / 2 - 0.6, z - s * sx * (w / 2 + 0.3) + fz * 0.15, 0, ry, 0));
   }
   if (shaft) {
-    // A slanted shaft of moonlight falling into the room.
-    const len = 7;
-    const g = new THREE.PlaneGeometry(w * 0.9, len);
-    const tilt = 0.75;
-    const cx = x + fx * Math.sin(tilt) * len * 0.5;
-    const cz = z + fz * Math.sin(tilt) * len * 0.5;
-    const cy = y0 + h * 0.65 - Math.cos(tilt) * len * 0.5;
-    b.add(g, m.shaft, mtx(cx, cy, cz, -tilt, ry, 0));
-    b.add(g, m.shaft, mtx(cx, cy, cz, -tilt, ry, 0).multiply(new THREE.Matrix4().makeRotationY(Math.PI / 2)));
+    // Moonlight: the window swept into the room as a volume the scattering
+    // pass lights up, and the pool it leaves on the floor.
+    const tilt = 0.72;
+    const dir = V(fx * Math.sin(tilt), -Math.cos(tilt), fz * Math.sin(tilt));
+    const across = V(c * w, 0, -s * w);
+    const corner = V(x - c * w / 2 + fx * 0.05, y0, z + s * w / 2 + fz * 0.05);
+    ctx.lights.addShaft(ctx.room, corner, across, V(0, h, 0), dir);
+    const tn = Math.tan(tilt);
+    const near = y0 * tn, far = (y0 + h) * tn;
+    const g = new THREE.PlaneGeometry(1, 1);
+    g.rotateX(-Math.PI / 2);
+    g.translate(0, 0, 0.5); // z: 0 at the window bottom's image, 1 at the top's
+    const patch = new THREE.Mesh(g, moonPatchMaterial());
+    patch.scale.set(w, 1, far - near);
+    patch.position.set(x + fx * (near + 0.05), 0.012, z + fz * (near + 0.05));
+    patch.rotation.y = ry;
+    patch.renderOrder = 2;
+    ctx.group.add(patch);
   }
+}
+
+// Flame sheets: a cylindrical billboard (it turns about its upright axis to
+// face the camera) shaded with two octaves of rising, turbulent noise
+// through a black-body ramp. Named 'flame' so the reflection probes skip it.
+let fireMat = null;
+function fireMaterial(lights) {
+  if (fireMat) return fireMat;
+  fireMat = new THREE.ShaderMaterial({
+    name: 'fireFlame',
+    uniforms: { time: { value: 0 }, scale: { value: 1 } },
+    vertexShader: /* glsl */ `
+      attribute float seed;
+      varying vec2 vUv;
+      varying float vSeed;
+      void main() {
+        vUv = uv;
+        vSeed = seed;
+        vec3 c = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+        vec3 toCam = cameraPosition - c;
+        toCam.y = 0.0;
+        vec3 f = normalize(toCam);
+        vec3 r = vec3(f.z, 0.0, -f.x);
+        vec3 wp = c + r * position.x + vec3(0.0, position.y, 0.0) + f * 0.02 * seed;
+        gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float time;
+      varying vec2 vUv;
+      varying float vSeed;
+      float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float n(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y);
+      }
+      float fbm(vec2 p) {
+        float a = 0.5, s = 0.0;
+        for (int i = 0; i < 4; i++) { s += a * n(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; }
+        return s;
+      }
+      void main() {
+        float t = time + vSeed * 7.0;
+        vec2 q = vec2(vUv.x - 0.5, vUv.y);
+        // turbulence carried upward, faster higher up
+        vec2 warp = vec2(fbm(vec2(q.x * 3.0, q.y * 2.0 - t * 1.3)), fbm(vec2(q.x * 3.0 + 5.2, q.y * 2.0 - t * 1.1)));
+        float lick = fbm(vec2(q.x * 5.0 + warp.x * 1.4, q.y * 3.2 - t * 2.4) + warp * 0.8);
+        // tongues: several narrow flames rising from the logs
+        float tongues = 0.55 + 0.45 * sin(q.x * 19.0 + vSeed * 3.0 + sin(t * 1.7 + q.y * 4.0) * 1.2);
+        float width = mix(0.5, 0.05, pow(vUv.y, 0.75));
+        float body = smoothstep(width, width * 0.25, abs(q.x + (warp.x - 0.5) * 0.35 * vUv.y));
+        float heat = body * (1.25 - vUv.y * 1.35) * mix(0.75, 1.15, tongues) + (lick - 0.5) * 1.1;
+        heat = clamp(heat * 1.5, 0.0, 1.0) * smoothstep(0.0, 0.06, vUv.y);
+        vec3 col = vec3(1.0, 0.18, 0.02) * smoothstep(0.08, 0.4, heat)
+                 + vec3(1.2, 0.55, 0.12) * smoothstep(0.35, 0.7, heat)
+                 + vec3(1.0, 0.85, 0.55) * smoothstep(0.7, 1.0, heat);
+        gl_FragColor = vec4(col * 2.2, 1.0);
+      }`,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  });
+  lights.flameMaterials.push(fireMat);
+  return fireMat;
+}
+
+// Glowing coals: cells of embers that brighten and dim as air reaches them.
+let coalMat = null;
+function coalMaterial(lights) {
+  if (coalMat) return coalMat;
+  coalMat = new THREE.ShaderMaterial({
+    name: 'coalFlame',
+    uniforms: { time: { value: 0 }, scale: { value: 1 } },
+    vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */ `
+      uniform float time;
+      varying vec2 vUv;
+      vec2 h2(vec2 p) { return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }
+      void main() {
+        vec2 p = vUv * vec2(14.0, 4.0);
+        vec2 i = floor(p), f = fract(p);
+        float d1 = 8.0, d2 = 8.0, id = 0.0;
+        for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+          vec2 g = vec2(x, y), o = h2(i + g);
+          float d = length(g + o - f);
+          if (d < d1) { d2 = d1; d1 = d; id = o.x; } else if (d < d2) d2 = d;
+        }
+        float crack = smoothstep(0.02, 0.12, d2 - d1);
+        float glow = 0.5 + 0.5 * sin(time * (0.6 + id * 1.4) + id * 30.0);
+        float edge = smoothstep(0.0, 0.25, vUv.y) * smoothstep(1.0, 0.7, vUv.y) * smoothstep(0.0, 0.08, vUv.x) * smoothstep(1.0, 0.92, vUv.x);
+        float heat = mix(1.0 - crack, 0.35 * glow, crack * 0.8) * edge;
+        vec3 col = vec3(1.4, 0.22, 0.03) * heat + vec3(1.0, 0.55, 0.15) * pow(heat, 3.0);
+        gl_FragColor = vec4(col * 1.6 + vec3(0.02, 0.006, 0.004), 1.0);
+      }`,
+  });
+  lights.flameMaterials.push(coalMat);
+  return coalMat;
+}
+
+let moonPatch = null;
+function moonPatchMaterial() {
+  return (moonPatch ||= new THREE.ShaderMaterial({
+    uniforms: { color: { value: new THREE.Color(0x8fa6e0).multiplyScalar(0.42) } },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() { vUv = vec2(uv.x, 1.0 - uv.y); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 color;
+      varying vec2 vUv;
+      float bar(float x, float at, float w) { return smoothstep(w, w * 0.4, abs(x - at)); }
+      void main() {
+        // the window's leading and mullions, softened by the distance travelled
+        vec2 uv = vUv;
+        float edge = smoothstep(0.0, 0.06, uv.x) * smoothstep(1.0, 0.94, uv.x) * smoothstep(0.0, 0.05, uv.y) * smoothstep(1.0, 0.92, uv.y);
+        float lead = 1.0 - 0.85 * max(bar(uv.x, 0.5, 0.035), bar(uv.y, 0.67, 0.03));
+        vec2 f = abs(fract(uv * vec2(8.0, 16.0)) - 0.5);
+        lead *= 1.0 - 0.35 * smoothstep(0.42, 0.5, max(f.x, f.y));
+        float fall = mix(0.65, 1.0, uv.y);
+        gl_FragColor = vec4(color * edge * lead * fall, 1.0);
+      }`,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+  }));
 }
 
 export function banner(ctx, x, y, z, ry, { w = 1.4, h = 4.2 } = {}) {
@@ -667,8 +820,8 @@ export function sarcophagus(ctx, x, z, ry, { pall = false, len = 2.2, wid = 1.0 
   const m = materials();
   const b = ctx.b;
   const at = (geo, mat, lx, ly, lz, rx = 0, rry = 0) => b.add(geo, mat, mtx(x, 0, z, 0, ry, 0).multiply(mtx(lx, ly, lz, rx, rry, 0)));
-  at(worldBox(wid + 0.18, 0.14, len + 0.18, 1), m.marbleBlack, 0, 0.07, 0);
-  at(worldBox(wid + 0.08, 0.04, len + 0.08, 1), m.marbleBlack, 0, 0.16, 0);
+  at(P(`tombBase-${wid}-${len}`, () => new RoundedBoxGeometry(wid + 0.18, 0.14, len + 0.18, 3, 0.02)), m.marbleBlack, 0, 0.07, 0);
+  at(P(`tombBase2-${wid}-${len}`, () => new RoundedBoxGeometry(wid + 0.08, 0.05, len + 0.08, 3, 0.018)), m.marbleBlack, 0, 0.16, 0);
   at(worldBox(wid, 0.58, len, 1), m.marbleBlack, 0, 0.47, 0);
   // gilt panel frames on the long sides and the ends
   const frame = (w, h, cx, cy, cz, rot) => {
@@ -702,8 +855,9 @@ export function sarcophagus(ctx, x, z, ry, { pall = false, len = 2.2, wid = 1.0 
       }
     }
   } else {
-    at(worldBox(wid + 0.1, 0.06, len + 0.1, 1), m.agedMarble, 0, 0.81, 0);
-    at(worldBox(wid + 0.04, 0.05, len + 0.04, 1), m.agedMarble, 0, 0.865, 0);
+    // the lid: a bevelled slab over a moulded plinth
+    at(P(`lidA-${wid}-${len}`, () => new RoundedBoxGeometry(wid + 0.12, 0.07, len + 0.12, 3, 0.022)), m.agedMarble, 0, 0.81, 0);
+    at(P(`lidB-${wid}-${len}`, () => new RoundedBoxGeometry(wid + 0.04, 0.06, len + 0.04, 3, 0.025)), m.agedMarble, 0, 0.865, 0);
     const eff = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(9, 3)), effigyMaterial());
     effigyGeometry().then((g) => { eff.geometry = g; });
     eff.matrixAutoUpdate = false;

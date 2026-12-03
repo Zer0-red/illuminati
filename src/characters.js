@@ -220,27 +220,51 @@ function coatGeometry() {
   });
 }
 
-function legGeometry() {
-  return geo('leg', () => {
-    // breeches to the knee, then a tall riding boot
-    const pr = [[0.0, -0.9], [0.065, -0.9], [0.07, -0.84], [0.062, -0.62], [0.058, -0.5], [0.064, -0.42], [0.068, -0.4],
-      [0.064, -0.3], [0.07, -0.15], [0.075, 0.0], [0.0, 0.04]];
-    const leg = new THREE.LatheGeometry(pr.map(([r, y]) => new THREE.Vector2(r, y)), 20);
-    return leg;
+// The leg in three pieces so it can bend: breeches from the hip to a rounded
+// knee, a riding boot from the knee to the ankle, and the foot.
+const THIGH = 0.42, SHIN = 0.4, ANKLE = 0.08;
+
+function thighGeometry() {
+  return geo('thigh', () => new THREE.LatheGeometry([[0, -0.49], [0.034, -0.48], [0.058, -0.455], [0.066, -0.41], [0.063, -0.3],
+    [0.07, -0.15], [0.075, 0.0], [0.0, 0.04]].map(([r, y]) => new THREE.Vector2(r, y)), 24));
+}
+
+function shinGeometry() {
+  return geo('shin', () => {
+    // a riding boot: a soft cuff over the knee, the shaft narrowing at the calf
+    const g = new THREE.LatheGeometry([[0, -0.42], [0.06, -0.42], [0.064, -0.39], [0.056, -0.3], [0.061, -0.2], [0.068, -0.09],
+      [0.074, -0.02], [0.081, 0.02], [0.084, 0.05], [0.0, 0.05]].map(([r, y]) => new THREE.Vector2(r, y)), 24);
+    // the cuff rises higher at the front
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const y = p.getY(i);
+      if (y > 0.0) p.setY(i, y + Math.max(0, p.getZ(i)) * 0.5 * (y / 0.05));
+    }
+    g.computeVertexNormals();
+    return g;
   });
 }
 
-function bootGeometry() {
-  return geo('boot', () => {
-    const shaft = new THREE.LatheGeometry([[0, -0.9], [0.072, -0.9], [0.075, -0.86], [0.068, -0.62], [0.074, -0.45], [0.08, -0.42], [0.0, -0.42]]
-      .map(([r, y]) => new THREE.Vector2(r, y)), 20);
-    const foot = new THREE.SphereGeometry(0.07, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2);
-    foot.scale(0.85, 0.75, 1.9);
-    foot.translate(0, -0.9, 0.07);
-    const sole = new THREE.CylinderGeometry(0.06, 0.06, 0.02, 16);
-    sole.scale(1, 1, 2.3);
-    sole.translate(0, -0.9, 0.06);
-    return mergeGeometries([shaft, foot.toNonIndexed(), sole.toNonIndexed()].map((g) => (g.index ? g.toNonIndexed() : g)));
+function footGeometry() {
+  return geo('foot', () => {
+    // last-shaped: a rounded toe, a narrow waist, a stacked heel
+    const upper = new THREE.SphereGeometry(0.07, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2);
+    const p = upper.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      let x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+      z *= z > 0 ? 2.05 : 1.05;
+      const toe = Math.max(0, z / 0.14);
+      x *= 0.8 * (1 - 0.32 * toe * toe);
+      y *= z > 0 ? 0.95 - 0.45 * toe : 1.1;
+      p.setXYZ(i, x, y - 0.072, z + 0.045);
+    }
+    upper.computeVertexNormals();
+    const ankle = new THREE.CylinderGeometry(0.06, 0.064, 0.09, 20).translate(0, -0.03, -0.005);
+    const sole = new THREE.CylinderGeometry(0.058, 0.058, 0.012, 20);
+    sole.scale(0.95, 1, 2.45);
+    sole.translate(0, -0.074, 0.06);
+    const heel = new THREE.BoxGeometry(0.075, 0.03, 0.06).translate(0, -0.065, -0.035);
+    return mergeGeometries([upper, ankle, sole, heel].map((g) => (g.index ? g.toNonIndexed() : g)));
   });
 }
 
@@ -693,13 +717,14 @@ function fabric(color, kind = 'velvet') {
   return cached(matCache, `${kind}-${color}`, () => {
     const c = new THREE.Color(color);
     const sheen = c.clone().lerp(new THREE.Color(0xffffff), kind === 'satin' ? 0.4 : 0.16);
-    const map = kind === 'velvet' ? texView('velour_velvet', 'grey', 3) : texView('rough_linen', 'grey', 4);
-    const normalMap = kind === 'velvet' ? texView('velour_velvet', 'nor', 3) : texView('rough_linen', 'nor', 4);
+    const brocade = kind === 'brocade';
+    const map = kind === 'velvet' ? texView('velour_velvet', 'grey', 3) : brocade ? texView('quatrefoil_jacquard_fabric', 'pattern', 2.5) : texView('rough_linen', 'grey', 4);
+    const normalMap = kind === 'velvet' ? texView('velour_velvet', 'nor', 3) : brocade ? texView('quatrefoil_jacquard_fabric', 'nor', 2.5) : texView('rough_linen', 'nor', 4);
     const mat = new THREE.MeshPhysicalMaterial({
-      color: c.clone().multiplyScalar(map ? 1.25 : 1),
+      color: c.clone().multiplyScalar(map ? (brocade ? 1.9 : 1.25) : 1),
       map,
       normalMap,
-      roughness: kind === 'satin' ? 0.42 : kind === 'wool' ? 0.8 : 0.72,
+      roughness: kind === 'satin' ? 0.42 : brocade ? 0.5 : kind === 'wool' ? 0.8 : 0.72,
       sheen: 1,
       sheenColor: sheen,
       sheenRoughness: kind === 'satin' ? 0.3 : 0.32,
@@ -807,6 +832,46 @@ function gloveMaterial(white) {
   }));
 }
 
+// Skirts, cloaks and coat tails that move: a vertex stage spliced into the
+// fabric's physical material. Below the hip, weighted toward the hem, the
+// cloth trails behind the figure's motion (lag.xy), flares outward in a turn
+// (lag.z), carries a slow wave around the hem (ripple), is pushed forward by
+// the knee on its side (legs.xy, gain legs.z), and is kept out of a dance
+// partner standing in front (lag.w: the furthest the hem may reach).
+function swayMaterial(base, u) {
+  const m = base.clone();
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, { uLag: u.lag, uLegs: u.legs, uRipple: u.ripple, uHip: u.hip });
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', `#include <common>
+        uniform vec4 uLag;
+        uniform vec4 uLegs;
+        uniform vec4 uRipple;
+        uniform float uHip;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        {
+          float w = smoothstep(uHip, 0.0, transformed.y);
+          w *= w;
+          vec2 rxz = transformed.xz;
+          float ang = atan(rxz.x, rxz.y);
+          vec2 radial = rxz / max(length(rxz), 1e-4);
+          vec2 off = uLag.xy * w + rxz * uLag.z * w;
+          off += radial * w * uRipple.x * sin(ang * 3.0 + uRipple.y + transformed.y * 3.0);
+          off += radial * w * uRipple.z * sin(ang * 5.0 - uRipple.y * 1.7 + 1.3);
+          float side = smoothstep(-0.04, 0.04, rxz.x);
+          float front = smoothstep(-0.3, 0.7, cos(ang));
+          off.y += mix(uLegs.x, uLegs.y, side) * uLegs.z * w * mix(0.3, 1.0, front);
+          transformed.xz += off;
+          if (uLag.w > 0.0 && transformed.z > uLag.w) {
+            float k = smoothstep(0.0, 0.25, w);
+            transformed.z = mix(transformed.z, uLag.w + (transformed.z - uLag.w) * 0.25, k);
+          }
+        }`);
+  };
+  m.customProgramCacheKey = () => 'sway-' + base.type;
+  return m;
+}
+
 // ---------------------------------------------------------------- assembly
 
 const bakeCache = new Map();
@@ -888,7 +953,8 @@ export function createCharacter(opts = {}) {
   const body = new THREE.Group();
   root.add(body);
   const seed = (seedCounter++ % 4) * 1.7 + 0.4;
-  const cloth = fabric(o.robe, o.build === 'gown' ? 'satin' : 'velvet');
+  const cloth = fabric(o.robe, o.build === 'gown' ? (o.brocade ? 'brocade' : 'satin') : 'velvet');
+  let garment = cloth;
   const white = o.mask === 'bauta' && o.headwear === 'tricorn';
   const glove = gloveMaterial(white || (o.build === 'gown' && new THREE.Color(o.robe).getHSL({}).l > 0.25));
   const skin = skinMaterial(o.skin);
@@ -950,6 +1016,7 @@ export function createCharacter(opts = {}) {
       return c;
     });
     body.add(new THREE.Mesh(coatGeometry(), wool));
+    garment = wool;
     const braid = new THREE.Mesh(geo('coatBraid', () => {
       const parts = [];
       const at = (theta, y) => {
@@ -1071,22 +1138,28 @@ export function createCharacter(opts = {}) {
     for (const s of [-1, 1]) {
       const pivot = new THREE.Group();
       pivot.position.set(s * 0.172, 1.37, -0.005);
-      const sl = new THREE.Mesh(sleeveGeometry('coat', [[0, -0.01, 0], [0, -0.26, 0.012], [0, -0.5, 0.035]], 0.05, 0.062), body.children[0].material);
-      pivot.add(sl);
-      // a long, low cap that runs the sleeve head into the shoulder seam
+      const wool = body.children[0].material;
+      pivot.add(new THREE.Mesh(sleeveGeometry('coatUpper', [[0, -0.01, 0], [0, -0.14, 0.003], [0, -0.285, 0.008]], 0.05, 0.053), wool));
       // the sleeve head, tucked under the shoulder line of the coat
-      const cap = new THREE.Mesh(geo('shoulderCap', () => new THREE.SphereGeometry(0.054, 24, 14).scale(1.0, 0.7, 1.0)), body.children[0].material);
-      cap.position.set(-s * 0.01, -0.012, -0.002);
+      const cap = new THREE.Mesh(geo('shoulderCap', () => new THREE.SphereGeometry(0.05, 24, 14).scale(1.0, 0.7, 0.86)), wool);
+      cap.position.set(-s * 0.012, -0.014, 0.004);
       pivot.add(cap);
+      const elbow = new THREE.Group();
+      elbow.position.set(0, -0.26, 0.008);
+      pivot.add(elbow);
+      elbow.add(new THREE.Mesh(geo('elbowCap', () => new THREE.SphereGeometry(0.051, 20, 12)), wool));
+      elbow.add(new THREE.Mesh(sleeveGeometry('coatFore', [[0, 0.01, 0], [0, -0.12, 0.012], [0, -0.24, 0.027]], 0.051, 0.063), wool));
       const cuff = new THREE.Mesh(geo('cuffRing', () => { const t = new THREE.TorusGeometry(0.062, 0.01, 8, 24); t.rotateX(Math.PI / 2); return t; }), m.oldGold);
-      cuff.position.set(0, -0.495, 0.035);
-      pivot.add(cuff);
+      cuff.position.set(0, -0.235, 0.027);
+      elbow.add(cuff);
       const lace = new THREE.Mesh(geo('cuffLace', () => new THREE.CylinderGeometry(0.04, 0.056, 0.05, 18, 1, true).translate(0, -0.525, 0.035)), laceMaterial());
-      pivot.add(lace);
+      lace.position.set(0, 0.26, -0.008);
+      elbow.add(lace);
       const hand = new THREE.Mesh(handGeometry(), glove);
-      hand.position.set(0, -0.53, 0.035);
+      hand.position.set(0, -0.27, 0.027);
       hand.rotation.y = s * -Math.PI / 2;
-      pivot.add(hand);
+      elbow.add(hand);
+      pivot.userData.elbow = elbow;
       pivot.rotation.z = s * 0.09;
       body.add(pivot);
       arms.push(pivot);
@@ -1152,10 +1225,19 @@ export function createCharacter(opts = {}) {
     });
     for (const s of [-1, 1]) {
       const pivot = new THREE.Group();
-      pivot.position.set(s * 0.095, 0.9, 0);
-      pivot.add(new THREE.Mesh(legGeometry(), breeches));
-      pivot.add(new THREE.Mesh(bootGeometry(), bootMat));
+      pivot.position.set(s * 0.095, THIGH + SHIN + ANKLE, 0);
+      pivot.add(new THREE.Mesh(thighGeometry(), breeches));
+      const knee = new THREE.Group();
+      knee.position.y = -THIGH;
+      pivot.add(knee);
+      knee.add(new THREE.Mesh(shinGeometry(), bootMat));
+      const ankle = new THREE.Group();
+      ankle.position.y = -SHIN;
+      knee.add(ankle);
+      ankle.add(new THREE.Mesh(footGeometry(), bootMat));
       body.add(pivot);
+      pivot.userData.knee = knee;
+      pivot.userData.ankle = ankle;
       legs.push(pivot);
     }
   }
@@ -1410,12 +1492,30 @@ export function createCharacter(opts = {}) {
   // Collapse each rigid part (body, head) into one mesh per material: a
   // figure costs about a dozen draw calls instead of a hundred.
   bake(body, new Set([head, ...arms, ...legs]));
+  // the garment's skirts get a material of their own that bends with the
+  // figure's motion (see swayMaterial)
+  const sway = {
+    lag: { value: new THREE.Vector4() },
+    legs: { value: new THREE.Vector4(0, 0, o.build === 'coat' ? 1.3 : 0.7, 0) },
+    ripple: { value: new THREE.Vector4() },
+    hip: { value: o.build === 'coat' ? 1.0 : o.build === 'gown' ? 1.02 : 1.15 },
+  };
+  const swayMat = swayMaterial(garment, sway);
+  for (const c of body.children) if (c.isMesh && c.material === garment) c.material = swayMat;
   bake(head, new Set());
-  for (const limb of [...arms, ...legs]) bake(limb, new Set());
+  for (const limb of [...arms, ...legs]) {
+    const { elbow, knee, ankle } = limb.userData;
+    bake(limb, new Set([elbow || knee].filter(Boolean)));
+    if (elbow) bake(elbow, new Set());
+    if (knee) {
+      bake(knee, new Set([ankle]));
+      bake(ankle, new Set());
+    }
+  }
 
   root.traverse((c) => {
     if (c.isMesh && c !== blob) c.castShadow = true;
   });
   root.scale.setScalar(o.scale);
-  return { root, body, head, arms, legs, mask, opts: o };
+  return { root, body, head, arms, legs, mask, sway, opts: o, dims: { thigh: THIGH, shin: SHIN, ankle: ANKLE } };
 }

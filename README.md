@@ -39,8 +39,38 @@ mistake. There are four endings.
 The pause menu (Esc) toggles **Graphics: High / Balanced**, and the choice
 is remembered. High renders shadows at 2048 px with ambient occlusion,
 4× MSAA and depth of field in conversations. Balanced halves the shadow
-resolution and drops those three for laptops. `?quality=balanced` in the
-URL selects it too.
+resolution, drops those three, and takes fewer volumetric, parallax and
+dust samples for laptops. `?quality=balanced` in the URL selects it too.
+
+What the shaders do:
+
+- **Volumetric light.** A post pass integrates light scattering in closed
+  form along every view ray for the 16 nearest candles, sconces and
+  fireplaces, clipped to the room that holds each light. Moonlight through
+  the tall windows is ray-marched as shafts shaped by the panes. In the
+  sanctum and the crypt, a low ground mist drifts and takes on the light
+  of nearby flames.
+- **Dust.** Thousands of motes drift on slow eddies around the camera,
+  lit by the same lights, so they glitter in the moon shafts and vanish in
+  the dark.
+- **Parallax occlusion mapping** on stone walls, flagstones and brick, so
+  mortar joints are cut back into the surface.
+- **Fire.** Candle flames lean and taper with a white core and a blue
+  root; hearth fires are layered flame sheets over glowing coals.
+- **Cloth.** Coats, gowns and robes are deformed in the vertex shader:
+  hems lag behind turns, flare when running, and are pushed by the legs.
+- **Film grade.** Bloom with warm halation, filmic tone mapping, grain
+  and vignette.
+
+## Animation
+
+Characters walk with a procedural gait: two-bone IK legs that plant each
+foot and roll it from heel to toe, pelvis bob, sway and twist, arms that
+counter-swing and bend at the elbow, and a head that follows where you
+look. Walking, hurrying, sneaking and standing each have their own rhythm.
+Guests gather in conversation circles where one speaks and the others turn
+to listen, sip from goblets and glance around; couples in the ballroom
+waltz with the rise and fall of the step.
 
 ## How it is built
 
@@ -55,7 +85,12 @@ Three.js and Vite, no engine. Most of the château is generated in code:
   signed distance fields and polygonised with marching cubes.
 - `src/probes.js`: box-projected reflection probes for polished floors and
   mirrors.
-- `src/lights.js`: candlelight pooling, flicker and the shadow-casting light.
+- `src/lights.js`: candlelight pooling, flicker, the shadow-casting light
+  and the data the volumetric pass reads.
+- `src/postfx.js`: the post chain (volumetrics, ambient occlusion, depth of
+  field, bloom, grade).
+- `src/pom.js`, `src/dust.js`: parallax mapping and dust motes.
+- `src/gait.js`: the procedural walk, run, sneak and idle.
 
 ## Assets and credits
 

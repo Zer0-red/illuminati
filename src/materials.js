@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import * as T from './textures.js';
 import { texView } from './assets.js';
+import { parallax } from './pom.js';
 
 let M = null;
 
@@ -35,10 +36,10 @@ export function materials() {
 
   M = {
     marble: pbr('marble_checker', { color: 0xd6cec4, roughness: 2.4, envMapIntensity: 0.9, normalScale: 0.6 }, { map: T.marbleChecker(), roughness: 0.3, envMapIntensity: 0.7 }),
-    parquet: pbr('herringbone_parquet', { color: 0x7a5440, roughness: 1.25, envMapIntensity: 0.6, rep: 1.4 }, { map: T.parquet(), roughness: 0.45, envMapIntensity: 0.5 }),
+    parquet: pbr('herringbone_parquet', { color: 0x7a5440, roughness: 2.1, envMapIntensity: 0.6, rep: 1.4 }, { map: T.parquet(), roughness: 0.45, envMapIntensity: 0.5 }),
     stoneFloor: pbr('stone_tiles_02', { color: 0x9a9088, envMapIntensity: 0.4, normalScale: 1.2 }, { map: stoneF.map, normalMap: stoneF.normal, roughness: 0.85 }),
     flagstone: pbr('monastery_stone_floor', { color: 0x8a8078, envMapIntensity: 0.4, normalScale: 1.4 }, { map: stoneF.map, normalMap: stoneF.normal, roughness: 0.85 }),
-    stoneWall: pbr('castle_wall_slates', { color: 0x9a928c, roughness: 1.3, envMapIntensity: 0.3, normalScale: 1.5 }, { map: stoneW.map, normalMap: stoneW.normal, roughness: 0.9 }),
+    stoneWall: pbr('castle_wall_slates', { color: 0x9a928c, roughness: 2.4, envMapIntensity: 0.3, normalScale: 1.5 }, { map: stoneW.map, normalMap: stoneW.normal, roughness: 0.9 }),
     damaskRed: pbr('quatrefoil_jacquard_fabric', { col: 'pattern', color: 0x8a1622, rep: 2.2, envMapIntensity: 0.5 }, { map: T.damask(), roughness: 0.75 }),
     damaskGreen: pbr('quatrefoil_jacquard_fabric', { col: 'pattern', color: 0x1f4a32, rep: 2.2, envMapIntensity: 0.5 }, { map: T.damask('#0c1a12', 'rgba(150,120,60,0.28)', 'damask-green'), roughness: 0.75 }),
     damaskBlack: pbr('quatrefoil_jacquard_fabric', { col: 'pattern', color: 0x3a2c30, rep: 2.2, envMapIntensity: 0.5 }, { map: T.damask('#120c0e', 'rgba(120,90,50,0.3)', 'damask-black'), roughness: 0.75 }),
@@ -58,9 +59,9 @@ export function materials() {
     velvetBlack: fabric('velour_velvet', 'grey', 0x141012, new THREE.Color(0x3a3036), { rep: 2 }, { color: 0x0b0809, roughness: 0.95 }),
     leather: pbr('leather_red_02', { color: 0x7a4a3a, envMapIntensity: 0.6 }, { color: 0x2a0e08, roughness: 0.55 }),
     linen: fabric('rough_linen', 'grey', 0xd8d0bf, new THREE.Color(0xffffff), { rep: 3 }, { color: 0xd8d0bf, roughness: 0.9 }),
-    marbleWhite: std({ color: 0xcfc8bc, roughness: 0.25, envMapIntensity: 0.7 }),
-    agedMarble: std({ color: 0x8e877c, roughness: 0.5, envMapIntensity: 0.5 }),
-    marbleBlack: std({ color: 0x0e0c0d, roughness: 0.2, envMapIntensity: 0.9 }),
+    marbleWhite: std({ map: T.marbleVeins(), color: 0xe4ddd2, roughness: 0.25, envMapIntensity: 0.7 }),
+    agedMarble: std({ map: T.marbleVeins([176, 166, 150], [74, 64, 56], 'veins-aged', 23), color: 0xa49c90, roughness: 0.5, envMapIntensity: 0.5 }),
+    marbleBlack: std({ map: T.marbleVeins([16, 14, 15], [120, 104, 90], 'veins-black', 5), roughness: 0.2, envMapIntensity: 0.9 }),
     plaster: std({ color: 0x2a2220, roughness: 0.9 }),
     books: std({ map: T.bookSpines(), roughness: 0.8 }),
     carpet: std({ map: T.carpet(), roughness: 1.0 }),
@@ -83,6 +84,26 @@ export function materials() {
     plasterCeil: pbr('white_plaster_02', { color: 0x3a302a, envMapIntensity: 0.3 }, { color: 0x2a2220, roughness: 0.9 }),
     goldBar: std({ color: 0xd8a83a, roughness: 0.2, metalness: 1.0, envMapIntensity: 1.5 }),
   };
+  // Polished floors: keep their reflections of the room, but tame the
+  // specular glint of nearby lamps, which otherwise blooms into orbs.
+  const soften = (mat, specularIntensity, roughness) => {
+    if (!mat.isMeshStandardMaterial || mat.isMeshPhysicalMaterial) return mat;
+    const p = new THREE.MeshPhysicalMaterial();
+    THREE.MeshStandardMaterial.prototype.copy.call(p, mat);
+    p.type = 'MeshPhysicalMaterial';
+    p.defines = { STANDARD: '', PHYSICAL: '' };
+    p.specularIntensity = specularIntensity;
+    p.specularColor = new THREE.Color(1, 1, 1);
+    if (roughness) p.roughness = roughness;
+    return p;
+  };
+  M.parquet = soften(M.parquet, 0.35, 2.4);
+  M.marble = soften(M.marble, 0.6);
+  // stone that has depth: the relief of the joints, marched per pixel
+  parallax(M.stoneWall, { depth: 0.028 });
+  parallax(M.flagstone, { depth: 0.02 });
+  parallax(M.stoneFloor, { depth: 0.014 });
+  parallax(M.brick, { depth: 0.022, lo: 0.01, hi: 0.12 });
   return M;
 }
 

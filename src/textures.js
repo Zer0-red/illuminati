@@ -64,6 +64,45 @@ function heightToNormal(src, strength = 2) {
   return finish(out, { srgb: false });
 }
 
+// Veined marble: turbulence (tileable value noise) bent through a sine,
+// so the veins wander and branch the way they do in a quarried slab.
+export function marbleVeins(base = [201, 193, 179], vein = [92, 80, 70], key = 'veins-white', seed = 11) {
+  return cached(key, () => {
+    const S = 512, P = 8;
+    const r = mulberry32(seed);
+    const lat = new Float32Array(P * P * 4).map(() => r());
+    const noise = (x, y, per) => {
+      const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi;
+      const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+      const L = (a, b) => lat[(((a % per) + per) % per) + (((b % per) + per) % per) * per * 2];
+      const a = L(xi, yi), b = L(xi + 1, yi), c = L(xi, yi + 1), d = L(xi + 1, yi + 1);
+      return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+    };
+    const fbm = (x, y) => {
+      let s = 0, amp = 0.5, f = 1;
+      for (let o = 0; o < 5; o++) { s += amp * noise(x * f, y * f, P * f); amp *= 0.5; f *= 2; }
+      return s;
+    };
+    const c = canvas(S), ctx = c.getContext('2d');
+    const img = ctx.createImageData(S, S);
+    for (let y = 0; y < S; y++) {
+      for (let x = 0; x < S; x++) {
+        const u = (x / S) * P, v = (y / S) * P;
+        const t = fbm(u, v);
+        const m = Math.abs(Math.sin((u * 0.9 + v * 0.35) * Math.PI * 0.5 + t * 7.0));
+        const fine = Math.abs(Math.sin((u * 2.3 - v * 1.1) * Math.PI + fbm(u + 3.1, v + 1.7) * 9.0));
+        const k = Math.pow(1 - m, 9) * 0.9 + Math.pow(1 - fine, 22) * 0.45;
+        const cloud = (fbm(u * 0.5 + 9, v * 0.5) - 0.5) * 0.18;
+        const i = (y * S + x) * 4;
+        for (let ch = 0; ch < 3; ch++) img.data[i + ch] = Math.max(0, Math.min(255, base[ch] * (1 + cloud) + (vein[ch] - base[ch]) * Math.min(1, k)));
+        img.data[i + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    return finish(c);
+  });
+}
+
 // ---------------------------------------------------------------- floors
 
 export function marbleChecker() {

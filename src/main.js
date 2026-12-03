@@ -13,6 +13,8 @@ import { Player, CameraRig, Input } from './player.js';
 import { NPCManager } from './npcs.js';
 import { AudioEngine } from './audio.js';
 import { createComposer } from './postfx.js';
+import { createDust } from './dust.js';
+import { setParallaxQuality } from './pom.js';
 import { UI } from './ui.js';
 import { materials } from './materials.js';
 import { A, loadAssets } from './assets.js';
@@ -109,12 +111,15 @@ class Game {
     this.fogColor = new THREE.Color(0x050304);
     const camera = (this.camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.05, 140));
 
-    scene.add(new THREE.HemisphereLight(0x3a3250, 0x140a06, 0.9));
+    this.hemi = new THREE.HemisphereLight(0x3a3250, 0x140a06, 0.9);
+    scene.add(this.hemi);
     const moon = new THREE.DirectionalLight(0x7088c8, 0.35);
     moon.position.set(-20, 30, 8);
     scene.add(moon);
-    this.playerLight = new THREE.PointLight(0xffd2a0, 3.2, 6, 2);
-    scene.add(this.playerLight);
+    // A soft fill on the player from over the camera's shoulder: a narrow
+    // spot, so polished floors never catch it as a glaring orb.
+    this.playerLight = new THREE.SpotLight(0xffd2a0, 7, 7, 0.42, 0.85, 2);
+    scene.add(this.playerLight, this.playerLight.target);
 
     this.buildEnvironment();
     this.lights = new LightManager(scene, 8);
@@ -124,8 +129,12 @@ class Game {
     this.player.stepCallback = (p) => this.audio.footstep(ROOMS[p.room]?.floor, p.mode);
     this.rig = new CameraRig(camera);
     const q = new URLSearchParams(location.search).get('quality') || localStorage.getItem('ordo-quality') || 'high';
-    this.post = createComposer(this.renderer, scene, camera, q === 'balanced' ? 'balanced' : 'high');
+    this.lights.rooms = ROOMS;
+    this.post = createComposer(this.renderer, scene, camera, q === 'balanced' ? 'balanced' : 'high', this.lights.volume);
     this.lights.enableShadows(q === 'balanced' ? 1024 : 2048);
+    setParallaxQuality(this.post.quality);
+    this.dust = createDust(this.lights.volume, q === 'balanced' ? 1600 : 3200);
+    scene.add(this.dust.points);
 
     // Loot on the vault pedestal.
     const m = materials();
@@ -197,6 +206,7 @@ class Game {
     this.camera.updateProjectionMatrix();
     this.post.setSize(w, h, pr);
     this.lights.setViewport(h * pr, this.camera.fov);
+    this.dust.setViewport(h * pr, this.camera.fov);
   }
 
   // ---------------------------------------------------------------- screens
@@ -219,6 +229,7 @@ class Game {
     qBtn.addEventListener('click', () => {
       this.post.setQuality(this.post.quality === 'high' ? 'balanced' : 'high');
       this.lights.enableShadows(this.post.quality === 'high' ? 2048 : 1024);
+      setParallaxQuality(this.post.quality);
       try { localStorage.setItem('ordo-quality', this.post.quality); } catch { /* private mode */ }
       showQ();
     });
@@ -985,6 +996,8 @@ class Game {
     this.ui.tick(dt);
     const g = this.post.grade.uniforms;
     g.time.value = this.t;
+    this.post.vol.material.uniforms.time.value = this.t;
+    this.dust.update(this.t, this.camera);
     this.suspSmooth = damp(this.suspSmooth, this.state.suspicion / 100, 3, dt);
     g.suspicion.value = this.mode === 'ending' ? 0 : this.suspSmooth;
     const f = this.rig.focus;
@@ -1000,12 +1013,33 @@ class Game {
   captureProbe() {
     this.probe = true;
     const m = materials();
-    const hidden = [this.player.char.root, ...this.npcs.all.map((n) => n.char.root), ...this.world.mirrors];
+    const hidden = [this.player.char.root, ...this.npcs.all.map((n) => n.char.root), ...this.world.mirrors, this.dust.points];
     // Flames (the candle sprites, the oil lamps' emissive wicks) stand in
     // the middle of a room, not on its walls: box-projected, their glare
     // would float in the floor as orbs far from the lamp that made it.
+    // Lamps and candlesticks sit right against their light: in a cube map
+    // they burn white, and box projection smears them into orbs on the
+    // floor. Small meshes close to a source are left out of the capture.
+    const srcs = this.lights.sources;
+    const c = new THREE.Vector3();
     this.scene.traverse((o) => {
-      if ((o.isPoints && this.lights.flameMaterials.includes(o.material)) || (o.isMesh && /flame/i.test(o.material.name || ''))) hidden.push(o);
+      if ((o.isPoints && this.lights.flameMaterials.includes(o.material)) || (o.isMesh && /flame/i.test(o.material.name || ''))) {
+        hidden.push(o);
+        return;
+      }
+      if (!o.isMesh || !o.geometry || o.isInstancedMesh) return;
+      const g = o.geometry;
+      if (!g.boundingSphere) g.computeBoundingSphere();
+      if (!g.boundingSphere) return;
+      const r = g.boundingSphere.radius * o.matrixWorld.getMaxScaleOnAxis();
+      if (r > 0.7) return;
+      c.copy(g.boundingSphere.center).applyMatrix4(o.matrixWorld);
+      for (const s of srcs) {
+        if (s.pos.distanceToSquared(c) < (r + 0.4) ** 2) {
+          hidden.push(o);
+          break;
+        }
+      }
     });
     const was = hidden.map((o) => o.visible);
     for (const o of hidden) o.visible = false;
@@ -1184,7 +1218,7 @@ class Game {
     const input = this.input;
     const playing = this.mode === 'play';
     this.rig.handleInput(input, dt, playing);
-    this.player.update(dt, input, this.rig.yaw, playing);
+    this.player.update(dt, input, this.rig.yaw, playing, this.rig.pitch);
 
     // keep the player out of other bodies
     for (const n of this.npcs.all) {
@@ -1211,6 +1245,8 @@ class Game {
     const cx = this.camera.position.x - this.player.pos.x, cz = this.camera.position.z - this.player.pos.z;
     const cl = Math.hypot(cx, cz) || 1;
     this.playerLight.position.set(this.player.pos.x + (cx / cl) * 1.1, 2.3, this.player.pos.z + (cz / cl) * 1.1);
+    this.playerLight.target.position.set(this.player.pos.x, 1.15, this.player.pos.z);
+    this.playerLight.target.updateMatrixWorld();
 
     if (this.dlg && this.dlg.npc) this.rig.focus = this.focusPoint(this.dlg.npc);
     if (this.sceneFocus) this.rig.focus = this.sceneFocus.headWorld();
@@ -1313,6 +1349,14 @@ class Game {
     this.fogColor.set(R.fogColor || 0x050304);
     fog.color.lerp(this.fogColor, 1 - Math.exp(-1.5 * dt));
     this.scene.background.copy(fog.color);
+    this.hemi.intensity = damp(this.hemi.intensity, 0.9 * (R.ambient ?? 1), 1.5, dt);
+    // the air itself: haze around the lights, and mist lying in the vaults
+    const media = this.post.vol.material.uniforms.media.value;
+    const k = 1 - Math.exp(-1.5 * dt);
+    media.x += ((R.haze ?? 1) * 0.0003 - media.x) * k;
+    media.y += ((R.mist || 0) - media.y) * k;
+    media.z += ((R.mistHeight || 0.9) - media.z) * k;
+    media.w += ((R.mistGlow || 0.3) - media.w) * k;
   }
 }
 

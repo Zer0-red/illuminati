@@ -10,11 +10,12 @@ const flameVert = /* glsl */ `
   uniform float scale;
   varying float vFlick;
   varying float vDist;
+  varying float vPhase;
   void main() {
     vec3 p = position;
     float f = sin(time * 13.0 + phase) * 0.5 + sin(time * 7.3 + phase * 2.1) * 0.35 + sin(time * 23.0 + phase * 0.7) * 0.15;
     vFlick = 0.88 + 0.12 * f;
-    p.x += sin(time * 4.0 + phase) * 0.006 * size * 20.0;
+    vPhase = phase;
     vec4 mv = modelViewMatrix * vec4(p, 1.0);
     vDist = -mv.z;
     gl_PointSize = min(size * 6.0 * vFlick * scale / max(-mv.z, 0.1), 0.14 * scale);
@@ -22,21 +23,27 @@ const flameVert = /* glsl */ `
   }
 `;
 
+// A candle flame drawn in its sprite: a tapering envelope that leans and
+// licks in the draught, a white-hot core, a blue root by the wick, and a
+// soft glow around it all.
 const flameFrag = /* glsl */ `
   uniform vec3 tint;
+  uniform float time;
   varying float vFlick;
   varying float vDist;
+  varying float vPhase;
   void main() {
     vec2 uv = gl_PointCoord * 2.0 - 1.0;
-    // teardrop core, narrower toward the top of the sprite
-    vec2 c = uv;
-    c.y += 0.04;
-    c.x *= 3.6 + (1.0 - gl_PointCoord.y) * 3.0;
-    c.y *= 2.1;
-    float core = smoothstep(0.42, 0.0, length(c));
-    float d = length(uv);
-    float halo = exp(-d * 5.0) * 0.55 * vFlick;
-    vec3 col = mix(tint, vec3(1.0, 0.95, 0.8), core) * (core * 2.4 + halo);
+    float y = -uv.y;
+    float lean = sin(time * 4.7 + vPhase) * 0.05 + sin(time * 10.3 + vPhase * 1.7) * 0.025;
+    vec2 c = vec2(uv.x - lean * (y + 0.6), y + 0.05);
+    float taper = 1.0 + max(c.y, 0.0) * (2.4 + 0.6 * sin(time * 9.0 + vPhase));
+    float e = length(vec2(c.x * 4.4 * taper, c.y * (c.y < 0.0 ? 3.2 : 1.85) / vFlick));
+    float env = smoothstep(1.0, 0.3, e);
+    float core = smoothstep(0.55, 0.05, e * 1.15);
+    float root = smoothstep(0.45, 0.0, length(vec2(c.x * 6.0, (c.y + 0.28) * 7.0))) * (1.0 - core);
+    float halo = exp(-length(uv) * 5.0) * 0.5 * vFlick;
+    vec3 col = tint * env * 1.3 + vec3(1.0, 0.92, 0.72) * core * 2.6 + vec3(0.12, 0.2, 0.8) * root * 0.7 + tint * halo;
     float fade = clamp(1.0 - (vDist - 30.0) / 40.0, 0.0, 1.0);
     gl_FragColor = vec4(col * fade, 1.0);
   }
@@ -44,6 +51,10 @@ const flameFrag = /* glsl */ `
 
 // Global brightness knob for every candle, sconce and chandelier.
 const LIGHT_GAIN = 2.6;
+
+// How many sources and moonlit windows the participating-media shaders see.
+export const VOL_LIGHTS = 16;
+export const VOL_SHAFTS = 4;
 
 export class LightManager {
   constructor(scene, count = 8) {
@@ -60,6 +71,32 @@ export class LightManager {
     }
     this.timer = 0;
     this.spot = null;
+    this.rooms = {};
+    this.shafts = [];
+    // Uniforms shared by the volumetric pass and the dust: the sources nearest
+    // the camera (position, colour x intensity, the room box that bounds
+    // their light) and the window shafts (world -> unit-box matrices).
+    const arr = (n, f) => Array.from({ length: n }, f);
+    this.volume = {
+      vCount: { value: 0 },
+      vPos: { value: arr(VOL_LIGHTS, () => new THREE.Vector4()) },
+      vCol: { value: arr(VOL_LIGHTS, () => new THREE.Vector3()) },
+      vBox: { value: arr(VOL_LIGHTS, () => new THREE.Vector4()) },
+      sCount: { value: 0 },
+      sInv: { value: arr(VOL_SHAFTS, () => new THREE.Matrix4()) },
+      sCol: { value: arr(VOL_SHAFTS, () => new THREE.Vector4()) },
+    };
+    this.volSrc = [];
+    this.volShafts = [];
+  }
+
+  // A shaft of moonlight: the window rectangle (corner, edge across, edge up)
+  // swept along the light's direction until it reaches the floor.
+  addShaft(room, corner, across, up, dir, { color = 0x8fa6e0, strength = 1, panes = [2, 4] } = {}) {
+    const len = (corner.y + up.y) / Math.max(0.2, -dir.y) + 0.5;
+    const along = dir.clone().normalize().multiplyScalar(len);
+    const m = new THREE.Matrix4().makeBasis(across, up, along).setPosition(corner);
+    this.shafts.push({ room, inv: m.clone().invert(), color: new THREE.Color(color), strength, panes, center: corner.clone().addScaledVector(across, 0.5).addScaledVector(up, 0.5) });
   }
 
   // One shadow-casting spot, handed to the nearest chandelier, hearth or
@@ -88,11 +125,15 @@ export class LightManager {
 
   // `shadow`: this source may take the shadow-casting spot — true to shine
   // straight down (a chandelier), or a direction to aim along (a hearth).
-  addSource(room, pos, { color = 0xffa04a, intensity = 6, range = 10, flicker = 0.08, bias = 0, shadow = null } = {}) {
+  addSource(room, pos, { color = 0xffa04a, intensity = 6, range = 10, flicker = 0.08, bias = 0, shadow = null, haloAt = null, halo = 1 } = {}) {
     const s = {
       shadow,
       room,
       pos: pos.clone(),
+      // where its glow hangs in the air (a hearth's light is placed out in
+      // the room, but the fire is in the grate)
+      haloPos: (haloAt || pos).clone(),
+      halo,
       color: new THREE.Color(color),
       intensity: intensity * LIGHT_GAIN,
       range: range * 1.35,
@@ -170,6 +211,9 @@ export class LightManager {
         const sc = cands.filter((c) => c[1].shadow);
         this.spot.want = sc.length && sc[0][0] < sc[0][1].range ? sc[0][1] : null;
       }
+      this.volSrc = cands.slice(0, VOL_LIGHTS).map((c) => c[1]);
+      this.volShafts = this.shafts.filter((sh) => visibleRooms.has(sh.room))
+        .sort((a, b) => a.center.distanceTo(focus) - b.center.distanceTo(focus)).slice(0, VOL_SHAFTS);
       const chosen = new Set(cands.slice(0, this.pool.length).map((c) => c[1]));
       // Keep slots whose source is still chosen.
       for (const slot of this.pool) {
@@ -219,6 +263,21 @@ export class LightManager {
       } else if (sp.src) sp.level = Math.min(1, sp.level + dt * 1.5);
       sp.light.intensity = sp.src ? sp.src.intensity * flick(sp.src) * SPLIT * sp.level : 0;
     }
+    const v = this.volume;
+    v.vCount.value = this.volSrc.length;
+    this.volSrc.forEach((s, i) => {
+      const R = this.rooms[s.room];
+      const k = s.intensity * flick(s) * s.halo;
+      v.vPos.value[i].set(s.haloPos.x, s.haloPos.y, s.haloPos.z, R ? R.h : 50);
+      v.vCol.value[i].set(s.color.r * k, s.color.g * k, s.color.b * k);
+      if (R) v.vBox.value[i].set(R.x0, R.z0, R.x1, R.z1);
+      else v.vBox.value[i].set(-1e4, -1e4, 1e4, 1e4);
+    });
+    v.sCount.value = this.volShafts.length;
+    this.volShafts.forEach((sh, i) => {
+      v.sInv.value[i].copy(sh.inv);
+      v.sCol.value[i].set(sh.color.r * sh.strength, sh.color.g * sh.strength, sh.color.b * sh.strength, sh.panes[0] + sh.panes[1] * 16);
+    });
     for (const slot of this.pool) {
       const s = slot.src;
       if (!s) {

@@ -1,10 +1,12 @@
 // Every inhabitant of the château and how they behave.
 import * as THREE from 'three';
 import { createCharacter } from './characters.js';
+import { cloneModel } from './models.js';
 import { moveCircle, sightBlocked } from './collision.js';
 import { findPath, roomAt, ROOMS } from './world.js';
 import { damp, dampAngle, wrapAngle, mulberry32 } from './util.js';
 
+const clampAbs = (x, m) => Math.max(-m, Math.min(m, x));
 const ROBES = [0x1a1820, 0x3a1018, 0x141c30, 0x261a30, 0x2a2219, 0x4a0a10, 0x1e1e1e, 0x16261c];
 const MASKS = ['volto', 'gold', 'bauta', 'colombina', 'silver', 'plague', 'volto', 'bauta', 'gold'];
 
@@ -35,7 +37,7 @@ export class NPC {
 
   // Turn the head (and eventually the body) toward a point.
   trackHead(dt, target, maxYaw = 1.2) {
-    let want = 0;
+    let want = this.idleYaw || 0;
     if (target) {
       const a = Math.atan2(target.x - this.pos.x, target.z - this.pos.z);
       want = wrapAngle(a - this.facing);
@@ -43,6 +45,8 @@ export class NPC {
     }
     this.headYaw = damp(this.headYaw, want, 4, dt);
     this.char.head.rotation.y = this.headYaw;
+    this.headPitch = damp(this.headPitch || 0, target ? 0.05 : this.idlePitch || 0, 3, dt);
+    this.char.head.rotation.x = this.headPitch + (this.nod || 0);
   }
 
   sync() {
@@ -84,6 +88,12 @@ export class NPCManager {
     } else if (npc.pose === 'sit') {
       b.position.y = -0.42;
     }
+    npc.baseBodyY = b.position.y;
+    npc.baseLean = b.rotation.x;
+    // each guest breathes and fidgets at a pace of their own
+    const r = this.rand;
+    npc.tempo = 0.8 + r() * 0.5;
+    npc.glanceTimer = r() * 5;
   }
 
   randomGuest(r, extra = {}) {
@@ -98,6 +108,7 @@ export class NPCManager {
       hair: [0x1a1210, 0x3a2414, 0x0a0806, 0x5a4030, 0xc8b89a][Math.floor(r() * 5)],
       scale: 0.94 + r() * 0.12,
       trim: r() < 0.2 ? 0x6a5020 : null,
+      brocade: r() < 0.5,
       ...extra,
     };
   }
@@ -118,12 +129,18 @@ export class NPCManager {
     const clusters = [
       [-4.5, -10.5, 3], [3.2, -9.8, 2], [-6.4, -16.8, 3], [6.4, -17.6, 2], [-3.6, -25.8, 3], [3.6, -26.4, 2], [-6.6, -21.5, 2],
     ];
+    this.clusters = [];
     for (const [cx, cz, n] of clusters) {
+      const cl = { members: [], speaker: 0, timer: 1 + r() * 4 };
       for (let i = 0; i < n; i++) {
         const a = (i / n) * Math.PI * 2 + r();
         const x = cx + Math.cos(a) * 0.85, z = cz + Math.sin(a) * 0.85;
-        this.add(this.randomGuest(r), { x, z, facing: face(x, z, cx, cz), room: 'ballroom' });
+        const g = this.add(this.randomGuest(r), { x, z, facing: face(x, z, cx, cz), room: 'ballroom' });
+        g.cluster = cl;
+        cl.members.push(g);
+        if (r() < 0.45) this.giveGoblet(g, ['brass_goblet_01', 'brass_goblet_02', 'brass_goblet_03'][i % 3]);
       }
+      this.clusters.push(cl);
     }
     // dancers
     for (let i = 0; i < 5; i++) {
@@ -243,6 +260,17 @@ export class NPCManager {
     }
   }
 
+  // a goblet of wine held in the folded hands
+  giveGoblet(n, node) {
+    const gown = n.char.opts.build === 'gown';
+    const g = cloneModel('brass_goblets', { node, height: 0.16 });
+    if (!g) return;
+    g.position.set(gown ? 0.07 : 0.035, gown ? 0.985 : 1.005, gown ? 0.19 : 0.27);
+    g.rotation.y = Math.random() * 6;
+    g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    n.char.body.add(g);
+  }
+
   sentinelLook() {
     return { build: 'robe', robe: 0x050505, hoodColor: 0x050505, mask: 'sentinel', headwear: 'hood', staff: true, scale: 1.08 };
   }
@@ -306,14 +334,55 @@ export class NPCManager {
     n.walkAmt = damp(n.walkAmt || 0, sp, 8, dt);
     n.phase += dt * 6 * n.walkAmt;
     const b = n.char.body;
-    b.position.y = Math.abs(Math.sin(n.phase)) * 0.03 * n.walkAmt;
-    b.rotation.z = Math.sin(n.phase) * 0.035 * n.walkAmt;
+    b.position.y = (n.baseBodyY || 0) + Math.abs(Math.sin(n.phase)) * 0.025 * n.walkAmt;
+    b.rotation.z = Math.sin(n.phase) * 0.03 * n.walkAmt;
+    b.rotation.x = (n.baseLean || 0) + 0.03 * n.walkAmt;
+    // the knees, felt through the cloth: front panels pushed out in turn
+    const sw = n.char.sway;
+    const k = Math.sin(n.phase) * 0.16 * n.walkAmt;
+    sw.legs.value.x = k;
+    sw.legs.value.y = -k;
+    sw.lag.value.set(0, -0.05 * n.walkAmt, 0, 0);
+    sw.ripple.value.set(0.006 + 0.008 * n.walkAmt, n.phase * 0.5, 0.004 * n.walkAmt, 0);
   }
 
-  idleSway(n, t) {
+  // Standing guests breathe, shift their weight, glance about; in a
+  // conversation the speaker nods and leans in while the others turn to them.
+  idleSway(n, t, dt = 0.016) {
     const b = n.char.body;
-    b.rotation.z = Math.sin(t * 0.7 + n.phase) * 0.012;
-    b.rotation.x = (n.pose === 'kneel' ? 0.25 : 0) + Math.sin(t * 0.5 + n.phase * 1.3) * 0.01;
+    const k = n.phase, tp = n.tempo || 1;
+    const breath = Math.sin(t * 1.3 * tp + k);
+    const shift = Math.sin(t * 0.29 * tp + k) * 0.8 + Math.sin(t * 0.71 * tp + k * 2.3) * 0.2;
+    b.rotation.z = shift * 0.016;
+    b.position.x = shift * 0.012;
+    b.position.y = (n.baseBodyY || 0) + breath * 0.0035;
+    let lean = 0;
+    n.nod = 0;
+    const cl = n.cluster;
+    if (cl) {
+      const speaker = cl.members[cl.speaker];
+      if (speaker === n) {
+        lean = 0.035 + 0.02 * Math.sin(t * 2.1 + k);
+        n.nod = Math.max(0, Math.sin(t * 4.3 + k)) * 0.07 * (0.5 + 0.5 * Math.sin(t * 0.9 + k));
+        n.idleYaw = Math.sin(t * 0.5 + k) * 0.35;
+      } else if (speaker) {
+        const a = Math.atan2(speaker.pos.x - n.pos.x, speaker.pos.z - n.pos.z);
+        n.idleYaw = clampAbs(wrapAngle(a - n.facing), 1.0);
+        n.nod = Math.max(0, Math.sin(t * 1.7 + k)) * 0.025;
+      }
+    } else {
+      n.glanceTimer -= dt;
+      if (n.glanceTimer <= 0) {
+        n.glanceTimer = 2.5 + this.rand() * 6;
+        n.idleYaw = this.rand() < 0.35 ? 0 : (this.rand() - 0.5) * 1.4;
+        n.idlePitch = (this.rand() - 0.6) * 0.25;
+      }
+    }
+    b.rotation.x = (n.baseLean || 0) + lean + breath * 0.006;
+    const sw = n.char.sway;
+    sw.legs.value.x = sw.legs.value.y = 0;
+    sw.lag.value.set(-shift * 0.02, 0, 0, 0);
+    sw.ripple.value.set(0.004, t * 0.7 * tp + k, 0.002, 0);
   }
 
   update(dt, t, game) {
@@ -322,13 +391,21 @@ export class NPCManager {
     const pHead = player.headPos();
     const visible = game.visibleRooms;
 
+    for (const cl of this.clusters) {
+      cl.timer -= dt;
+      if (cl.timer <= 0) {
+        cl.timer = 3 + this.rand() * 5;
+        cl.speaker = (cl.speaker + 1 + Math.floor(this.rand() * (cl.members.length - 1))) % cl.members.length;
+      }
+    }
+
     for (const n of this.all) {
       if (n.hidden) continue;
       if (n.kind === 'sentinel' || n.lying) continue;
       if (!n.global && !visible.has(n.room)) continue;
       if (n.dancing || n.stroll) continue;
       // idle guests: sway, and turn their heads to watch you pass
-      this.idleSway(n, t);
+      this.idleSway(n, t, dt);
       if (n.musician) {
         n.char.body.rotation.x = Math.sin(t * Math.PI * 2 * (72 / 60) / 3 + n.phase) * 0.06;
       }
@@ -347,25 +424,40 @@ export class NPCManager {
       }
     }
 
-    // dancers: pairs spinning slowly about the ballroom floor
+    // dancers: couples in hold, turning a full circle every two bars while
+    // they progress around the floor; down on the first beat, rising through
+    // the second and third, the skirts swinging out with the turn
     if (visible.has('ballroom')) {
-      const bar = 60 / 72 * 3;
+      const beat = 60 / 72;
+      const bar = beat * 3;
       for (const p of this.dancers) {
         const orbit = t * (Math.PI * 2 / 70) + p.offset;
         const cx = Math.cos(orbit) * 4.0, cz = -18 + Math.sin(orbit) * 3.6;
-        const spin = t * (Math.PI * 2 / (bar * 2)) + p.offset * 3;
-        const ox = Math.cos(spin) * 0.36, oz = Math.sin(spin) * 0.36;
+        const spin = -(t * (Math.PI * 2 / (bar * 2)) + p.offset * 3);
+        const R = 0.37;
+        const ox = Math.cos(spin) * R, oz = Math.sin(spin) * R;
         p.a.pos.set(cx + ox, 0, cz + oz);
         p.b.pos.set(cx - ox, 0, cz - oz);
-        p.a.facing = Math.atan2(-ox, -oz);
-        p.b.facing = Math.atan2(ox, oz);
+        // each faces the other, a little offset to the right as in a closed hold
+        p.a.facing = Math.atan2(-ox, -oz) - 0.18;
+        p.b.facing = Math.atan2(ox, oz) - 0.18;
         p.a.sync();
         p.b.sync();
-        const bob = Math.abs(Math.sin(t * Math.PI / (bar / 3))) * 0.025;
-        p.a.char.body.position.y = bob;
-        p.b.char.body.position.y = bob;
-        p.a.char.body.rotation.z = Math.sin(spin) * 0.05;
-        p.b.char.body.rotation.z = -Math.sin(spin) * 0.05;
+        const inBar = (t + p.offset) % bar / bar;
+        const rise = inBar < 1 / 3 ? -0.02 * Math.sin(inBar * 3 * Math.PI) : 0.018 * Math.sin((inBar - 1 / 3) * 1.5 * Math.PI);
+        for (const [n, sgn] of [[p.a, 1], [p.b, -1]]) {
+          const b = n.char.body;
+          b.position.y = rise;
+          b.rotation.x = -0.06; // leaning back against the partner's frame
+          b.rotation.z = sgn * Math.sin(spin * 2) * 0.03 - 0.04;
+          n.char.head.rotation.set(-0.08, sgn > 0 ? -0.25 : 0.55, 0);
+          const sw = n.char.sway;
+          // the turn carries the hem outward and behind
+          sw.lag.value.set(0.05, -0.08, n.char.opts.build === 'gown' ? 0.09 : 0.05, n.char.opts.build === 'gown' ? 0.36 : 0.3);
+          sw.ripple.value.set(0.012, -spin * 3, 0.006, 0);
+          sw.legs.value.x = Math.sin(inBar * Math.PI * 6) * 0.08;
+          sw.legs.value.y = -sw.legs.value.x;
+        }
         p.a.dancing = p.b.dancing = true;
       }
     }
@@ -377,7 +469,7 @@ export class NPCManager {
       if (s.wait > 0) {
         s.wait -= dt;
         n.speed = 0;
-        this.idleSway(n, t);
+        this.idleSway(n, t, dt);
         n.trackHead(dt, n.pos.distanceTo(ppos) < 4 ? ppos : null);
         if (s.wait <= 0) {
           const R = ROOMS[s.room];
