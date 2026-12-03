@@ -1550,6 +1550,145 @@ export function rivetedStrap(ctx, a, b, n, { w = 0.13, t = 0.02, pitch = 0.2 } =
   }
 }
 
+// A moulded stone corbel tying a pier's capital back to the wall: square
+// on top, deepening toward the wall in an ogee, with a fillet and a
+// roll running round its face. Spans x 0..len (len at the wall), top at y 0.
+export function corbelGeometry(len, h0, h1, w) {
+  return P(`corbel-${len}-${h0}-${h1}-${w}`, () => {
+    const s = new THREE.Shape();
+    s.moveTo(0, 0);
+    s.lineTo(len, 0);
+    s.lineTo(len, -h1);
+    // ogee underside from the wall back to the pier
+    const n = 16;
+    for (let i = 1; i <= n; i++) {
+      const u = i / n;
+      const x = len - u * (len - 0.08);
+      const k = 0.5 - 0.5 * Math.cos(u * Math.PI);
+      const y = -h1 + (h1 - h0) * (k + 0.12 * Math.sin(u * Math.PI * 2));
+      s.lineTo(x, y);
+    }
+    s.lineTo(0, -h0);
+    s.closePath();
+    const g = new THREE.ExtrudeGeometry(s, { depth: w - 0.04, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.02, bevelSegments: 2, curveSegments: 4 });
+    g.translate(0, 0, -(w - 0.04) / 2);
+    // a roll moulding across the top of the face, and a fillet over it
+    const parts = [g];
+    const roll = new THREE.CylinderGeometry(0.035, 0.035, w + 0.03, 12);
+    roll.rotateX(Math.PI / 2).translate(0.035, -0.06, 0);
+    parts.push(roll);
+    const fillet = new THREE.BoxGeometry(0.06, 0.04, w + 0.06);
+    fillet.translate(0.01, 0.0, 0);
+    parts.push(fillet);
+    // the abacus slab it sits under
+    const slab = new THREE.BoxGeometry(len + 0.1, 0.05, w + 0.1);
+    slab.translate(len / 2 - 0.05, 0.025, 0);
+    parts.push(slab);
+    return stripAttrs(parts);
+  });
+}
+
+// The strongroom door, in the leaf's own frame: hinge on the z = 0 edge,
+// the leaf running to z = -2.2, its outer face toward -x. A riveted raised
+// frame, a turned boss of stepped rings with brass bolt caps, a spoked
+// wheel with knobbed ends, heavy strap hinges on barrels, locking bolts
+// standing out of the free edge, a keyhole escutcheon and a maker's plate.
+export function vaultDoorGeometry() {
+  return P('vaultDoor', () => {
+    const steel = [], brass = [], iron = [], dark = [];
+    const T = 0.3, H = 2.7, W = 2.2, fx = -T / 2;
+    const slab = new RoundedBoxGeometry(T, H, W, 3, 0.03);
+    slab.translate(0, H / 2, -W / 2);
+    steel.push(slab);
+    const rivet = (y, z, r = 0.014, out = 0.04) => {
+      const g = new THREE.SphereGeometry(r, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2);
+      g.scale(1, 0.75, 1).rotateZ(Math.PI / 2).translate(fx - out, y, z);
+      iron.push(g);
+    };
+    // raised frame round the face, riveted
+    const b = 0.14, inset = 0.07;
+    const y0 = inset, y1 = H - inset, z0 = -inset, z1 = -W + inset;
+    const bar = (h, w, y, z) => { const g = new RoundedBoxGeometry(0.04, h, w, 1, 0.008); g.translate(fx - 0.02, y, z); steel.push(g); };
+    bar(b, W - 2 * inset, y0 + b / 2, -W / 2);
+    bar(b, W - 2 * inset, y1 - b / 2, -W / 2);
+    bar(H - 2 * inset - 2 * b, b, H / 2, z0 - b / 2);
+    bar(H - 2 * inset - 2 * b, b, H / 2, z1 + b / 2);
+    for (let z = z0 - 0.07; z > z1 + 0.05; z -= 0.13) { rivet(y0 + b / 2, z); rivet(y1 - b / 2, z); }
+    for (let y = y0 + b + 0.06; y < y1 - b - 0.03; y += 0.13) { rivet(y, z0 - b / 2); rivet(y, z1 + b / 2); }
+    // the turned boss, its axis out of the face
+    const cy = 1.35, cz = -W / 2;
+    const prof = [[0.86, 0], [0.86, 0.03], [0.83, 0.05], [0.79, 0.05], [0.77, 0.08], [0.62, 0.08], [0.6, 0.1], [0.56, 0.1], [0.55, 0.12],
+      [0.36, 0.12], [0.34, 0.15], [0.3, 0.15], [0.29, 0.13], [0.14, 0.13], [0.12, 0.17], [0, 0.17]];
+    const boss = new THREE.LatheGeometry(prof.map(([r, h]) => new THREE.Vector2(r, h)), 64);
+    boss.rotateZ(Math.PI / 2).translate(fx, cy, cz);
+    steel.push(boss);
+    // bolt caps on the outer step
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      const g = new THREE.CylinderGeometry(0.03, 0.034, 0.025, 6);
+      g.rotateZ(Math.PI / 2).translate(fx - 0.09, cy + Math.sin(a) * 0.695, cz + Math.cos(a) * 0.695);
+      brass.push(g);
+    }
+    // the wheel: rim, six spokes, knobs, hub
+    const wx = fx - 0.3;
+    const rim = new THREE.TorusGeometry(0.44, 0.032, 12, 64);
+    rim.rotateY(Math.PI / 2).translate(wx, cy, cz);
+    brass.push(rim);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const sp = new THREE.CylinderGeometry(0.02, 0.026, 0.44, 10);
+      sp.translate(0, 0.22, 0).rotateX(-a).translate(wx, cy, cz);
+      brass.push(sp);
+      const knob = new THREE.LatheGeometry([[0, 0], [0.022, 0], [0.026, 0.04], [0.02, 0.07], [0.035, 0.1], [0.03, 0.13], [0, 0.135]].map(([r, h]) => new THREE.Vector2(r, h)), 12);
+      knob.translate(0, 0.46, 0).rotateX(-a).translate(wx, cy, cz);
+      brass.push(knob);
+    }
+    const hub = new THREE.LatheGeometry([[0, 0], [0.1, 0], [0.1, 0.03], [0.08, 0.05], [0.07, 0.14], [0.09, 0.16], [0.06, 0.2], [0, 0.21]].map(([r, h]) => new THREE.Vector2(r, h)), 24);
+    hub.rotateZ(Math.PI / 2).translate(fx - 0.15, cy, cz);
+    brass.push(hub);
+    // strap hinges on barrels at the hinge edge
+    for (const hy of [0.42, 1.35, 2.28]) {
+      const barrel = new THREE.CylinderGeometry(0.07, 0.07, 0.34, 16);
+      barrel.translate(fx - 0.02, hy, 0.02);
+      iron.push(barrel);
+      for (const e of [-1, 1]) {
+        const cap = new THREE.SphereGeometry(0.07, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2);
+        if (e < 0) cap.rotateX(Math.PI);
+        cap.scale(1, 0.4, 1).translate(fx - 0.02, hy + e * 0.17, 0.02);
+        iron.push(cap);
+      }
+      // the strap runs across the leaf from the barrel, ending in a rounded spear
+      if (hy === 1.35) continue;
+      const strap = new THREE.Shape();
+      strap.moveTo(0, -0.07); strap.lineTo(-0.62, -0.05); strap.quadraticCurveTo(-0.74, 0, -0.62, 0.05); strap.lineTo(0, 0.07); strap.closePath();
+      const sg = new THREE.ExtrudeGeometry(strap, { depth: 0.05, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.004, bevelSegments: 1 });
+      sg.rotateY(-Math.PI / 2).translate(fx, hy, 0);
+      iron.push(sg);
+      for (let k = 0; k < 4; k++) rivet(hy, -0.12 - k * 0.14, 0.016, 0.054);
+    }
+    // locking bolts standing out of the free edge
+    for (const by of [0.35, 0.9, 1.8, 2.35]) {
+      const g = new THREE.CylinderGeometry(0.045, 0.045, 0.14, 16);
+      g.rotateX(Math.PI / 2).translate(0, by, -W - 0.06);
+      brass.push(g);
+    }
+    // keyhole escutcheon and maker's plate
+    const esc = new THREE.LatheGeometry([[0, 0], [0.09, 0], [0.09, 0.012], [0.075, 0.022], [0, 0.024]].map(([r, h]) => new THREE.Vector2(r, h)), 24);
+    esc.rotateZ(Math.PI / 2).translate(fx, 1.0, -W + 0.32);
+    brass.push(esc);
+    const kh = new THREE.Shape();
+    kh.absarc(0, 0.015, 0.016, 0, Math.PI * 2, false);
+    const keyhole = new THREE.ExtrudeGeometry(kh, { depth: 0.004, bevelEnabled: false });
+    const slot = new THREE.BoxGeometry(0.012, 0.04, 0.004);
+    slot.translate(0, -0.012, 0.002);
+    for (const g of [keyhole, slot]) { g.rotateY(-Math.PI / 2).translate(fx - 0.024, 1.0, -W + 0.32); dark.push(g); }
+    const plate = new RoundedBoxGeometry(0.014, 0.11, 0.56, 1, 0.005);
+    plate.translate(fx - 0.006, 2.38, cz);
+    brass.push(plate);
+    return { steel: stripAttrs(steel), brass: stripAttrs(brass), iron: stripAttrs(iron), dark: stripAttrs(dark) };
+  });
+}
+
 // An iron lantern hung on a chain: a hexagonal cage of bars round glass
 // panes, a pierced cap with a ring, a drip pan and a candle burning inside.
 function lanternGeometry() {

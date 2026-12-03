@@ -1,5 +1,6 @@
 // The Château de Vauclair: room shells, doors, furnishing and navigation.
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { Batcher, worldBox, worldPlane, mtx, P } from './builder.js';
 import { materials } from './materials.js';
 import { addCollider, addOccluder } from './collision.js';
@@ -695,8 +696,24 @@ function furnishArchive(ctx) {
   F.candelabra(ctx, 15.6, -0.5, { y: 0.81, arms: 3, height: 0.45, floor: false, intensity: 3 });
   // vault door surround
   const p = wallPoint(R, 'e', -1);
-  for (const z of [-2.35, 0.35]) ctx.b.add(worldBox(0.25, 3.0, 0.45, 1), m.vaultSteel, mtx(p.x - 0.12, 1.5, z));
-  ctx.b.add(worldBox(0.3, 0.4, 3.2, 1), m.iron, mtx(p.x - 0.15, 3.0, -1));
+  // a riveted steel surround: jambs on plinth blocks, a lintel and a
+  // keystone bearing the Eye
+  const jamb = P('vaultJamb', () => new RoundedBoxGeometry(0.25, 2.82, 0.45, 2, 0.02));
+  const block = P('vaultJambBase', () => new RoundedBoxGeometry(0.3, 0.32, 0.53, 2, 0.025));
+  for (const z of [-2.35, 0.35]) {
+    ctx.b.add(jamb, m.vaultSteel, mtx(p.x - 0.12, 1.41, z));
+    ctx.b.add(block, m.vaultSteel, mtx(p.x - 0.145, 0.16, z));
+    F.rivetedStrap(ctx, V(p.x - 0.245, 0.36, z), V(p.x - 0.245, 2.78, z), '-x', { w: 0.16, t: 0.02 });
+  }
+  ctx.b.add(P('vaultLintel', () => new RoundedBoxGeometry(0.32, 0.44, 3.4, 2, 0.025)), m.vaultSteel, mtx(p.x - 0.16, 3.04, -1));
+  F.rivetedStrap(ctx, V(p.x - 0.32, 3.04, -2.65), V(p.x - 0.32, 3.04, 0.65), '-x', { w: 0.2, t: 0.02 });
+  ctx.b.add(P('vaultKeystone', () => {
+    const k = new THREE.Shape();
+    k.moveTo(-0.2, 0); k.lineTo(0.2, 0); k.lineTo(0.27, 0.62); k.lineTo(-0.27, 0.62); k.closePath();
+    const g = new THREE.ExtrudeGeometry(k, { depth: 0.1, bevelEnabled: true, bevelThickness: 0.015, bevelSize: 0.015, bevelSegments: 2 });
+    return g.rotateY(-Math.PI / 2);
+  }), m.vaultSteel, mtx(p.x - 0.3, 2.74, -1));
+  ctx.b.add(new THREE.PlaneGeometry(0.34, 0.34), m.eyeGold, mtx(p.x - 0.42, 3.07, -1, 0, -Math.PI / 2, 0));
   F.sconce(ctx, p.x, 2.6, -3.2, p.ry, { intensity: 2.2 });
   F.sconce(ctx, p.x, 2.6, 1.2, p.ry, { intensity: 2.2, light: false });
   prop(ctx, 'treasure_chest', 18.8, -5.45, -Math.PI / 2 + 0.15, { width: 0.95 });
@@ -813,7 +830,7 @@ function furnishSanctum(ctx) {
     for (const z of [-31.5, -35, -38.5]) {
       // the piers carry the vault's transverse arches, tied back to the wall
       F.column(ctx, sx * 5.7, z, R.vault, { r: 0.42, mat: m.stoneWall });
-      b.add(worldBox(1.2, 0.42, 0.62, 1), m.stoneWall, mtx(sx * 6.15, R.vault - 0.21, z));
+      b.add(F.corbelGeometry(1.15, 0.36, 1.05, 0.62), m.stoneWall, mtx(sx * 5.55, R.vault - 0.05, z, 0, sx < 0 ? Math.PI : 0, 0));
     }
     for (const z of [-33.2, -36.8]) {
       const p = wallPoint(R, sx < 0 ? 'w' : 'e', z);
@@ -1013,30 +1030,12 @@ export function buildWorld(scene, lights) {
   {
     const pivot = new THREE.Group();
     pivot.position.set(19.55, 0, 0.1);
-    const slab = new THREE.Mesh(worldBox(0.3, 2.7, 2.2, 1), m.vaultSteel);
-    slab.position.set(0, 1.35, -1.1);
-    pivot.add(slab);
-    const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 0.1, 72), m.vaultSteel);
-    disc.rotation.z = Math.PI / 2;
-    disc.position.set(-0.18, 1.35, -1.1);
-    pivot.add(disc);
-    const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.04, 16, 72), m.brass);
-    wheel.rotation.y = Math.PI / 2;
-    wheel.position.set(-0.3, 1.35, -1.1);
-    pivot.add(wheel);
-    for (let i = 0; i < 3; i++) {
-      const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.9, 14), m.brass);
-      spoke.position.copy(wheel.position);
-      spoke.rotation.x = (i / 3) * Math.PI;
-      pivot.add(spoke);
+    const vd = F.vaultDoorGeometry();
+    for (const [g, mat] of [[vd.steel, m.vaultSteel], [vd.brass, m.brass], [vd.iron, m.iron], [vd.dark, m.void]]) {
+      const mesh = new THREE.Mesh(g, mat);
+      mesh.castShadow = mesh.receiveShadow = true;
+      pivot.add(mesh);
     }
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      const bolt = new THREE.Mesh(new THREE.SphereGeometry(0.05, 18, 12), m.brass);
-      bolt.position.set(-0.24, 1.35 + Math.sin(a) * 0.8, -1.1 + Math.cos(a) * 0.8);
-      pivot.add(bolt);
-    }
-    pivot.userData.wheel = wheel;
     roomGroups.archive.add(pivot);
     vaultDoor.leaves.push(pivot);
     vaultDoor.collider = addCollider(19.6, -2.1, 20.0, 0.1);

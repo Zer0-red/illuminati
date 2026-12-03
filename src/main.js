@@ -61,6 +61,20 @@ function freshState() {
   };
 }
 
+// Engraved roundels for the three backgrounds: the rod of Asclepius, a
+// quill in its inkwell, and a coronet split by a crack.
+const roundel = (inner) => `<svg class="emblem" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="29.5"/><circle class="thin" cx="32" cy="32" r="26.5"/>${inner}</svg>`;
+const EMBLEMS = {
+  physician: roundel(`<path d="M32 12 V54"/><circle class="fill" cx="32" cy="11" r="2.2"/>
+    <path d="M27 50 C37 47 38 42 32 40 C26 38 26 33 32 31 C38 29 38 24 32 22 C28 21 27 18 30 16"/>
+    <path class="fill" d="M30 16 l3.5 -2.2 l0.6 2.6 z"/>`),
+  journalist: roundel(`<path d="M22 47 h20 v6 a2 2 0 0 1 -2 2 h-16 a2 2 0 0 1 -2 -2 z"/><path d="M27 47 v-3 h10 v3"/>
+    <path d="M31 44 L47 11"/><path d="M47 11 C41 14 36 22 34 32 C38 27 43 21 47 11 Z"/><path d="M47 11 C46 18 42 26 36 30"/>`),
+  aristocrat: roundel(`<path d="M17 45 h30 v5 h-30 z"/><path d="M17 45 L18.5 28 L25 37 L32 22 L39 37 L45.5 28 L47 45"/>
+    <circle class="fill" cx="18.5" cy="26.5" r="1.8"/><circle class="fill" cx="32" cy="20.5" r="1.8"/><circle class="fill" cx="45.5" cy="26.5" r="1.8"/>
+    <path class="crack" d="M34 24 L30.5 31 L35 35 L29.5 43 L32 50"/>`),
+};
+
 class Game {
   constructor() {
     this.state = freshState();
@@ -253,7 +267,7 @@ class Game {
       const c = document.createElement('div');
       c.className = 'card';
       const stats = Object.entries(bg.stats).map(([k, v]) => `${STAT_NAMES[k][0]} ${v}`).join(' · ');
-      c.innerHTML = `<h4>${bg.name}</h4><p>${bg.blurb}</p><p class="perk">${bg.perk}</p><div class="stats">${stats}</div>`;
+      c.innerHTML = `${EMBLEMS[id] || ''}<h4>${bg.name}</h4><p>${bg.blurb}</p><p class="perk">${bg.perk}</p><div class="stats">${stats}</div>`;
       c.addEventListener('click', () => {
         this.state.background = id;
         this.bonus = { charm: 0, perception: 0, cunning: 0, nerve: 0 };
