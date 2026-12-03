@@ -82,6 +82,8 @@ export class UI {
   }
 
   bark(speaker, text, dur = 3.5) {
+    // held back while a conversation is on screen, shown when it closes
+    if (this.isShown('dialogue')) { this.pendingBark = [speaker, text, dur]; return; }
     $('bark').innerHTML = (speaker ? `<b>${esc(speaker)}</b>` : '') + esc(text);
     $('bark').classList.add('show');
     this.barkTimer = dur;
@@ -90,6 +92,11 @@ export class UI {
   clickHint(on) { $('click-hint').classList.toggle('show', on); }
 
   tick(dt) {
+    if (this.pendingBark && !this.isShown('dialogue')) {
+      const [speaker, text, dur] = this.pendingBark;
+      this.pendingBark = null;
+      this.bark(speaker, text, dur);
+    }
     if (this.barkTimer > 0) {
       this.barkTimer -= dt;
       if (this.barkTimer <= 0) $('bark').classList.remove('show');
@@ -126,6 +133,9 @@ export class UI {
   // ----------------------------------------------------------- dialogue
 
   showDialogue(speaker, text, options, stats, onPick) {
+    // a narration line still on screen would sit under the conversation
+    $('bark').classList.remove('show');
+    this.barkTimer = 0;
     $('dlg-speaker').textContent = speaker;
     $('dlg-text').textContent = text;
     const ol = $('dlg-options');
