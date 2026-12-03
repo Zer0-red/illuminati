@@ -164,7 +164,16 @@
       </div>
     </section>
 
-    <div id="loading">Lighting the candles…</div>
+    <div id="loading">
+      <svg class="sigil load-sigil" viewBox="0 0 200 200" aria-hidden="true">
+        <path class="tri" d="M100 22 L182 162 L18 162 Z" />
+        <path class="lid" d="M58 116 Q100 80 142 116 Q100 152 58 116 Z" />
+        <circle class="iris" cx="100" cy="116" r="13" />
+        <circle class="pupil" cx="100" cy="116" r="5" />
+      </svg>
+      <div class="load-bar"><div id="load-fill"></div></div>
+      <div id="load-text">Lighting the candles…</div>
+    </div>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

@@ -1393,9 +1393,15 @@ class Game {
   }
 }
 
+const LOAD_STEPS = ['Lighting the candles…', 'Polishing the marble…', 'Hanging the portraits…', 'Masking the guests…'];
 loadAssets((p) => {
-  $('loading').textContent = `Lighting the candles… ${Math.round(p * 100)}%`;
-}).then(() => {
+  $('load-fill').style.width = `${Math.round(p * 92)}%`;
+  $('load-text').textContent = LOAD_STEPS[Math.min(LOAD_STEPS.length - 1, Math.floor(p * LOAD_STEPS.length))];
+}).then(async () => {
+  // building the house takes a moment: say so, and let the page draw it first
+  $('load-text').textContent = 'Opening the doors…';
+  $('load-fill').style.width = '100%';
+  await new Promise((r) => setTimeout(r, 60));
   const game = new Game();
   window.__game = game;
 });

@@ -294,10 +294,16 @@ kbd { font-family: var(--caps); font-size: 0.75em; border: 1px solid var(--gold-
 #ending-body { font-family: var(--serif); white-space: pre-wrap; font-size: 1.28rem; line-height: 1.55; text-align: left; margin: 0 0 1.4rem; }
 
 #loading {
-  position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
-  font-family: var(--caps); letter-spacing: 0.3em; color: var(--gold-dim); background: #050304; z-index: 100;
+  position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.6rem;
+  font-family: var(--caps); letter-spacing: 0.3em; color: var(--gold-dim); z-index: 100;
+  background: radial-gradient(ellipse at center, #140608 0%, #050304 60%);
   transition: opacity 1s;
 }
+.load-sigil { width: 96px; height: 96px; opacity: 0.85; }
+.load-sigil .tri { animation: breathe 4s ease-in-out infinite; transform-origin: 100px 110px; }
+.load-bar { width: min(320px, 60vw); height: 1px; background: rgba(201, 162, 74, 0.15); position: relative; overflow: visible; }
+#load-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--gold); box-shadow: 0 0 10px rgba(201, 162, 74, 0.7); transition: width 0.3s ease; }
+#load-text { font-size: 0.8rem; color: var(--gold-dim); min-height: 1.2em; }
 #loading.done { opacity: 0; pointer-events: none; }
 
 @media (max-width: 760px) {

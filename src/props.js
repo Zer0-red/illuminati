@@ -1275,16 +1275,335 @@ export function goldStack(ctx, x, y, z, courses = 3, seed = 1) {
   }
 }
 
-// Black-japanned deed box with a brass handle and label plate.
-export function deedBox(ctx, x, y, z, ry = 0, { w = 0.42, h = 0.24, d = 0.3 } = {}) {
+// A strongbox for deeds: a leather-covered body with a lid that overhangs
+// it on a seam, brass bands strapped over lid and body, corner caps, a hasp
+// with a padlock at the front and drop handles at the ends.
+function deedBoxGeometry(w, h, d) {
+  return P(`deed-${w}-${h}-${d}`, () => {
+    const body = [], brass = [], iron = [];
+    const lidH = h * 0.32;
+    const core = new RoundedBoxGeometry(w, h - lidH, d, 2, 0.01);
+    core.translate(0, (h - lidH) / 2, 0);
+    body.push(core);
+    const lid = new RoundedBoxGeometry(w + 0.012, lidH - 0.004, d + 0.012, 2, 0.014);
+    lid.translate(0, h - lidH / 2 + 0.002, 0);
+    body.push(lid);
+    // two bands over the top, down the front and the back
+    for (const bx of [-w * 0.3, w * 0.3]) {
+      const top = new THREE.BoxGeometry(0.03, 0.004, d + 0.02);
+      top.translate(bx, h + 0.005, 0);
+      brass.push(top);
+      for (const sz of [-1, 1]) {
+        const side = new THREE.BoxGeometry(0.03, h - 0.012, 0.004);
+        side.translate(bx, (h - 0.012) / 2 + 0.006, sz * (d / 2 + 0.008));
+        brass.push(side);
+      }
+    }
+    // corner caps on the lid
+    for (const cx of [-1, 1]) for (const cz of [-1, 1]) {
+      const cap = new THREE.BoxGeometry(0.04, lidH * 0.8, 0.04);
+      cap.translate(cx * (w / 2 - 0.012), h - lidH * 0.42, cz * (d / 2 - 0.012));
+      brass.push(cap);
+    }
+    // hasp and padlock
+    const hasp = new THREE.BoxGeometry(0.035, lidH + 0.05, 0.005);
+    hasp.translate(0, h - lidH / 2 - 0.02, d / 2 + 0.01);
+    brass.push(hasp);
+    const lockBody = new RoundedBoxGeometry(0.05, 0.045, 0.018, 2, 0.006);
+    lockBody.translate(0, h - lidH - 0.05, d / 2 + 0.022);
+    iron.push(lockBody);
+    const shackle = new THREE.TorusGeometry(0.016, 0.004, 6, 12, Math.PI);
+    shackle.translate(0, h - lidH - 0.028, d / 2 + 0.022);
+    iron.push(shackle);
+    // drop handles at the ends
+    for (const sx of [-1, 1]) {
+      const ring = new THREE.TorusGeometry(0.035, 0.005, 6, 16, Math.PI);
+      ring.rotateZ(Math.PI).rotateY(Math.PI / 2).translate(sx * (w / 2 + 0.01), h * 0.55, 0);
+      iron.push(ring);
+      const plate = new THREE.BoxGeometry(0.004, 0.03, 0.09);
+      plate.translate(sx * (w / 2 + 0.003), h * 0.55, 0);
+      brass.push(plate);
+    }
+    return { body: stripAttrs(body), brass: stripAttrs(brass), iron: stripAttrs(iron) };
+  });
+}
+
+export function deedBox(ctx, x, y, z, ry = 0, { w = 0.42, h = 0.24, d = 0.3, mat } = {}) {
   const m = materials();
-  ctx.b.put(P(`deed-${w}-${h}-${d}`, () => new RoundedBoxGeometry(w, h, d, 2, 0.012)), m.leather, x, y + h / 2, z, ry);
-  const c = Math.cos(ry), s = Math.sin(ry);
-  const fx = (dx, dz) => [x + dx * c + dz * s, z - dx * s + dz * c];
-  const [px, pz] = fx(0, d / 2 + 0.004);
-  ctx.b.put(P('deedPlate', () => new THREE.BoxGeometry(0.09, 0.05, 0.006)), m.brass, px, y + h * 0.62, pz, ry);
-  const [hx, hz] = fx(0, 0);
-  ctx.b.put(P('deedHandle', () => { const t = new THREE.TorusGeometry(0.045, 0.006, 8, 24, Math.PI); return t; }), m.brass, hx, y + h + 0.002, hz, ry);
+  const g = deedBoxGeometry(w, h, d);
+  const M = mtx(x, y, z, 0, ry, 0);
+  ctx.b.add(g.body, mat || m.leather, M);
+  ctx.b.add(g.brass, m.brass, M);
+  ctx.b.add(g.iron, m.iron, M);
+}
+
+// Strongroom racking of riveted wrought iron: angle-iron standards on ball
+// feet, oak shelves laid on iron bearers with brass label holders, crossed
+// braces at the ends, a lattice at the back and a cresting of C-scrolls
+// with gilt finials along the top.
+function vaultRackGeometry(W, D, levels, H) {
+  return P(`vaultRack-${W}-${D}-${H}-${levels.join(',')}`, () => {
+    const iron = [], wood = [], brass = [], gilt = [], paper = [];
+    const a = 0.055, t = 0.007;
+    const rivet = () => new THREE.SphereGeometry(0.0065, 6, 3, 0, Math.PI * 2, 0, Math.PI / 2);
+    // rivet pointing along n at p
+    const putRivet = (x, y, z, n) => {
+      const r = rivet();
+      if (n === 'z') r.rotateX(Math.PI / 2);
+      else if (n === '-z') r.rotateX(-Math.PI / 2);
+      else if (n === 'x') r.rotateZ(-Math.PI / 2);
+      else if (n === '-x') r.rotateZ(Math.PI / 2);
+      r.translate(x, y, z);
+      iron.push(r);
+    };
+    const angleShape = () => {
+      const s = new THREE.Shape();
+      s.moveTo(0, 0); s.lineTo(a, 0); s.lineTo(a, t); s.lineTo(t, t); s.lineTo(t, a); s.lineTo(0, a); s.closePath();
+      return s;
+    };
+    const teeShape = () => {
+      const s = new THREE.Shape();
+      s.moveTo(-a / 2, 0); s.lineTo(a / 2, 0); s.lineTo(a / 2, t); s.lineTo(t / 2, t); s.lineTo(t / 2, a * 0.8);
+      s.lineTo(-t / 2, a * 0.8); s.lineTo(-t / 2, t); s.lineTo(-a / 2, t); s.closePath();
+      return s;
+    };
+    const y0 = 0.045;
+    const post = (shape, x, z, ry) => {
+      const g = new THREE.ExtrudeGeometry(shape, { depth: H - y0, bevelEnabled: false });
+      g.rotateX(-Math.PI / 2).rotateY(ry).translate(x, y0, z);
+      iron.push(g);
+    };
+    const xs = [-W / 2, 0, W / 2];
+    // standards: angles at the four corners, tees between the bays
+    post(angleShape(), -W / 2, D / 2, 0);
+    post(angleShape(), W / 2, D / 2, Math.PI / 2);
+    post(angleShape(), W / 2, -D / 2, Math.PI);
+    post(angleShape(), -W / 2, -D / 2, -Math.PI / 2);
+    post(teeShape(), 0, D / 2, 0);
+    post(teeShape(), 0, -D / 2, Math.PI);
+    // ball feet and rivets up the face of every front standard
+    for (const x of xs) for (const z of [-D / 2, D / 2]) {
+      const fx = x === 0 ? 0 : x < 0 ? a / 2 : -a / 2;
+      const f = new THREE.SphereGeometry(0.03, 10, 6);
+      f.scale(1, 0.8, 1).translate(x + fx * 0.6, 0.024, z - Math.sign(z) * 0.02);
+      iron.push(f);
+    }
+    for (const x of xs) {
+      const fx = x === 0 ? 0 : x < 0 ? a / 2 : -a / 2;
+      for (let y = 0.16; y < H - 0.05; y += 0.16) putRivet(x + fx, y, D / 2, 'z');
+    }
+    // shelves: bearers front and back, three oak boards on top
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
+    for (const ly of levels) {
+      const top = ly + 0.025;
+      const front = new THREE.BoxGeometry(W - 0.004, 0.05, t);
+      front.translate(0, top - 0.025 - 0.02, D / 2 + t / 2);
+      iron.push(front);
+      const back = new THREE.BoxGeometry(W - 0.004, 0.05, t);
+      back.translate(0, top - 0.045, -D / 2 - t / 2 + 0.012);
+      iron.push(back);
+      for (const z of [D / 2 - 0.03, -D / 2 + 0.03]) {
+        const ledge = new THREE.BoxGeometry(W - 0.02, t, 0.05);
+        ledge.translate(0, top - 0.03 - t / 2, z);
+        iron.push(ledge);
+      }
+      // ends: a bearer across the depth
+      for (const x of [-W / 2 + 0.02, W / 2 - 0.02]) {
+        const e = new THREE.BoxGeometry(0.04, t, D - 0.02);
+        e.translate(x, top - 0.03 - t / 2, 0);
+        iron.push(e);
+      }
+      const boards = 3, bd = (D - 0.02) / boards;
+      for (let k = 0; k < boards; k++) {
+        const g = new RoundedBoxGeometry(W - 0.03, 0.03, bd - 0.008, 1, 0.004);
+        g.translate((rnd() - 0.5) * 0.01, top - 0.015, -D / 2 + 0.01 + bd * (k + 0.5));
+        wood.push(g);
+      }
+      // rivets along the front bearer, and a brass card frame per bay half
+      for (let x = -W / 2 + 0.1; x < W / 2 - 0.05; x += 0.2) putRivet(x, top - 0.045, D / 2 + t, 'z');
+      for (const cx of [-W * 0.375, -W * 0.125, W * 0.125, W * 0.375]) {
+        const fr = new THREE.BoxGeometry(0.075, 0.034, 0.003);
+        fr.translate(cx, top - 0.045, D / 2 + t + 0.0015);
+        brass.push(fr);
+        const card = new THREE.PlaneGeometry(0.062, 0.022);
+        card.translate(cx, top - 0.045, D / 2 + t + 0.0032);
+        paper.push(card);
+      }
+    }
+    // crossed braces at the two ends, between each pair of shelves
+    const lv = [0.12, ...levels];
+    for (const x of [-W / 2, W / 2]) {
+      const off = x < 0 ? -0.004 : 0.004;
+      for (let i = 0; i + 1 < lv.length; i++) {
+        const ya = lv[i] + 0.02, yb = lv[i + 1] - 0.06;
+        const dz = D - 0.08, dy = yb - ya;
+        const len = Math.hypot(dz, dy), ang = Math.atan2(dy, dz);
+        for (const s of [-1, 1]) {
+          const g = new THREE.BoxGeometry(0.005, 0.03, len);
+          g.rotateX(-s * ang).translate(x + off, (ya + yb) / 2, 0);
+          iron.push(g);
+        }
+        putRivet(x + off * 2, (ya + yb) / 2, 0, x < 0 ? '-x' : 'x');
+      }
+    }
+    // a lattice of flat straps at the back
+    const bx0 = -W / 2 + 0.05, bx1 = W / 2 - 0.05, by0 = 0.12, by1 = H - 0.04;
+    const zb = -D / 2 + 0.004, step = 0.32;
+    const strap = (p, q) => {
+      const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (len < 0.02) return;
+      const g = new THREE.BoxGeometry(len, 0.022, 0.005);
+      g.rotateZ(Math.atan2(q[1] - p[1], q[0] - p[0])).translate((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, zb);
+      iron.push(g);
+    };
+    const clip = (c, sgn) => {
+      // line y = sgn * x + c clipped to the back rectangle
+      const pts = [];
+      for (const x of [bx0, bx1]) { const y = sgn * x + c; if (y >= by0 && y <= by1) pts.push([x, y]); }
+      for (const y of [by0, by1]) { const x = (y - c) * sgn; if (x > bx0 && x < bx1) pts.push([x, y]); }
+      pts.sort((p, q) => p[0] - q[0]);
+      return pts.length >= 2 ? [pts[0], pts[pts.length - 1]] : null;
+    };
+    const span = (bx1 - bx0) + (by1 - by0);
+    for (const sgn of [1, -1]) {
+      for (let c = -span; c <= span; c += step) {
+        const seg = clip(c, sgn);
+        if (seg) strap(seg[0], seg[1]);
+      }
+    }
+    // the frame round the lattice
+    strap([bx0, by1], [bx1, by1]);
+    strap([bx0, by0], [bx1, by0]);
+    // cresting: a top rail, pairs of C-scrolls meeting at a gilt boss in each bay
+    const rail = new THREE.BoxGeometry(W, 0.04, t);
+    rail.translate(0, H - 0.02, D / 2 + t / 2);
+    iron.push(rail);
+    for (let x = -W / 2 + 0.1; x < W / 2 - 0.05; x += 0.2) putRivet(x, H - 0.02, D / 2 + t, 'z');
+    const scroll = (x0, x1) => {
+      // starts on the rail at x0, rises and curls inward over x1
+      const s = Math.sign(x1 - x0), R0 = 0.11, cx = x1, cy = H + R0;
+      const pts = [new THREE.Vector3(x0, H + 0.008, D / 2 + 0.004)];
+      for (let i = 0; i <= 40; i++) {
+        const u = i / 40, ang = -Math.PI / 2 + s * u * Math.PI * 1.7, r = R0 * (1 - 0.75 * u);
+        pts.push(new THREE.Vector3(cx + Math.cos(ang) * r, cy + Math.sin(ang) * r + 0.008 * (1 - u), D / 2 + 0.004));
+      }
+      const g = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 60, 0.008, 6, false);
+      iron.push(g);
+    };
+    for (const [l, r] of [[-W / 2, 0], [0, W / 2]]) {
+      const mid = (l + r) / 2, half = (r - l) / 2;
+      scroll(l + 0.06, mid - half * 0.32);
+      scroll(r - 0.06, mid + half * 0.32);
+      const boss = new THREE.SphereGeometry(0.04, 16, 10);
+      boss.scale(1, 1.25, 0.5).translate(mid, H + 0.07, D / 2 + 0.006);
+      gilt.push(boss);
+      const stem = new THREE.CylinderGeometry(0.008, 0.012, 0.07, 8);
+      stem.translate(mid, H + 0.03, D / 2 + 0.006);
+      iron.push(stem);
+    }
+    // finials over the front standards
+    const finial = [[0, 0], [0.016, 0], [0.018, 0.01], [0.01, 0.022], [0.007, 0.03], [0.022, 0.05], [0.026, 0.065], [0.02, 0.085], [0.006, 0.1], [0.004, 0.115], [0.012, 0.125], [0.0, 0.17]];
+    for (const x of xs) {
+      const fx = x === 0 ? 0 : x < 0 ? a / 2 : -a / 2;
+      const g = new THREE.LatheGeometry(finial.map(([r, y]) => new THREE.Vector2(r, y)), 12);
+      g.translate(x + fx * 0.5, H, D / 2 - 0.01);
+      gilt.push(g);
+    }
+    return { iron: stripAttrs(iron), wood: stripAttrs(wood), brass: stripAttrs(brass), gilt: stripAttrs(gilt), paper: stripAttrs(paper) };
+  });
+}
+
+export function vaultRack(ctx, x, z, ry, { w = 3.2, d = 0.6, levels = [0.6, 1.4, 2.2], h = 2.45 } = {}) {
+  const m = materials();
+  const g = vaultRackGeometry(w, d, levels, h);
+  const M = mtx(x, 0, z, 0, ry, 0);
+  ctx.b.add(g.iron, m.iron, M);
+  ctx.b.add(g.wood, m.darkWood, M);
+  ctx.b.add(g.brass, m.brass, M);
+  ctx.b.add(g.gilt, m.oldGold, M);
+  ctx.b.add(g.paper, m.paper, M);
+}
+
+// A riveted iron strap from a to b, standing proud of a wall whose
+// face points along n ('x', '-x', 'z' or '-z').
+export function rivetedStrap(ctx, a, b, n, { w = 0.13, t = 0.02, pitch = 0.2 } = {}) {
+  const m = materials();
+  const d = b.clone().sub(a), len = d.length();
+  const vertical = Math.abs(d.y) > Math.abs(d.x) + Math.abs(d.z);
+  const nx = n === 'x' ? 1 : n === '-x' ? -1 : 0, nz = n === 'z' ? 1 : n === '-z' ? -1 : 0;
+  const c = a.clone().add(b).multiplyScalar(0.5);
+  const sx = vertical ? (nx ? t : w) : (nx ? t : len);
+  const sy = vertical ? len : w;
+  const sz = vertical ? (nz ? t : w) : (nz ? t : len);
+  ctx.b.add(new RoundedBoxGeometry(sx, sy, sz, 1, 0.006), m.iron, mtx(c.x + nx * t / 2, c.y, c.z + nz * t / 2));
+  const rv = P('rivetHead', () => new THREE.SphereGeometry(0.015, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.7, 1));
+  const rx = nz ? (nz > 0 ? Math.PI / 2 : -Math.PI / 2) : 0, rz = nx ? (nx > 0 ? -Math.PI / 2 : Math.PI / 2) : 0;
+  const count = Math.max(1, Math.floor(len / pitch));
+  const across = vertical ? (nx ? V(0, 0, 1) : V(1, 0, 0)) : V(0, 1, 0);
+  for (let i = 0; i < count; i++) {
+    const p = a.clone().lerp(b, (i + 0.5) / count);
+    for (const o of [-1, 1]) {
+      const q = p.clone().addScaledVector(across, w * 0.3 * o);
+      ctx.b.add(rv, m.iron, mtx(q.x + nx * t, q.y, q.z + nz * t, rx, 0, rz));
+    }
+  }
+}
+
+// An iron lantern hung on a chain: a hexagonal cage of bars round glass
+// panes, a pierced cap with a ring, a drip pan and a candle burning inside.
+function lanternGeometry() {
+  return P('lantern', () => {
+    const iron = [], glass = [], wax = [];
+    const r = 0.13, h = 0.34;
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const bar = new THREE.BoxGeometry(0.014, h, 0.014);
+      bar.rotateY(-a).translate(Math.cos(a) * r, h / 2, Math.sin(a) * r);
+      iron.push(bar);
+    }
+    const pan = new THREE.LatheGeometry([[0, 0.0], [0.11, 0], [0.15, 0.02], [0.15, 0.035], [0.12, 0.04], [0, 0.04]].map(([a, b]) => new THREE.Vector2(a, b - 0.04)), 6);
+    pan.rotateY(Math.PI / 6);
+    iron.push(pan);
+    const tip = new THREE.LatheGeometry([[0, -0.1], [0.012, -0.09], [0.03, -0.05], [0.05, 0.0], [0, 0]].map(([a, b]) => new THREE.Vector2(a, b - 0.04)), 12);
+    iron.push(tip);
+    const cap = new THREE.LatheGeometry([[0.15, 0], [0.16, 0.015], [0.12, 0.05], [0.06, 0.11], [0.03, 0.14], [0.035, 0.16], [0, 0.17]].map(([a, b]) => new THREE.Vector2(a, b + h)), 6);
+    cap.rotateY(Math.PI / 6);
+    iron.push(cap);
+    const ring = new THREE.TorusGeometry(0.035, 0.007, 6, 16);
+    ring.translate(0, h + 0.2, 0);
+    iron.push(ring);
+    for (const y of [0.0, h * 0.5, h]) {
+      const band = new THREE.TorusGeometry(r + 0.004, 0.006, 4, 6);
+      band.rotateX(Math.PI / 2).rotateY(Math.PI / 6).translate(0, y, 0);
+      iron.push(band);
+    }
+    const pane = new THREE.CylinderGeometry(r - 0.006, r - 0.006, h - 0.01, 6, 1, true);
+    pane.rotateY(Math.PI / 6).translate(0, h / 2, 0);
+    glass.push(pane);
+    const candleG = new THREE.CylinderGeometry(0.022, 0.024, 0.16, 10);
+    candleG.translate(0, 0.08, 0);
+    wax.push(candleG);
+    return { iron: stripAttrs(iron), glass: stripAttrs(glass), wax: stripAttrs(wax), h };
+  });
+}
+
+export function lantern(ctx, x, z, ceilingY, { drop = 1.0, intensity = 3, range = 6 } = {}) {
+  const m = materials();
+  const g = lanternGeometry();
+  const y = ceilingY - drop - g.h - 0.2;
+  const M = mtx(x, y, z);
+  ctx.b.add(g.iron, m.iron, M);
+  ctx.b.add(g.glass, m.crystal, M);
+  ctx.b.add(g.wax, m.wax, M);
+  // chain of alternating links up to a ceiling rose
+  const link = P('chainLink', () => new THREE.TorusGeometry(0.022, 0.0055, 5, 12).scale(0.75, 1.3, 1));
+  const top = y + g.h + 0.23;
+  let k = 0;
+  for (let cy = top; cy < ceilingY - 0.02; cy += 0.05, k++) ctx.b.put(link, m.iron, x, cy, z, (k % 2) * Math.PI / 2);
+  ctx.b.put(P('ceilRose', () => new THREE.CylinderGeometry(0.06, 0.09, 0.03, 16)), m.iron, x, ceilingY - 0.015, z);
+  ctx.lights.addFlame(ctx.room, V(x, y + 0.2, z), 0.04);
+  ctx.lights.addSource(ctx.room, V(x, y + 0.2, z), { color: 0xffb46a, intensity, range, flicker: 0.06, shadow: true });
 }
 
 // The House's ledger: boards bound in red morocco over a block of pages,

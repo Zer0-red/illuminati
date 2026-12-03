@@ -706,28 +706,40 @@ function furnishArchive(ctx) {
 function furnishVault(ctx) {
   const R = ROOMS.vault;
   const m = materials();
-  const b = ctx.b;
+  const t = WALL_T;
+  const levels = [0.6, 1.4, 2.2];
   for (const side of [-1, 1]) {
     const z = side < 0 ? R.z0 + 0.6 : R.z1 - 0.6;
-    // iron racking: uprights at the ends and the middle carry three shelves
-    for (const x of [20.62, 22.2, 23.78]) b.add(worldBox(0.06, 2.3, 0.6, 1), m.iron, mtx(x, 1.15, z));
-    for (let lvl = 0; lvl < 3; lvl++) {
-      const y = 0.6 + lvl * 0.8;
-      b.add(worldBox(3.2, 0.05, 0.6, 1), m.iron, mtx(22.2, y, z));
+    F.vaultRack(ctx, 22.2, z, side < 0 ? 0 : Math.PI, { levels });
+    levels.forEach((y, lvl) => {
       if (lvl === 0) {
-        // deeds and bonds in japanned boxes on the lowest shelf
-        for (let i = 0; i < 5; i++) F.deedBox(ctx, 21.0 + i * 0.58 + (i % 2) * 0.04, y + 0.025, z, (side > 0 ? Math.PI : 0) + (i % 3 - 1) * 0.05);
+        // deeds and bonds in strongboxes on the lowest shelf
+        for (let i = 0; i < 5; i++) F.deedBox(ctx, 21.0 + i * 0.58 + (i % 2) * 0.04, y + 0.025, z, (side > 0 ? Math.PI : 0) + (i % 3 - 1) * 0.05, { mat: i % 2 ? m.blackWood : m.leather });
       } else {
         for (let i = 0; i < 5; i++) F.goldStack(ctx, 21.0 + i * 0.6, y + 0.025, z, lvl === 1 ? 3 : 2 + (i % 2), i + lvl * 7 + (side > 0 ? 3 : 0));
       }
-    }
+    });
     addCollider(20.4, z - 0.35, 23.8, z + 0.35);
   }
+  // riveted straps over the plate walls: standards on the end walls and
+  // bands at the dado and under the ceiling
+  const xe = R.x1 - t, xw = R.x0 + t, zn = R.z0 + t, zs = R.z1 - t;
+  for (const z of [-2.75, -1.85, -0.15, 0.75]) F.rivetedStrap(ctx, V(xe, 0.12, z), V(xe, R.h - 0.05, z), '-x');
+  for (const z of [-2.75, 0.75]) F.rivetedStrap(ctx, V(xw, 0.12, z), V(xw, R.h - 0.05, z), 'x');
+  for (const y of [1.0, R.h - 0.3]) F.rivetedStrap(ctx, V(xe, y, zn), V(xe, y, zs), '-x', { w: 0.1, t: 0.03 });
+  for (const y of [1.0, R.h - 0.3]) for (const [za, zb] of [[zn, -2.3], [0.3, zs]]) F.rivetedStrap(ctx, V(xw, y, za), V(xw, y, zb), 'x', { w: 0.1, t: 0.03 });
+  for (const z of [zn, zs]) F.rivetedStrap(ctx, V(xw, R.h - 0.3, z), V(xe, R.h - 0.3, z), z < 0 ? 'z' : '-z', { w: 0.1, t: 0.03 });
   // pedestal for the Ledger and the key
-  b.add(worldBox(0.8, 1.0, 1.0, 1), m.marbleBlack, mtx(23.2, 0.5, -1));
-  b.add(worldBox(0.9, 0.06, 1.1, 1), m.oldGold, mtx(23.2, 1.03, -1));
+  F.plinth(ctx, 23.2, -1, { h: 1.06, a: 0.42 });
   addCollider(22.75, -1.55, 23.7, -0.45, { tall: false });
-  ctx.lights.addSource(ctx.room, V(22.2, 3.0, -1), { color: 0xffc27a, intensity: 4, range: 6, flicker: 0.02 });
+  // an iron lantern over the middle of the room, and the ledger's candles
+  const lan = placeModel(ctx, 'lantern_chandelier_01', 22.0, R.h - 0.14, -1, 0.3, { height: 0.72 }, { anchor: 'hang' });
+  if (lan) {
+    ctx.b.put(P('rod'), m.iron, 22.0, R.h - 0.07, -1, 0, 0, 0, 0.6, 0.14, 0.6);
+    const c = new THREE.Box3().setFromObject(lan).getCenter(new THREE.Vector3());
+    ctx.lights.addFlame(ctx.room, V(c.x, c.y - 0.05, c.z), 0.05);
+    ctx.lights.addSource(ctx.room, V(c.x, c.y - 0.2, c.z), { color: 0xffb46a, intensity: 3.5, range: 6, flicker: 0.06, shadow: true });
+  } else F.lantern(ctx, 22.0, -1, R.h, { drop: 0.55, intensity: 3.5, range: 6 });
   F.candelabra(ctx, 23.3, 0.6, { arms: 3, height: 1.2, intensity: 1.5 });
 }
 
