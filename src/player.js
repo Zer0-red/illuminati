@@ -189,13 +189,26 @@ export class CameraRig {
       const d = toF.length() || 1;
       toF.divideScalar(d);
       const side = new THREE.Vector3(toF.z, 0, -toF.x);
-      const shot = head.clone().addScaledVector(toF, -1.6).addScaledVector(side, 1.05);
+      // stand on whichever shoulder has room: a wall or pillar on one side
+      // would otherwise push the camera into the player's own head
+      if (this.shotSide == null) {
+        let best = 1, free = -1;
+        for (const sd of [1, -1]) {
+          const c = head.clone().addScaledVector(toF, -1.6).addScaledVector(side, 1.05 * sd);
+          c.y = head.y + 0.05;
+          const f = raycastOccluders(head, c);
+          if (f > free + 0.05) { free = f; best = sd; }
+        }
+        this.shotSide = best;
+      }
+      const shot = head.clone().addScaledVector(toF, -1.6).addScaledVector(side, 1.05 * this.shotSide);
       shot.y = head.y + 0.05;
       const shotLook = this.focus.clone().lerp(head, 0.12);
       shotLook.y -= 0.12;
       desired.lerp(shot, this.blend);
       look.lerp(shotLook, this.blend);
     }
+    if (!this.focus) this.shotSide = null;
 
     // occlusion: pull the camera in front of walls
     const from = head.clone();
@@ -207,6 +220,9 @@ export class CameraRig {
     this.curDist = want < this.curDist ? want : damp(this.curDist, want, 4, dt);
     const dir = desired.clone().sub(from).normalize();
     this.pos.copy(from).addScaledVector(dir, this.curDist);
+    // a camera crowded against the player's head sees past them
+    const show = this.curDist > 0.6;
+    if (player.char.root.visible !== show) player.char.root.visible = show;
     // keep beneath the ceiling
     const room = ROOMS[player.room];
     if (room) this.pos.y = clamp(this.pos.y, 0.3, room.h - 0.3);

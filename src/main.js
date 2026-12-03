@@ -1252,6 +1252,14 @@ class Game {
     if (this.dlg && this.dlg.npc) this.rig.focus = this.focusPoint(this.dlg.npc);
     if (this.sceneFocus) this.rig.focus = this.sceneFocus.headWorld();
     this.rig.update(dt, this.player);
+    // guests standing where the conversation camera sits step out of shot
+    const cam = this.camera.position;
+    for (const n of this.npcs.all) {
+      const dx = n.pos.x - cam.x, dz = n.pos.z - cam.z;
+      const block = this.rig.blend > 0.05 && dx * dx + dz * dz < 0.5 && !(this.dlg && n === this.dlg.npc);
+      if (block && n.char.root.visible) { n.char.root.visible = false; n.camHidden = true; }
+      else if (!block && n.camHidden) { n.char.root.visible = true; n.camHidden = false; }
+    }
     if (this.rig.fovChanged) {
       this.rig.fovChanged = false;
       this.lights.setViewport(this.viewH, this.camera.fov);

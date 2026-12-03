@@ -868,25 +868,38 @@ export function maskTexture(type) {
 
 export function featherTexture() {
   return cached('feather', () => {
-    const W = 64, H = 256;
+    // an ostrich plume: a tapering shaft with long, soft barbs that sweep
+    // toward the tip and break into loose wisps at the edges
+    const W = 128, H = 512;
     const c = canvas(W, H), ctx = c.getContext('2d');
-    ctx.strokeStyle = 'rgba(240,236,226,0.95)';
-    ctx.lineWidth = 1.2;
-    for (let y = 10; y < H - 4; y += 2.2) {
+    const r = mulberry32(31);
+    ctx.lineCap = 'round';
+    for (let y = 16; y < H - 4; y += 1.4) {
       const t = y / H;
-      const w = Math.sin(t * Math.PI) * W * 0.46;
-      ctx.beginPath();
-      ctx.moveTo(W / 2, y);
-      ctx.quadraticCurveTo(W / 2 - w * 0.6, y - 6, W / 2 - w, y - 14);
-      ctx.moveTo(W / 2, y);
-      ctx.quadraticCurveTo(W / 2 + w * 0.6, y - 6, W / 2 + w, y - 14);
-      ctx.stroke();
+      const full = Math.pow(Math.sin(Math.min(1, t * 1.15) * Math.PI * 0.5), 0.6) * (1 - Math.pow(Math.max(0, t - 0.82) / 0.18, 2) * 0.55);
+      for (const side of [-1, 1]) {
+        const w = full * W * 0.47 * (0.78 + r() * 0.3);
+        const lift = 18 + r() * 22 * (1 - t);
+        const a = 0.22 + r() * 0.5;
+        const g = 226 + r() * 22;
+        ctx.strokeStyle = `rgba(${g},${g - 6},${g - 18},${a})`;
+        ctx.lineWidth = 0.7 + r() * 0.9;
+        ctx.beginPath();
+        ctx.moveTo(W / 2, y);
+        ctx.bezierCurveTo(W / 2 + side * w * 0.35, y - lift * 0.2, W / 2 + side * w * 0.8, y - lift * 0.55, W / 2 + side * w, y - lift + (r() - 0.5) * 6);
+        ctx.stroke();
+      }
     }
-    ctx.strokeStyle = '#d6cfbf';
-    ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(W / 2, 0); ctx.lineTo(W / 2, H); ctx.stroke();
+    const shaft = ctx.createLinearGradient(0, 0, 0, H);
+    shaft.addColorStop(0, 'rgba(214,206,190,1)');
+    shaft.addColorStop(1, 'rgba(214,206,190,0.4)');
+    ctx.fillStyle = shaft;
+    ctx.beginPath();
+    ctx.moveTo(W / 2 - 1.6, 0); ctx.lineTo(W / 2 + 1.6, 0); ctx.lineTo(W / 2 + 0.4, H); ctx.lineTo(W / 2 - 0.4, H);
+    ctx.fill();
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
     return t;
   });
 }

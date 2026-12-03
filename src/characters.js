@@ -50,11 +50,28 @@ function gridSurface(fn, nu, nv, { uvScale = [4, 3], skip } = {}) {
     }
   }
   const row = nu + 1;
+  // Wind the faces so they face away from each row's centre: front faces
+  // outward on tubes (garments, sleeves, hoods), whichever way the
+  // parametrisation happens to run around the axis.
+  const P = (k) => [pos[k * 3], pos[k * 3 + 1], pos[k * 3 + 2]];
+  let facing = 0;
+  for (let j = 0; j < nv; j++) {
+    const cen = [0, 0, 0];
+    for (let i = 0; i < nu; i++) { const p = P(j * row + i); cen[0] += p[0] / nu; cen[1] += p[1] / nu; cen[2] += p[2] / nu; }
+    for (let i = 0; i < nu; i++) {
+      const A = P(j * row + i), B = P(j * row + i + 1), C = P(j * row + i + row);
+      const e1 = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], e2 = [C[0] - A[0], C[1] - A[1], C[2] - A[2]];
+      const n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+      facing += n[0] * (A[0] - cen[0]) + n[1] * (A[1] - cen[1]) + n[2] * (A[2] - cen[2]);
+    }
+  }
+  const out = facing >= 0;
   for (let j = 0; j < nv; j++) {
     for (let i = 0; i < nu; i++) {
       if (skip && skip((i + 0.5) / nu, (j + 0.5) / nv)) continue;
       const a = j * row + i, b = a + 1, c = a + row, d = c + 1;
-      idx.push(a, c, b, b, c, d);
+      if (out) idx.push(a, b, c, b, d, c);
+      else idx.push(a, c, b, b, c, d);
     }
   }
   const g = new THREE.BufferGeometry();
@@ -1414,20 +1431,31 @@ export function createCharacter(opts = {}) {
     head.children[0].material = skin;
   }
   if (o.mask === 'feather') {
-    const fm = cached(matCache, 'feather', () => new THREE.MeshStandardMaterial({ map: featherTexture(), color: 0x8f897e, alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.9, envMapIntensity: 0.4 }));
+    const fm = cached(matCache, 'feather', () => new THREE.MeshStandardMaterial({
+      map: featherTexture(), color: 0xd8d2c6, alphaTest: 0.3, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.85, envMapIntensity: 0.5,
+    }));
+    // each plume arches back and droops at the tip, a little to one side
     const plume = geo('plume', () => {
-      const g = new THREE.PlaneGeometry(0.07, 0.34, 1, 8);
-      g.translate(0, 0.17, 0);
+      const L = 0.38;
+      const g = new THREE.PlaneGeometry(0.1, L, 1, 12);
+      g.translate(0, L / 2, 0);
       const p = g.attributes.position;
-      for (let i = 0; i < p.count; i++) p.setZ(i, -Math.pow(p.getY(i) / 0.34, 2) * 0.06);
+      for (let i = 0; i < p.count; i++) {
+        const k = p.getY(i) / L;
+        p.setZ(i, -k * k * 0.1 + Math.abs(p.getX(i)) * -0.25 * k);
+        p.setX(i, p.getX(i) * (1 - k * 0.25) + k * k * k * 0.035);
+      }
       g.computeVertexNormals();
       return g;
     });
-    for (let i = 0; i < 9; i++) {
+    const rand = mulberry32(77);
+    for (let i = 0; i < 13; i++) {
+      const back = i >= 8;
+      const k = back ? i - 10 : i - 3.5;
       const f = new THREE.Mesh(plume, fm);
-      f.position.set(0.07, 0.05, 0.06);
-      f.rotation.set(-0.2, 0.3, -0.15 - (i - 4) * 0.17);
-      f.scale.setScalar(0.8 + (i % 3) * 0.15);
+      f.position.set(0.065 + (back ? -0.01 : 0), 0.05 + (back ? 0.01 : 0), back ? 0.03 : 0.06);
+      f.rotation.set(-0.25 - (back ? 0.25 : 0) + (rand() - 0.5) * 0.1, 0.3 + (rand() - 0.5) * 0.3, -0.1 - k * (back ? 0.22 : 0.16));
+      f.scale.setScalar((back ? 0.95 : 0.78) + rand() * 0.22);
       head.add(f);
     }
   }
