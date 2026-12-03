@@ -59,8 +59,31 @@ What the shaders do:
   root; hearth fires are layered flame sheets over glowing coals.
 - **Cloth.** Coats, gowns and robes are deformed in the vertex shader:
   hems lag behind turns, flare when running, and are pushed by the legs.
+- **Floor reflections.** Polished marble and parquet reflect the room
+  live: the scene is drawn once more from below the floor into a
+  half-resolution mirror, which each floor reads back, rippled by its tiles
+  and boards and blurred by its own roughness. Where the mirror sees
+  nothing, a box-projected reflection probe of the room takes over.
+- **Skin and hair.** Skin lets light wrap past the edge of a shadow, red
+  furthest, so faces warm at the terminator instead of cutting off. Hair is
+  dressed in the fashion of the day (swept up into a chignon, or drawn back
+  into a queue with rolled side curls), its strands running to where it is
+  gathered, thinning strand by strand at the hairline.
 - **Film grade.** Bloom with warm halation, filmic tone mapping, grain
   and vignette.
+
+What the architecture is made of:
+
+- **Mouldings** are real profiles swept along their paths and mitred at
+  every corner: moulded skirtings, chair rails, deep coved cornices with a
+  gilt bead and dentil course, gilt frames on the damask walls, bolection
+  panels in the wainscot, and architraves round every doorway.
+- **Ceilings.** The foyer and ballroom are coffered, with a gilt rosette
+  in every coffer; in the ballroom a painted sky opens in the middle of
+  them, clouds banked round a glory with the Eye at its heart. The library,
+  gallery and counting house have heavy beamed ceilings. The crypt and the
+  sanctum are groin-vaulted in stone, with chamfered ribs springing from
+  the pillars and from corbels along the walls.
 
 ## Animation
 

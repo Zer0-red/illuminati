@@ -381,25 +381,91 @@ function headSurface(key, nu, nv, off) {
 }
 
 function faceGeometry() {
-  return geo('face', () => {
+  return geo('face2', () => {
     const g = headSurface('faceBase', 120, 90).clone();
     const p = g.attributes.position;
-    const col = new Float32Array(p.count * 3);
+    const uv = new Float32Array(p.count * 2);
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-      let r = 1, gg = 1, b = 1;
       if (z > 0 && y < 0.01) {
         const w = smooth(0.072, 0.03, Math.abs(x)) * smooth(0.01, -0.025, y) * smooth(-0.135, -0.105, y);
         const target = faceRelief(x, y, 'volto') - 0.007;
         if (target > z) p.setZ(i, z + (target - z) * w);
-        const lip = Math.min(1, 1.6 * gauss(x / 0.017, (y + 0.081) / 0.0065)) * smooth(0.024, 0.016, Math.abs(x));
-        r = 1 - 0.18 * lip; gg = 1 - 0.55 * lip; b = 1 - 0.48 * lip;
       }
-      col[i * 3] = r; col[i * 3 + 1] = gg; col[i * 3 + 2] = b;
+      // the painted features face forward; the rest of the head reads a
+      // plain corner of the texture
+      const front = z > 0.02;
+      uv[i * 2] = front ? (x + 0.11) / 0.22 : 0.02;
+      uv[i * 2 + 1] = front ? (y + 0.17) / 0.29 : 0.98;
     }
-    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     g.computeVertexNormals();
     return g;
+  });
+}
+
+// Lips and the soft modelling round the mouth, painted at texture
+// resolution: a multiplier over the skin colour, white where it changes
+// nothing.
+function faceTexture() {
+  return cached(matCache, 'faceTex', () => {
+    const S = 512;
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = S;
+    const c = cv.getContext('2d');
+    const P = (x, y) => [((x + 0.11) / 0.22) * S, (1 - (y + 0.17) / 0.29) * S];
+    c.fillStyle = '#ffffff';
+    c.fillRect(0, 0, S, S);
+    const blob = (x, y, rx, ry, col) => {
+      const [px, py] = P(x, y);
+      const g = c.createRadialGradient(px, py, 0, px, py, rx * S / 0.22);
+      g.addColorStop(0, col);
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      c.save();
+      c.translate(px, py);
+      c.scale(1, ry / rx);
+      c.translate(-px, -py);
+      c.fillStyle = g;
+      c.fillRect(0, 0, S, S);
+      c.restore();
+    };
+    // a blush on the chin, shade under the lower lip and in the corners
+    blob(0, -0.114, 0.026, 0.018, 'rgba(236,190,186,0.55)');
+    blob(0, -0.098, 0.016, 0.006, 'rgba(206,176,168,0.6)');
+    for (const sx of [-1, 1]) blob(sx * 0.024, -0.083, 0.008, 0.008, 'rgba(196,160,152,0.55)');
+    // philtrum
+    c.strokeStyle = 'rgba(214,186,178,0.5)';
+    c.lineWidth = 2;
+    c.filter = 'blur(1.5px)';
+    for (const sx of [-1, 1]) {
+      const [a, b] = P(sx * 0.0058, -0.0737), [e, f] = P(sx * 0.004, -0.06);
+      c.beginPath(); c.moveTo(a, b); c.lineTo(e, f); c.stroke();
+    }
+    c.filter = 'blur(0.8px)';
+    const path = (pts) => { c.beginPath(); const [x0, y0] = P(...pts[0]); c.moveTo(x0, y0); for (let k = 1; k < pts.length; k += 2) { const [cx, cy] = P(...pts[k]); const [x1, y1] = P(...pts[k + 1]); c.quadraticCurveTo(cx, cy, x1, y1); } c.closePath(); };
+    // upper lip, with its bow
+    c.fillStyle = 'rgb(186,108,108)';
+    path([[-0.021, -0.0815], [-0.013, -0.0762], [-0.006, -0.0738], [-0.003, -0.0738], [0, -0.0752], [0.003, -0.0738], [0.006, -0.0738], [0.013, -0.0762], [0.021, -0.0815], [0, -0.0805], [-0.021, -0.0815]]);
+    c.fill();
+    // lower lip, fuller
+    c.fillStyle = 'rgb(198,118,116)';
+    path([[-0.021, -0.0815], [0, -0.0822], [0.021, -0.0815], [0.014, -0.0905], [0, -0.0918], [-0.014, -0.0905], [-0.021, -0.0815]]);
+    c.fill();
+    // the line between them, darkest at the corners
+    c.filter = 'blur(0.6px)';
+    c.strokeStyle = 'rgb(112,58,58)';
+    c.lineWidth = 2.2;
+    c.beginPath();
+    { const [a, b] = P(-0.0215, -0.0818); c.moveTo(a, b); const [m1, m2] = P(0, -0.0806); const [e, f] = P(0.0215, -0.0818); c.quadraticCurveTo(m1, m2, e, f); }
+    c.stroke();
+    // a sheen on the lower lip
+    c.filter = 'blur(3px)';
+    blob(0.002, -0.0868, 0.008, 0.0028, 'rgba(255,236,232,0.6)');
+    c.filter = 'none';
+    const t = new THREE.CanvasTexture(cv);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    return t;
   });
 }
 
@@ -407,16 +473,101 @@ function skullGeometry() {
   return headSurface('skull', 40, 30);
 }
 
+// The hairline, as a height on the unit head sphere at each azimuth (0 =
+// the face): high on the brow, swept above the ears, down to the nape.
+function hairline(az, style) {
+  const keys = style === 'swept'
+    ? [[0, 0.5], [0.7, 0.36], [1.45, 0.12], [2.1, -0.3], [Math.PI, -0.58]]
+    : [[0, 0.54], [0.7, 0.4], [1.45, 0.06], [2.2, -0.26], [Math.PI, -0.56]];
+  const a = Math.abs(az);
+  for (let k = 1; k < keys.length; k++) {
+    if (a <= keys[k][0]) {
+      const t = (a - keys[k - 1][0]) / (keys[k][0] - keys[k - 1][0]);
+      return keys[k - 1][1] + (keys[k][1] - keys[k - 1][1]) * (0.5 - 0.5 * Math.cos(t * Math.PI));
+    }
+  }
+  return keys[keys.length - 1][1];
+}
+
+// Hair dressed in the fashion of the day. The shell is parametrised about
+// the point where the hair is gathered (the chignon high at the back, or
+// the queue at the nape), so its strands run from the hairline to there;
+// toward the hairline it thins to nothing (alpha in the vertex colour,
+// broken up strand by strand in the shader) instead of ending in a cut.
 function hairGeometry(style) {
-  return headSurface('hair-' + style, 96, 66, (d) => {
-    const face = smooth(0.05, 0.3, d.z) * smooth(-0.04, 0.04, (0.5 - 0.42 * d.x * d.x) - d.y);
-    const nape = smooth(-0.04, 0.04, -(d.y + 0.18 + (style === 'swept' ? 0.3 : 0.55) * Math.max(0, -d.z) + (style === 'swept' ? 0.08 : 0)));
-    const bare = Math.max(face, nape);
-    let off = 0.007 - 0.02 * bare;
-    const waves = 0.0016 * Math.sin(Math.atan2(d.x, d.z) * 22 + d.y * 3);
-    if (style === 'swept') off += (1 - bare) * (0.012 * smooth(-0.1, 0.6, d.y) + 0.008 * smooth(0, -0.8, d.z) + waves);
-    else off += (1 - bare) * (0.004 * smooth(0, 0.8, d.y) + 0.006 * smooth(0.1, -0.7, d.z) * smooth(-0.5, 0.1, d.y) + waves * 0.6);
-    return off;
+  return geo('hair2-' + style, () => {
+    const swept = style === 'swept';
+    const pole = (swept ? new THREE.Vector3(0, 0.58, -0.81) : new THREE.Vector3(0, -0.62, -0.78)).normalize();
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), pole);
+    const g = new THREE.SphereGeometry(1, 110, 80);
+    const p = g.attributes.position;
+    const col = new Float32Array(p.count * 4);
+    const d = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) {
+      d.fromBufferAttribute(p, i).normalize();
+      const phi = Math.atan2(d.x, d.z); // around the pole, for the strand bundles
+      d.applyQuaternion(q);
+      const az = Math.atan2(d.x, d.z);
+      let inside = d.y - hairline(az, style);
+      if (d.dot(pole) > 0.8) inside = Math.max(inside, 0.2);
+      const edge = smooth(0.0, 0.1, inside);
+      let off;
+      if (inside < -0.02) off = -0.012;
+      else {
+        const bundles = 0.0011 * Math.sin(phi * 26) + 0.0006 * Math.sin(phi * 61 + 1.3);
+        let vol;
+        if (swept) {
+          // a soft pompadour off the brow, the crown full, the sides drawn tight
+          vol = 0.004 + 0.017 * smooth(0.2, 0.7, d.y) * smooth(-0.2, 0.7, d.z) + 0.008 * smooth(0.4, 0.95, d.y) + 0.004 * smooth(0.1, -0.7, d.z) * smooth(-0.4, 0.2, d.y);
+        } else {
+          vol = 0.004 + 0.006 * smooth(0.25, 0.9, d.y) + 0.004 * smooth(0.2, -0.8, d.z);
+        }
+        off = 0.0009 + (vol + bundles) * smooth(0.0, 0.16, inside);
+      }
+      const v = headPoint(d, 0.105 + off);
+      p.setXYZ(i, v.x, v.y, v.z);
+      col[i * 4] = col[i * 4 + 1] = col[i * 4 + 2] = 1;
+      col[i * 4 + 3] = edge;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 4));
+    g.computeVertexNormals();
+    return g;
+  });
+}
+
+// Rolled side curls over the ears, as worn with a queue.
+function sideCurls() {
+  return geo('sideCurls', () => {
+    const parts = [];
+    for (const side of [-1, 1]) {
+      for (let k = 0; k < 2; k++) {
+        const pts = [];
+        for (let i = 0; i <= 12; i++) {
+          const t = i / 12;
+          const z = 0.03 - t * 0.085;
+          const y = 0.008 - k * 0.024 + 0.006 * Math.sin(t * Math.PI);
+          const dd = new THREE.Vector3(side * 0.9, y / 0.11, z / 0.1).normalize();
+          const hp = headPoint(dd, 0.105);
+          pts.push(new THREE.Vector3(hp.x + side * (0.008 + 0.004 * Math.sin(t * Math.PI)), y, z));
+        }
+        const R0 = 0.0105 - k * 0.0012;
+        const tube = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, R0, 12, false);
+        // fat in the middle of the roll, tucked in at its ends
+        const tp = tube.attributes.position, tu = tube.attributes.uv;
+        const c = new THREE.Vector3(), q = new THREE.Vector3();
+        const curve = new THREE.CatmullRomCurve3(pts);
+        for (let i = 0; i < tp.count; i++) {
+          const t = tu.getX(i);
+          curve.getPointAt(Math.min(1, Math.max(0, t)), c);
+          q.fromBufferAttribute(tp, i).sub(c);
+          q.multiplyScalar(0.35 + 0.65 * Math.pow(Math.sin(Math.PI * t), 0.6));
+          tp.setXYZ(i, c.x + q.x, c.y + q.y, c.z + q.z);
+        }
+        tube.computeVertexNormals();
+        parts.push(tube.toNonIndexed());
+      }
+    }
+    return mergeGeometries(parts);
   });
 }
 
@@ -592,7 +743,9 @@ function maskGeometry(type) {
     const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-      p.setXYZ(i, x, y, faceRelief(x, y, type) + 0.004 + (z - depth));
+      // the flared corners of a half mask wrap back round the temples into the hair
+      const wrap = kind === 'half' ? 25 * Math.max(0, Math.abs(x) - 0.06) ** 2 : 0;
+      p.setXYZ(i, x, y, faceRelief(x, y, type) + 0.004 + (z - depth) - wrap);
     }
     g = mergeVertices(g, 1e-5);
     g.computeVertexNormals();
@@ -753,10 +906,31 @@ function fabric(color, kind = 'velvet') {
   });
 }
 
+// Skin lets light in: the diffuse term wraps past the terminator, red
+// furthest, green and blue less, the way light scattered under the skin
+// warms the edge of a shadow instead of cutting it off.
+const SKIN_CHUNK = THREE.ShaderChunk.lights_physical_pars_fragment.replace(
+  'reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F );',
+  `{
+    float ndl = dot( geometryNormal, directLight.direction );
+    vec3 w = vec3( 0.55, 0.22, 0.14 );
+    vec3 wrapped = saturate( ( vec3( ndl ) + w ) / ( 1.0 + w ) );
+    wrapped *= wrapped;
+    reflectedLight.directDiffuse += wrapped * directLight.color * diffuseBRDF * ( 1.0 - F );
+  }`,
+);
+export function withSkinScatter(mat) {
+  mat.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_pars_fragment>', SKIN_CHUNK);
+  };
+  mat.customProgramCacheKey = () => 'skin-sss';
+  return mat;
+}
+
 function skinMaterial(color) {
-  return cached(matCache, 'skin-' + color, () => new THREE.MeshPhysicalMaterial({
-    color, roughness: 0.55, sheen: 0.4, sheenColor: new THREE.Color(0xff9a80), sheenRoughness: 0.6, envMapIntensity: 0.5,
-  }));
+  return cached(matCache, 'skin-' + color, () => withSkinScatter(new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color(color).lerp(new THREE.Color(0xeee2dc), 0.3), roughness: 0.52, sheen: 0.3, sheenColor: new THREE.Color(0xff9a80), sheenRoughness: 0.6, envMapIntensity: 0.5,
+  })));
 }
 
 function hairMaterial(color) {
@@ -783,12 +957,35 @@ function hairMaterial(color) {
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.repeat.set(4, 1);
     t.colorSpace = THREE.SRGBColorSpace;
+    t.repeat.set(7, 1);
     const c = new THREE.Color(color).multiplyScalar(2.2);
-    return new THREE.MeshPhysicalMaterial({
-      color: c, map: t, bumpMap: t, bumpScale: 1.8, roughness: 0.62, anisotropy: 0.6, anisotropyRotation: Math.PI / 2,
+    const mat = new THREE.MeshPhysicalMaterial({
+      color: c, map: t, bumpMap: t, bumpScale: 1.8, roughness: 0.58, anisotropy: 0.7, anisotropyRotation: Math.PI / 2,
       sheen: 0.25, sheenColor: new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.15), sheenRoughness: 0.5,
-      specularIntensity: 0.42,
+      specularIntensity: 0.42, alphaToCoverage: true,
     });
+    // where the shell carries an alpha (its hairline), thin it out strand by strand
+    mat.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+        #ifdef USE_COLOR_ALPHA
+          float strandA = texture2D( map, vMapUv * vec2( 1.7, 1.0 ) ).g;
+          diffuseColor.a = clamp( vColor.a * 1.9 - 0.75 + ( strandA - 0.5 ) * 1.1, 0.0, 1.0 );
+        #endif`);
+    };
+    mat.customProgramCacheKey = () => 'hair-edge';
+    return mat;
+  });
+}
+
+// The same, reading the hairline's alpha from the shell's vertex colours.
+function hairShellMaterial(color) {
+  return cached(matCache, 'hairShell-' + color, () => {
+    const base = hairMaterial(color);
+    const mat = base.clone();
+    mat.vertexColors = true;
+    mat.onBeforeCompile = base.onBeforeCompile;
+    mat.customProgramCacheKey = base.customProgramCacheKey;
+    return mat;
   });
 }
 
@@ -1274,7 +1471,8 @@ export function createCharacter(opts = {}) {
   if (!hooded && !veiled) {
     const hairMat = hairMaterial(o.hair);
     const swept = o.build === 'gown' || o.headwear === 'bun';
-    head.add(new THREE.Mesh(hairGeometry(swept ? 'swept' : 'short'), hairMat));
+    head.add(new THREE.Mesh(hairGeometry(swept ? 'swept' : 'short'), hairShellMaterial(o.hair)));
+    if (!swept) head.add(new THREE.Mesh(sideCurls(), hairMat));
     if (swept) {
       // a chignon: a coil of hair pinned high at the back
       const bun = new THREE.Mesh(geo('chignon', () => {
@@ -1422,8 +1620,8 @@ export function createCharacter(opts = {}) {
   if (HALF_MASKS.has(o.mask) && !hooded && !veiled) {
     head.children[0].geometry = faceGeometry();
     head.children[0].material = cached(matCache, 'face-' + o.skin, () => {
-      const f = skin.clone();
-      f.vertexColors = true;
+      const f = withSkinScatter(skin.clone());
+      f.map = faceTexture();
       return f;
     });
   } else if (HALF_MASKS.has(o.mask)) {

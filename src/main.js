@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { buildWorld, ROOMS, neighbours, roomAt } from './world.js';
 import { paintNext } from './portraits.js';
 import { captureProbe, boxProjected } from './probes.js';
+import { FloorReflection } from './reflect.js';
 import { LightManager } from './lights.js';
 import { Player, CameraRig, Input } from './player.js';
 import { NPCManager } from './npcs.js';
@@ -112,7 +113,7 @@ class Game {
     this.fogColor = new THREE.Color(0x050304);
     const camera = (this.camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.05, 140));
 
-    this.hemi = new THREE.HemisphereLight(0x3a3250, 0x140a06, 0.9);
+    this.hemi = new THREE.HemisphereLight(0x3a3250, 0x140a06, 0.6);
     scene.add(this.hemi);
     const moon = new THREE.DirectionalLight(0x7088c8, 0.35);
     moon.position.set(-20, 30, 8);
@@ -136,6 +137,8 @@ class Game {
     setParallaxQuality(this.post.quality);
     this.dust = createDust(this.lights.volume, q === 'balanced' ? 1600 : 3200);
     scene.add(this.dust.points);
+    this.mirror = new FloorReflection(this.renderer);
+    this.mirror.hidden.push(this.dust.points);
 
     // Loot on the vault pedestal.
     const m = materials();
@@ -190,7 +193,7 @@ class Game {
       env.background = src;
     }
     this.scene.environment = pmrem.fromScene(env, 0.03).texture;
-    this.scene.environmentIntensity = 0.55;
+    this.scene.environmentIntensity = 0.45;
     pmrem.dispose();
   }
 
@@ -202,6 +205,7 @@ class Game {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.post.setSize(w, h, pr);
+    this.mirror.setSize(w * pr, h * pr);
     this.viewH = h * pr;
     this.lights.setViewport(this.viewH, this.camera.fov);
     this.dust.setViewport(this.viewH, this.camera.fov);
@@ -1000,6 +1004,10 @@ class Game {
     g.suspicion.value = this.mode === 'ending' ? 0 : this.suspSmooth;
     const f = this.rig.focus;
     this.post.focusOn((this.mode === 'dialogue' || this.mode === 'scene') && f ? this.camera.position.distanceTo(f) : 0);
+    // the live floor mirror, wherever the camera stands on polished wood or marble
+    const here = ROOMS[roomAt(this.camera.position.x, this.camera.position.z)];
+    this.mirror.enabled = this.probe && this.post.quality === 'high' && !!here && (here.floor === 'marble' || here.floor === 'parquet');
+    this.mirror.render(this.scene, this.camera);
     this.post.composer.render(dt);
     input.endFrame();
   }
@@ -1060,15 +1068,19 @@ class Game {
         if (!o.isMesh) continue;
         if (o.material === m.mosaic) {
           // the inlaid eye reflects the same room, a little less sharply
-          inlay ||= Object.assign(boxProjected(m.mosaic, env, min, max, at, 0.6), { roughness: 0.32 });
+          inlay ||= Object.assign(boxProjected(m.mosaic, env, min, max, at, 0.6, this.mirror.uniforms, { gain: 0.9, blur: 30 }), { roughness: 0.32 });
           o.material = inlay;
+          this.mirror.receivers.push(o);
         }
         if (o.material !== floor) continue;
         if (!mat) {
-          mat = boxProjected(floor, env, min, max, at, R.floor === 'marble' ? 0.75 : 0.6);
-          if (R.floor === 'marble') mat.roughness = 1.25; // polished: show the chandeliers
+          const marble = R.floor === 'marble';
+          mat = boxProjected(floor, env, min, max, at, marble ? 0.75 : 0.6, this.mirror.uniforms, marble ? { gain: 4, blur: 30 } : { gain: 2.5, blur: 24 });
+          if (marble) mat.roughness = 1.1; // polished: show the chandeliers
+          if (mat.specularIntensity !== undefined) mat.specularIntensity = marble ? 1 : 0.7;
         }
         o.material = mat;
+        this.mirror.receivers.push(o);
       }
     }
     hidden.forEach((o, i) => { o.visible = was[i]; });
@@ -1092,7 +1104,8 @@ class Game {
   attract(dt) {
     const a = this.t * 0.04;
     this.camera.position.set(Math.sin(a) * 4, 2.4 + Math.sin(this.t * 0.2) * 0.3, -14 + Math.cos(a) * 3);
-    this.camera.lookAt(0, 3.2, -22);
+    // a slow crane: the dancers, then up to the chandeliers and the painted sky
+    this.camera.lookAt(0, 3.6 + Math.sin(this.t * 0.06) * 1.2, -22);
     this.visibleRooms = neighbours('ballroom');
     this.applyVisibility();
     this.npcs.update(dt, this.t, this);
@@ -1368,7 +1381,7 @@ class Game {
     this.fogColor.set(R.fogColor || 0x050304);
     fog.color.lerp(this.fogColor, 1 - Math.exp(-1.5 * dt));
     this.scene.background.copy(fog.color);
-    this.hemi.intensity = damp(this.hemi.intensity, 0.9 * (R.ambient ?? 1), 1.5, dt);
+    this.hemi.intensity = damp(this.hemi.intensity, 0.6 * (R.ambient ?? 1), 1.5, dt);
     // the air itself: haze around the lights, and mist lying in the vaults
     const media = this.post.vol.material.uniforms.media.value;
     const k = 1 - Math.exp(-1.5 * dt);

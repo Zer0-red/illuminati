@@ -81,6 +81,7 @@ export function materials() {
     green: std({ color: 0x0f3a24, roughness: 0.3, transparent: true, opacity: 0.85, emissive: 0x0a2a14, emissiveIntensity: 0.8 }),
     globe: std({ color: 0x5a4a2a, roughness: 0.6 }),
     vaultSteel: pbr('metal_plate_02', { color: 0x8a847c, metalness: 0.85, envMapIntensity: 1.0 }, { color: 0x3a3632, roughness: 0.35, metalness: 0.9, envMapIntensity: 1.0 }),
+    cofferField: pbr('white_plaster_02', { color: 0x3a2224, envMapIntensity: 0.25 }, { color: 0x24161a, roughness: 0.9 }),
     plasterCeil: pbr('white_plaster_02', { color: 0x3a302a, envMapIntensity: 0.3 }, { color: 0x2a2220, roughness: 0.9 }),
     goldBar: std({ color: 0xd0a03a, roughness: 0.32, metalness: 1.0, envMapIntensity: 1.3 }),
   };

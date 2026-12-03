@@ -930,3 +930,102 @@ export function floorMosaic() {
     return t;
   });
 }
+
+// The ballroom's painted ceiling: a sky opening above the dancers, clouds
+// banked round a golden glory with the Eye at its heart, old varnish and
+// craquelure over all.
+export function paintedSky() {
+  return cached('sky', () => {
+    const N = 384, S = 1024;
+    const rnd = mulberry32(77);
+    const P = new Float32Array(256 * 256);
+    for (let i = 0; i < P.length; i++) P[i] = rnd();
+    const vn = (x, y) => {
+      const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+      const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+      const h = (a, b) => P[((a & 255) << 8) | (b & 255)];
+      return h(xi, yi) * (1 - u) * (1 - v) + h(xi + 1, yi) * u * (1 - v) + h(xi, yi + 1) * (1 - u) * v + h(xi + 1, yi + 1) * u * v;
+    };
+    const fbm = (x, y) => vn(x, y) * 0.5 + vn(x * 2.03 + 5.2, y * 2.03 + 1.3) * 0.25 + vn(x * 4.1 + 9.7, y * 4.1 + 3.1) * 0.15 + vn(x * 8.3 + 2.1, y * 8.3 + 7.7) * 0.1;
+    const small = canvas(N), sctx = small.getContext('2d');
+    const img = sctx.createImageData(N, N);
+    const lerp3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+    const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    for (let y = 0; y < N; y++) {
+      for (let x = 0; x < N; x++) {
+        const u = (x / N) * 2 - 1, v = (y / N) * 2 - 1;
+        const r = Math.hypot(u, v);
+        // the sky, from the glory out to the deep dusk at the frame
+        let sky = lerp3([255, 232, 180], [232, 168, 112], ss(0.0, 0.32, r));
+        sky = lerp3(sky, [120, 84, 104], ss(0.28, 0.62, r));
+        sky = lerp3(sky, [34, 30, 52], ss(0.6, 1.05, r));
+        // clouds banked in a ring, lit from the glory
+        const px = u * 2.4 + 3.1, py = v * 2.4 + 1.7;
+        const f = fbm(px, py);
+        const ring = ss(0.22, 0.5, r) * ss(1.25, 0.72, r);
+        const dens = ss(0.42, 0.7, f + ring * 0.42 - 0.18);
+        const k = 0.06 / Math.max(r, 0.05);
+        const lit = fbm(px + u * k * 2.4, py + v * k * 2.4) - f; // lower toward the light = lit edge
+        const shade = Math.min(1, Math.max(0, 0.5 - lit * 7));
+        const warm = 1 - ss(0.3, 1.0, r);
+        const hi = lerp3([196, 150, 150], [255, 222, 176], warm);
+        const lo = lerp3([62, 44, 64], [148, 96, 90], warm * 0.8);
+        const cloud = lerp3(lo, hi, shade);
+        const c = lerp3(sky, cloud, dens * 0.92);
+        const i = (y * N + x) * 4;
+        img.data[i] = c[0]; img.data[i + 1] = c[1]; img.data[i + 2] = c[2]; img.data[i + 3] = 255;
+      }
+    }
+    sctx.putImageData(img, 0, 0);
+    const c = canvas(S), ctx = c.getContext('2d');
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(small, 0, 0, S, S);
+    // the glory: rays fanning from the Eye
+    ctx.save();
+    ctx.translate(S / 2, S / 2);
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 72; i++) {
+      const a = (i / 72) * Math.PI * 2 + rnd() * 0.02;
+      const len = S * (0.2 + rnd() * 0.16 + (i % 2) * 0.06);
+      const g = ctx.createLinearGradient(0, 0, Math.cos(a) * len, Math.sin(a) * len);
+      g.addColorStop(0, 'rgba(255,220,150,0.22)');
+      g.addColorStop(1, 'rgba(255,200,120,0)');
+      ctx.strokeStyle = g;
+      ctx.lineWidth = 2 + rnd() * 5;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(a) * len, Math.sin(a) * len);
+      ctx.stroke();
+    }
+    const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, S * 0.16);
+    glow.addColorStop(0, 'rgba(255,240,200,0.55)');
+    glow.addColorStop(1, 'rgba(255,220,160,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(-S / 2, -S / 2, S, S);
+    ctx.restore();
+    ctx.globalCompositeOperation = 'source-over';
+    // the Eye in its triangle, painted in umber and gold
+    ctx.globalAlpha = 0.85;
+    ctx.drawImage(eyeEmblem('#6a4418', 'eye-umber').image, S * 0.4, S * 0.39, S * 0.2, S * 0.2);
+    ctx.globalAlpha = 1;
+    // darkened varnish toward the edges, and the craquelure of old paint
+    const vg = ctx.createRadialGradient(S / 2, S / 2, S * 0.3, S / 2, S / 2, S * 0.72);
+    vg.addColorStop(0, 'rgba(20,10,4,0)');
+    vg.addColorStop(1, 'rgba(20,10,4,0.55)');
+    ctx.fillStyle = vg;
+    ctx.fillRect(0, 0, S, S);
+    ctx.strokeStyle = 'rgba(30,18,8,0.18)';
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 900; i++) {
+      let x = rnd() * S, y = rnd() * S;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      for (let k = 0; k < 4; k++) { x += (rnd() - 0.5) * 22; y += (rnd() - 0.5) * 22; ctx.lineTo(x, y); }
+      ctx.stroke();
+    }
+    grain(ctx, S, S, 14, 91);
+    const t = finish(c);
+    t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+    return t;
+  });
+}

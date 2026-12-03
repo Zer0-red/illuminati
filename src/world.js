@@ -6,6 +6,8 @@ import { addCollider, addOccluder } from './collision.js';
 import * as F from './props.js';
 import { place as placeModel } from './models.js';
 import { skullGeometry, skullGeometryLow, boneMaterial } from './sculpt.js';
+import { sweep, sideToward, PROFILES } from './archi.js';
+import { buildCeiling } from './ceilings.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const WALL_T = 0.3;
@@ -18,8 +20,8 @@ export const ROOMS = {
   gallery: { name: 'The Gallery of Ancestors', x0: 10, x1: 17, z0: -29, z1: -7, h: 7, floor: 'parquet', floorTile: 3, wall: 'damaskRed', wainscot: true, fog: 0.034 },
   archive: { name: 'The Counting House', x0: 8, x1: 20, z0: -7, z1: 5, h: 5.5, floor: 'stoneFloor', floorTile: 4, wall: 'panel', wallTile: 1.6, restricted: true, fog: 0.04 },
   vault: { name: 'The Vault', x0: 20, x1: 24, z0: -4, z1: 2, h: 3.6, floor: 'stoneFloor', floorTile: 3, wall: 'vaultSteel', restricted: true, fog: 0.03 },
-  sanctum: { name: 'The Sanctum of the Eye', x0: -7, x1: 7, z0: -45, z1: -29, h: 12, floor: 'stoneFloor', floorTile: 3, wall: 'stoneWall', wallTile: 4, ceiling: 'stoneWall', restricted: true, fog: 0.05, fogColor: 0x0c0204, haze: 1.6, mist: 0.6, mistHeight: 0.5, mistGlow: 0.35 },
-  crypt: { name: 'The Crypt', x0: 52, x1: 68, z0: -46, z1: -30, h: 4.6, floor: 'flagstone', floorTile: 3, wall: 'stoneWall', wallTile: 3, ceiling: 'stoneWall', restricted: true, fog: 0.07, fogColor: 0x020404, haze: 1.4, mist: 1.1, mistHeight: 0.6, mistGlow: 0.45 },
+  sanctum: { name: 'The Sanctum of the Eye', x0: -7, x1: 7, z0: -45, z1: -29, h: 12, floor: 'stoneFloor', floorTile: 3, wall: 'stoneWall', wallTile: 4, ceiling: 'stoneWall', vault: 7.2, restricted: true, fog: 0.05, fogColor: 0x0c0204, haze: 1.6, mist: 0.6, mistHeight: 0.5, mistGlow: 0.35 },
+  crypt: { name: 'The Crypt', x0: 52, x1: 68, z0: -46, z1: -30, h: 4.6, floor: 'flagstone', floorTile: 3, wall: 'stoneWall', wallTile: 3, ceiling: 'stoneWall', vault: 2.8, restricted: true, fog: 0.07, fogColor: 0x020404, haze: 1.4, mist: 1.1, mistHeight: 0.6, mistGlow: 0.45 },
 };
 
 // axis 'z': wall perpendicular to z at z=at, door centred on x=pos.
@@ -119,7 +121,7 @@ function buildShell(id, R, ctx) {
   const w = R.x1 - R.x0, d = R.z1 - R.z0, h = R.h;
   const cx = (R.x0 + R.x1) / 2, cz = (R.z0 + R.z1) / 2;
   b.add(worldPlane(w, d, R.floorTile), m[R.floor], mtx(cx, 0, cz, -Math.PI / 2, 0, 0));
-  b.add(worldPlane(w, d, 4), m[R.ceiling || 'coffer'], mtx(cx, h, cz, Math.PI / 2, 0, 0));
+  if (!buildCeiling(id, R, ctx, WALL_T)) b.add(worldPlane(w, d, 4), m[R.ceiling || 'coffer'], mtx(cx, h, cz, Math.PI / 2, 0, 0));
   const wallMat = m[R.wall];
   const tile = R.wallTile || 3;
   const ops = openingsFor(id, R);
@@ -132,6 +134,7 @@ function buildShell(id, R, ctx) {
     e: { u0: R.z0 + t, u1: R.z1 - t, alongX: false, fixed: R.x1 - t / 2, inner: R.x1 - t, ry: -Math.PI / 2, nx: -1, nz: 0 },
   };
 
+  const solidsBySide = {};
   for (const key of ['n', 's', 'w', 'e']) {
     const S = sides[key];
     // Place a slab running along the wall from ua..ub, height ya..yb, protruding `depth` from `offset`.
@@ -162,27 +165,11 @@ function buildShell(id, R, ctx) {
     if (S.u1 > cursor) solids.push([cursor, S.u1]);
     for (const [ua, ub] of solids) slab(ua, ub, 0, h, wallMat, t, null, true);
 
-    // Wainscot, rail, skirting, crown.
-    const trimSolids = solids.map(([ua, ub]) => [ua + (S.alongX ? 0 : 0), ub]);
-    for (const [ua, ub] of trimSolids) {
-      if (R.wainscot) {
-        slab(ua, ub, 0, 1.25, m.panel, 0.05, 0.025, false, 1.6);
-        slab(ua, ub, 1.22, 1.32, m.darkWood, 0.1, 0.05, false, 1);
-      }
-      slab(ua, ub, 0, 0.2, m.blackWood, 0.08, 0.04, false, 1);
-    }
-    slab(S.u0, S.u1, h - 0.3, h, R.wall === 'stoneWall' ? m.stoneWall : m.darkWood, 0.2, 0.1, false, 1);
-    slab(S.u0, S.u1, h - 0.42, h - 0.3, m.oldGold, 0.1, 0.05, false, 1);
+    // the wainscot's backing boards, below the chair rail
+    if (R.wainscot) for (const [ua, ub] of solids) slab(ua, ub, 0, RAIL, m.darkWood, 0.022, 0.011, false, 1.6);
+    solidsBySide[key] = solids;
 
-    // Door frames on this room's side.
     for (const o of list) {
-      const frameMat = R.wall === 'stoneWall' ? m.stoneWall : R.wall === 'vaultSteel' ? m.vaultSteel : m.darkWood;
-      slab(o.c - o.w / 2 - 0.2, o.c - o.w / 2, 0, o.h + 0.2, frameMat, 0.14, 0.07, false, 1);
-      slab(o.c + o.w / 2, o.c + o.w / 2 + 0.2, 0, o.h + 0.2, frameMat, 0.14, 0.07, false, 1);
-      slab(o.c - o.w / 2 - 0.2, o.c + o.w / 2 + 0.2, o.h, o.h + 0.22, frameMat, 0.16, 0.08, false, 1);
-      if (o.w >= 3) {
-        slab(o.c - o.w / 2 - 0.5, o.c + o.w / 2 + 0.5, o.h + 0.22, o.h + 0.36, m.oldGold, 0.3, 0.15, false, 1);
-      }
       if (o.niche) {
         // A black void behind the opening and a collider across it.
         const depth = o.depth || t + 0.02;
@@ -196,7 +183,174 @@ function buildShell(id, R, ctx) {
       }
     }
   }
+  dressRoom(id, R, ctx, ops, solidsBySide, sides);
 }
+
+// ---------------------------------------------------------- mouldings
+
+const RAIL = 1.05;
+const ARCH_W = 0.245;
+
+function dressRoom(id, R, ctx, ops, solidsBySide, sides) {
+  const m = materials();
+  const b = ctx.b;
+  const t = WALL_T;
+  const stone = R.wall === 'stoneWall';
+  const steel = R.wall === 'vaultSteel';
+  const hung = R.wall.startsWith('damask');
+  const wood = stone ? m.stoneWall : steel ? m.vaultSteel : m.darkWood;
+  const x0 = R.x0 + t, x1 = R.x1 - t, z0 = R.z0 + t, z1 = R.z1 - t;
+  const centre = V((x0 + x1) / 2, 0, (z0 + z1) / 2);
+  const UP = V(0, 1, 0);
+
+  // ---- runs round the room at a given height, broken at the doorways
+  const order = ['n', 'e', 's', 'w'];
+  const corners = [V(x0, 0, z0), V(x1, 0, z0), V(x1, 0, z1), V(x0, 0, z1)];
+  const dirs = [V(1, 0, 0), V(0, 0, 1), V(-1, 0, 0), V(0, 0, -1)];
+  const lens = [x1 - x0, z1 - z0, x1 - x0, z1 - z0];
+  const cum = [0, lens[0], lens[0] + lens[1], lens[0] + lens[1] + lens[2]];
+  const L = cum[3] + lens[3];
+  const param = (k, u) => [cum[0] + (u - x0), cum[1] + (u - z0), cum[2] + (x1 - u), cum[3] + (z1 - u)][k];
+  const pointAt = (p) => {
+    p = ((p % L) + L) % L;
+    let k = 3;
+    while (k > 0 && p < cum[k]) k--;
+    return corners[k].clone().addScaledVector(dirs[k], p - cum[k]);
+  };
+  const cuts = [];
+  order.forEach((key, k) => {
+    for (const o of ops[key]) {
+      const a = param(k, o.c - o.w / 2 - ARCH_W), e = param(k, o.c + o.w / 2 + ARCH_W);
+      cuts.push([Math.min(a, e), Math.max(a, e)]);
+    }
+  });
+  cuts.sort((a, c) => a[0] - c[0]);
+  const runs = (y) => {
+    if (!cuts.length) return [{ closed: true, pts: corners.map((c) => c.clone().setY(y)) }];
+    const out = [];
+    for (let i = 0; i < cuts.length; i++) {
+      const from = cuts[i][1];
+      let to = cuts[(i + 1) % cuts.length][0];
+      if (to <= from) to += L;
+      if (to - from < 0.06) continue;
+      const pts = [pointAt(from)];
+      for (const c of [...cum, ...cum.map((q) => q + L)]) if (c > from + 1e-4 && c < to - 1e-4) pts.push(pointAt(c));
+      pts.push(pointAt(to));
+      out.push({ closed: false, pts: pts.map((q) => q.setY(y)) });
+    }
+    return out;
+  };
+  const along = (profile, y, mat, uv = 1) => {
+    for (const r of runs(y)) b.add(sweep(profile, r.pts, { closed: r.closed, side: sideToward(r.pts, UP, centre.clone().setY(y)), uv }), mat);
+  };
+
+  // ---- skirting / plinth, chair rail, cornice
+  if (stone) along(PROFILES.stonePlinth, 0, m.stoneWall, 0.5);
+  else along(PROFILES.skirting, 0, steel ? m.iron : m.blackWood);
+  if (R.wainscot) along(PROFILES.rail, RAIL, m.darkWood);
+  const loop = corners.map((c) => c.clone().setY(R.h));
+  const inward = sideToward(loop, UP, centre.clone().setY(R.h));
+  if (stone && R.vault) {
+    const ring = corners.map((c) => c.clone().setY(R.vault - 0.62));
+    b.add(sweep(PROFILES.stringCourse, ring, { closed: true, side: sideToward(ring, UP, centre.clone().setY(R.vault)), uv: 0.5 }), m.stoneWall);
+  } else if (stone) b.add(sweep(PROFILES.stoneCornice, loop, { closed: true, side: inward, uv: 0.5 }), m.stoneWall);
+  else if (!steel) {
+    b.add(sweep(PROFILES.cornice, loop, { closed: true, side: inward }), m.darkWood);
+    // a gilt bead under the corona and a gilt dentil course on the fascia
+    const bead = [[0.37, -0.255], [0.381, -0.251], [0.386, -0.241], [0.381, -0.231], [0.37, -0.227]];
+    b.add(sweep(bead, loop, { closed: true, side: inward }), m.gold);
+    const dent = P('dentil', () => new THREE.BoxGeometry(0.045, 0.06, 0.04));
+    for (let k = 0; k < 4; k++) {
+      const len = lens[k] - 0.2;
+      const n = Math.floor(len / 0.085);
+      const nrm = V(-dirs[k].z, 0, dirs[k].x); // into the room
+      const ry = Math.atan2(nrm.x, nrm.z);
+      for (let i = 0; i < n; i++) {
+        const p = corners[k].clone().addScaledVector(dirs[k], 0.1 + (i + 0.5) * (len / n)).addScaledVector(nrm, 0.08);
+        b.put(dent, m.oldGold, p.x, R.h - 0.535, p.z, ry);
+      }
+    }
+  }
+
+  // ---- wall panels: gilt frames on the hangings, bolection moulded wainscot
+  const wallFrame = (key, off = 0) => {
+    const S = sides[key];
+    const n = V(S.nx, 0, S.nz);
+    const at = (u, y) => (S.alongX ? V(u, y, S.inner + S.nz * off) : V(S.inner + S.nx * off, y, u));
+    return { n, at };
+  };
+  const rect = (key, u0, u1, y0, y1, profile, mat, field, off = 0) => {
+    const { n, at } = wallFrame(key, off);
+    const pts = [at(u0, y0), at(u1, y0), at(u1, y1), at(u0, y1)];
+    const mid = at((u0 + u1) / 2, (y0 + y1) / 2);
+    b.add(sweep(profile, pts, { up: n, closed: true, side: sideToward(pts, n, mid) }), mat);
+    if (field) {
+      const w = u1 - u0, h = y1 - y0;
+      const geo = S_ALONG(sides[key]) ? worldBox(w - 0.1, h - 0.1, 0.016, 1) : worldBox(0.016, h - 0.1, w - 0.1, 1);
+      b.add(geo, field, mtx(mid.x + n.x * 0.008, mid.y, mid.z + n.z * 0.008));
+    }
+  };
+  if (hung || R.wainscot) {
+    for (const key of order) {
+      for (const [ua, ub] of solidsBySide[key] || []) {
+        const len = ub - ua - 0.9;
+        if (len < 0.8) continue;
+        const nb = Math.max(1, Math.round(len / 2.4));
+        const gap = 0.36;
+        const bw = (len - gap * (nb - 1)) / nb;
+        for (let i = 0; i < nb; i++) {
+          const u0 = ua + 0.45 + i * (bw + gap), u1 = u0 + bw;
+          if (R.wainscot) rect(key, u0, u1, 0.36, RAIL - 0.16, PROFILES.bolection, m.darkWood, m.blackWood, 0.022);
+          if (hung) {
+            const y0 = RAIL + 0.42, top = R.h - 0.66 - 0.4;
+            const H = top - y0;
+            if (H < 1) continue;
+            if (H > 4.5) {
+              const split = y0 + H * 0.68;
+              rect(key, u0, u1, y0, split, PROFILES.frame, m.oldGold);
+              rect(key, u0, u1, split + 0.36, top, PROFILES.frame, m.oldGold);
+            } else rect(key, u0, u1, y0, top, PROFILES.frame, m.oldGold);
+          }
+        }
+      }
+    }
+  }
+
+  // ---- doorways: architraves, lined reveals, an entablature over the great doors
+  for (const key of order) {
+    const S = sides[key];
+    const { n, at } = wallFrame(key);
+    for (const o of ops[key]) {
+      const l = o.c - o.w / 2, r = o.c + o.w / 2;
+      const pts = [at(l, 0), at(l, o.h), at(r, o.h), at(r, 0)];
+      const away = at(l - 1, o.h / 2);
+      b.add(sweep(stone ? PROFILES.architrave.map(([a, c]) => [a * 1.4, c * 1.4]) : PROFILES.architrave, pts,
+        { up: n, side: sideToward(pts, n, away) }), wood);
+      // reveal linings through the wall, built once per doorway
+      if (o.niche || o.door.a === id) {
+        const d = t + 0.004;
+        const mid = at(o.c, 0).addScaledVector(n, -t / 2);
+        for (const u of [l + 0.012, r - 0.012]) {
+          const c = at(u, o.h / 2).addScaledVector(n, -t / 2);
+          b.add(S_ALONG(S) ? worldBox(0.024, o.h, d, 1) : worldBox(d, o.h, 0.024, 1), wood, mtx(c.x, c.y, c.z));
+        }
+        b.add(S_ALONG(S) ? worldBox(o.w, 0.024, d, 1) : worldBox(d, 0.024, o.w, 1), wood, mtx(mid.x, o.h - 0.012, mid.z));
+      }
+      if (o.w >= 3 && !stone) {
+        const y = o.h + ARCH_W + 0.3;
+        const frieze = at(o.c, o.h + ARCH_W + 0.15);
+        b.add(S_ALONG(S) ? worldBox(o.w + 0.5, 0.3, 0.05, 1) : worldBox(0.05, 0.3, o.w + 0.5, 1), m.darkWood, mtx(frieze.x + n.x * 0.025, frieze.y, frieze.z + n.z * 0.025));
+        const run = [at(l - 0.42, y + 0.33), at(r + 0.42, y + 0.33)];
+        const half = PROFILES.cornice.map(([a, c]) => [a * 0.5, c * 0.5]);
+        b.add(sweep(half, run, { side: sideToward(run, UP, centre.clone().setY(y)) }), m.darkWood);
+        const gb = [[0.185, -0.128], [0.192, -0.125], [0.195, -0.118], [0.192, -0.111], [0.185, -0.108]];
+        b.add(sweep(gb, run, { side: sideToward(run, UP, centre.clone().setY(y)) }), m.gold);
+      }
+    }
+  }
+}
+
+const S_ALONG = (S) => S.alongX;
 
 // Helpers for placing things flush against a wall.
 function wallPoint(R, side, u, inset = 0) {
@@ -320,7 +474,7 @@ function furnishBallroom(ctx) {
   const b = ctx.b;
   F.chandelier(ctx, 0, -12.5, R.h, { radius: 2.2, tiers: 3, drop: 4.2, intensity: 28, range: 17 });
   F.chandelier(ctx, 0, -23.5, R.h, { radius: 2.2, tiers: 3, drop: 4.2, intensity: 28, range: 17 });
-  for (const x of [-8.5, 8.5]) for (const z of [-11, -15, -21, -25]) F.column(ctx, x, z, R.h, { r: 0.38 });
+  for (const x of [-8.5, 8.5]) for (const z of [-11, -15, -21, -25]) F.column(ctx, x, z, R.h - 0.48, { r: 0.38 });
   // mirrors between columns
   for (const side of ['w', 'e']) {
     for (const u of [-13, -23]) mirror(ctx, R, side, u, 3.2, 1.5, 4.2);
@@ -643,7 +797,11 @@ function furnishSanctum(ctx) {
   ctx.lights.addSource(ctx.room, V(0, 6.5, R.z0 + 1.2), { color: 0xffb050, intensity: 10, range: 9, flicker: 0.04 });
   // pillars and banners
   for (const sx of [-1, 1]) {
-    for (const z of [-31.5, -35, -38.5]) F.column(ctx, sx * 5.7, z, R.h, { r: 0.42, mat: m.stoneWall });
+    for (const z of [-31.5, -35, -38.5]) {
+      // the piers carry the vault's transverse arches, tied back to the wall
+      F.column(ctx, sx * 5.7, z, R.vault, { r: 0.42, mat: m.stoneWall });
+      b.add(worldBox(1.2, 0.42, 0.62, 1), m.stoneWall, mtx(sx * 6.15, R.vault - 0.21, z));
+    }
     for (const z of [-33.2, -36.8]) {
       const p = wallPoint(R, sx < 0 ? 'w' : 'e', z);
       F.banner(ctx, p.x, 6.5, p.z, p.ry, { w: 1.4, h: 5 });
@@ -678,7 +836,7 @@ function furnishCrypt(ctx) {
   // stubby vault pillars
   for (const x of [56, 60, 64]) for (const z of [-34, -38, -42]) {
     if (x === 56 && z === -42) continue;
-    F.column(ctx, x, z, R.h, { r: 0.4, mat: m.stoneWall });
+    F.column(ctx, x, z, R.vault, { r: 0.4, mat: m.stoneWall });
   }
   // sarcophagi
   for (const [x, z, ry] of [[58, -32.4, Math.PI / 2], [62, -32.4, Math.PI / 2], [54.4, -36, 0], [66.2, -36, 0], [66.2, -40.5, 0], [62, -44.2, Math.PI / 2]]) {
