@@ -1001,6 +1001,12 @@ class Game {
     this.probe = true;
     const m = materials();
     const hidden = [this.player.char.root, ...this.npcs.all.map((n) => n.char.root), ...this.world.mirrors];
+    // Flames (the candle sprites, the oil lamps' emissive wicks) stand in
+    // the middle of a room, not on its walls: box-projected, their glare
+    // would float in the floor as orbs far from the lamp that made it.
+    this.scene.traverse((o) => {
+      if ((o.isPoints && this.lights.flameMaterials.includes(o.material)) || (o.isMesh && /flame/i.test(o.material.name || ''))) hidden.push(o);
+    });
     const was = hidden.map((o) => o.visible);
     for (const o of hidden) o.visible = false;
     const rooms = ['ballroom', 'foyer', 'gallery', 'library', 'study'];

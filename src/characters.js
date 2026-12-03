@@ -193,7 +193,7 @@ function gownGeometry(seed) {
 // shoulder points and falls in a straight line to the collar.
 const COAT = [
   [0.5, 0.33, 0.29], [0.7, 0.27, 0.22], [0.95, 0.19, 0.145], [1.02, 0.182, 0.138], [1.2, 0.196, 0.148],
-  [1.3, 0.204, 0.145], [1.38, 0.2, 0.134], [1.43, 0.183, 0.116], [1.48, 0.132, 0.09], [1.515, 0.08, 0.068], [1.54, 0.062, 0.062],
+  [1.3, 0.208, 0.145], [1.38, 0.214, 0.134], [1.43, 0.192, 0.116], [1.48, 0.136, 0.09], [1.515, 0.08, 0.068], [1.54, 0.062, 0.062],
 ];
 
 function coatGeometry() {
@@ -367,14 +367,14 @@ function skullGeometry() {
 }
 
 function hairGeometry(style) {
-  return headSurface('hair-' + style, 64, 44, (d) => {
+  return headSurface('hair-' + style, 96, 66, (d) => {
     const face = smooth(0.05, 0.3, d.z) * smooth(-0.04, 0.04, (0.5 - 0.42 * d.x * d.x) - d.y);
-    const nape = smooth(-0.04, 0.04, -(d.y + 0.18 + 0.3 * Math.max(0, -d.z) + (style === 'swept' ? 0.08 : 0)));
+    const nape = smooth(-0.04, 0.04, -(d.y + 0.18 + (style === 'swept' ? 0.3 : 0.55) * Math.max(0, -d.z) + (style === 'swept' ? 0.08 : 0)));
     const bare = Math.max(face, nape);
     let off = 0.007 - 0.02 * bare;
     const waves = 0.0016 * Math.sin(Math.atan2(d.x, d.z) * 22 + d.y * 3);
     if (style === 'swept') off += (1 - bare) * (0.012 * smooth(-0.1, 0.6, d.y) + 0.008 * smooth(0, -0.8, d.z) + waves);
-    else off += (1 - bare) * 0.004 * smooth(0, 0.8, d.y);
+    else off += (1 - bare) * (0.004 * smooth(0, 0.8, d.y) + 0.006 * smooth(0.1, -0.7, d.z) * smooth(-0.5, 0.1, d.y) + waves * 0.6);
     return off;
   });
 }
@@ -679,10 +679,10 @@ function maskMaterial(type) {
       map,
       metalnessMap: metal,
       metalness: 1,
-      roughness: metallic ? 0.26 : lacquer ? 0.18 : type === 'plague' ? 0.55 : 0.34,
+      roughness: metallic ? 0.34 : lacquer ? 0.18 : type === 'plague' ? 0.55 : 0.34,
       clearcoat: lacquer ? 1 : metallic ? 0.2 : 0.55,
       clearcoatRoughness: 0.12,
-      envMapIntensity: metallic ? 1.5 : 1.0,
+      envMapIntensity: metallic ? 1.25 : 1.0,
     });
   });
 }
@@ -742,9 +742,9 @@ function hairMaterial(color) {
     t.colorSpace = THREE.SRGBColorSpace;
     const c = new THREE.Color(color).multiplyScalar(2.2);
     return new THREE.MeshPhysicalMaterial({
-      color: c, map: t, bumpMap: t, bumpScale: 1.2, roughness: 0.52, anisotropy: 0.6, anisotropyRotation: Math.PI / 2,
+      color: c, map: t, bumpMap: t, bumpScale: 1.8, roughness: 0.62, anisotropy: 0.6, anisotropyRotation: Math.PI / 2,
       sheen: 0.25, sheenColor: new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.15), sheenRoughness: 0.5,
-      specularIntensity: 0.55,
+      specularIntensity: 0.42,
     });
   });
 }
@@ -1011,23 +1011,32 @@ export function createCharacter(opts = {}) {
       b.position.set(0.018, y, (y > 1.0 ? p.b : 0.142) + 0.004);
       body.add(b);
     }
-    const jabot = new THREE.Mesh(geo('jabot', () => {
+    // the jabot: tiers of pleated lawn falling from the stock over the
+    // coat front, each hem cut in scallops
+    const jabot = geo('jabot', () => {
       const parts = [];
-      for (let i = 0; i < 5; i++) {
-        const w = 0.05 + i * 0.008;
-        const g = new THREE.PlaneGeometry(w, 0.05, 24, 4);
+      for (let i = 0; i < 4; i++) {
+        const w = 0.046 + i * 0.011, h = 0.05;
+        const top = 1.47 - i * 0.03;
+        const g = new THREE.PlaneGeometry(w, h, 36, 6);
         const pp = g.attributes.position;
         for (let k = 0; k < pp.count; k++) {
-          const X = pp.getX(k), Y = pp.getY(k);
-          const low = (0.025 - Y) / 0.05;
-          pp.setZ(k, 0.012 * Math.sin(X * 190 + i) * low + low * 0.012 - Math.abs(X) * 0.5 * (0.3 + low));
+          const X = pp.getX(k), t = (h / 2 - pp.getY(k)) / h;
+          const y = top - t * h + (t > 0.99 ? 0.004 * Math.abs(Math.sin(X * 380)) : 0);
+          const front = profileAt(COAT, Math.min(1.53, y)).b;
+          const z = front + 0.004 + i * 0.003 + t * 0.012 + 0.004 * (0.35 + t) * Math.sin(X * 240 + i * 1.7) - X * X * 4;
+          pp.setXYZ(k, X * (1 + t * 0.25), y, z);
         }
-        g.translate(0, 1.465 - i * 0.026, 0.11 + i * 0.002);
         parts.push(g.toNonIndexed());
       }
-      return mergeGeometries(parts);
-    }), laceMaterial());
-    body.add(jabot);
+      const m2 = mergeGeometries(parts);
+      m2.computeVertexNormals();
+      return m2;
+    });
+    const lawn = cached(matCache, 'lawn', () => new THREE.MeshPhysicalMaterial({
+      color: 0xd6d0c2, roughness: 0.72, sheen: 0.8, sheenColor: new THREE.Color(0xffffff), sheenRoughness: 0.5, side: THREE.DoubleSide,
+    }));
+    body.add(new THREE.Mesh(jabot, lawn));
   } else {
     const flare = o.scale > 1.04 ? 1.08 : 1;
     body.add(new THREE.Mesh(cloakGeometry(cloakSeed, flare), cloth));
@@ -1061,12 +1070,13 @@ export function createCharacter(opts = {}) {
   if (o.arms) {
     for (const s of [-1, 1]) {
       const pivot = new THREE.Group();
-      pivot.position.set(s * 0.188, 1.37, -0.005);
+      pivot.position.set(s * 0.172, 1.37, -0.005);
       const sl = new THREE.Mesh(sleeveGeometry('coat', [[0, -0.01, 0], [0, -0.26, 0.012], [0, -0.5, 0.035]], 0.05, 0.062), body.children[0].material);
       pivot.add(sl);
       // a long, low cap that runs the sleeve head into the shoulder seam
-      const cap = new THREE.Mesh(geo('shoulderCap', () => new THREE.SphereGeometry(0.057, 24, 14).scale(1.05, 0.82, 1.02)), body.children[0].material);
-      cap.position.set(-s * 0.006, -0.002, -0.002);
+      // the sleeve head, tucked under the shoulder line of the coat
+      const cap = new THREE.Mesh(geo('shoulderCap', () => new THREE.SphereGeometry(0.054, 24, 14).scale(1.0, 0.7, 1.0)), body.children[0].material);
+      cap.position.set(-s * 0.01, -0.012, -0.002);
       pivot.add(cap);
       const cuff = new THREE.Mesh(geo('cuffRing', () => { const t = new THREE.TorusGeometry(0.062, 0.01, 8, 24); t.rotateX(Math.PI / 2); return t; }), m.oldGold);
       cuff.position.set(0, -0.495, 0.035);
@@ -1077,7 +1087,7 @@ export function createCharacter(opts = {}) {
       hand.position.set(0, -0.53, 0.035);
       hand.rotation.y = s * -Math.PI / 2;
       pivot.add(hand);
-      pivot.rotation.z = s * 0.06;
+      pivot.rotation.z = s * 0.09;
       body.add(pivot);
       arms.push(pivot);
     }
