@@ -725,10 +725,11 @@ function fabric(color, kind = 'velvet') {
       map,
       normalMap,
       roughness: kind === 'satin' ? 0.42 : brocade ? 0.5 : kind === 'wool' ? 0.8 : 0.72,
-      sheen: 1,
+      // wool is matte: a faint, broad sheen; velvet and satin a strong rim
+      sheen: kind === 'wool' ? 0.3 : 1,
       sheenColor: sheen,
-      sheenRoughness: kind === 'satin' ? 0.3 : 0.32,
-      envMapIntensity: kind === 'satin' ? 0.8 : 0.45,
+      sheenRoughness: kind === 'satin' ? 0.3 : kind === 'wool' ? 0.75 : 0.32,
+      envMapIntensity: kind === 'satin' ? 0.8 : kind === 'wool' ? 0.3 : 0.45,
     });
     if (normalMap) mat.normalScale.setScalar(kind === 'velvet' ? 0.6 : 0.4);
     return mat;

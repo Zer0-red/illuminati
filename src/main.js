@@ -118,7 +118,7 @@ class Game {
     scene.add(moon);
     // A soft fill on the player from over the camera's shoulder: a narrow
     // spot, so polished floors never catch it as a glaring orb.
-    this.playerLight = new THREE.SpotLight(0xffd2a0, 7, 7, 0.42, 0.85, 2);
+    this.playerLight = new THREE.SpotLight(0xffd2a0, 3.5, 7, 0.42, 0.85, 2);
     scene.add(this.playerLight, this.playerLight.target);
 
     this.buildEnvironment();
