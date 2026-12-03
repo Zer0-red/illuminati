@@ -15,6 +15,7 @@ import { AudioEngine } from './audio.js';
 import { createComposer } from './postfx.js';
 import { createDust } from './dust.js';
 import { setParallaxQuality } from './pom.js';
+import { ledgerModel, obsidianKey } from './props.js';
 import { UI } from './ui.js';
 import { materials } from './materials.js';
 import { A, loadAssets } from './assets.js';
@@ -138,16 +139,12 @@ class Game {
 
     // Loot on the vault pedestal.
     const m = materials();
-    const ledger = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.1, 0.36), new THREE.MeshStandardMaterial({ color: 0x5a0a0c, roughness: 0.5 }));
-    ledger.position.set(23.2, 1.12, -1.2);
+    const ledger = ledgerModel();
+    ledger.position.set(23.2, 1.115, -1.2);
     ledger.rotation.y = 0.2;
-    const key = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.015, 6, 12), new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.05, metalness: 0.3, envMapIntensity: 2 }));
-    key.position.set(23.1, 1.08, -0.6);
-    key.rotation.x = Math.PI / 2;
-    const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.015, 0.16), key.material);
-    shaft.position.set(0, -0.11, 0);
-    shaft.rotation.x = Math.PI / 2;
-    key.add(shaft);
+    const key = obsidianKey();
+    key.position.set(23.1, 1.071, -0.6);
+    key.rotation.set(-Math.PI / 2, 0, 0.5);
     this.world.roomGroups.vault.add(ledger, key);
     this.loot = { ledger, key };
     void m;

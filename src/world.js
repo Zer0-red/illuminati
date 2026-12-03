@@ -562,13 +562,18 @@ function furnishVault(ctx) {
   const R = ROOMS.vault;
   const m = materials();
   const b = ctx.b;
-  const bar = P('goldbar', () => new THREE.BoxGeometry(0.3, 0.09, 0.14));
   for (const side of [-1, 1]) {
     const z = side < 0 ? R.z0 + 0.6 : R.z1 - 0.6;
+    // iron racking: uprights at the ends and the middle carry three shelves
+    for (const x of [20.62, 22.2, 23.78]) b.add(worldBox(0.06, 2.3, 0.6, 1), m.iron, mtx(x, 1.15, z));
     for (let lvl = 0; lvl < 3; lvl++) {
-      b.add(worldBox(3.2, 0.05, 0.6, 1), m.iron, mtx(22.2, 0.6 + lvl * 0.8, z));
-      for (let i = 0; i < 9; i++) for (let k = 0; k < 2; k++) {
-        b.put(bar, m.goldBar, 20.9 + i * 0.3, 0.67 + lvl * 0.8 + k * 0.09, z + (k ? 0.05 : -0.08));
+      const y = 0.6 + lvl * 0.8;
+      b.add(worldBox(3.2, 0.05, 0.6, 1), m.iron, mtx(22.2, y, z));
+      if (lvl === 0) {
+        // deeds and bonds in japanned boxes on the lowest shelf
+        for (let i = 0; i < 5; i++) F.deedBox(ctx, 21.0 + i * 0.58 + (i % 2) * 0.04, y + 0.025, z, (side > 0 ? Math.PI : 0) + (i % 3 - 1) * 0.05);
+      } else {
+        for (let i = 0; i < 5; i++) F.goldStack(ctx, 21.0 + i * 0.6, y + 0.025, z, lvl === 1 ? 3 : 2 + (i % 2), i + lvl * 7 + (side > 0 ? 3 : 0));
       }
     }
     addCollider(20.4, z - 0.35, 23.8, z + 0.35);

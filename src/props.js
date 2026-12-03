@@ -892,3 +892,116 @@ export function deskLamp(ctx, x, y, z) {
   ctx.b.put(G.ball(), m.green, x, y + 0.42, z, 0, 0, 0, 0.2, 0.08, 0.1);
   ctx.lights.addSource(ctx.room, V(x, y + 0.3, z), { color: 0xffc070, intensity: 2.2, range: 4.5, flicker: 0.02 });
 }
+
+// ---------------------------------------------------------------- the vault
+
+// A cast ingot: a bevelled block whose top face is smaller than its base.
+export function ingotGeometry() {
+  return P('ingot', () => {
+    const g = new RoundedBoxGeometry(0.26, 0.05, 0.09, 2, 0.008);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const k = (p.getY(i) + 0.025) / 0.05; // 0 at the base, 1 on top
+      p.setX(i, p.getX(i) * (1 - 0.12 * k));
+      p.setZ(i, p.getZ(i) * (1 - 0.22 * k));
+    }
+    g.computeVertexNormals();
+    return g;
+  });
+}
+
+// Ingots stacked as a bank stacks them: each course crosswise on the one
+// below, narrowing toward the top.
+export function goldStack(ctx, x, y, z, courses = 3, seed = 1) {
+  const m = materials();
+  const g = ingotGeometry();
+  let r = seed * 9301 + 49297;
+  const rnd = () => ((r = (r * 9301 + 49297) % 233280) / 233280);
+  for (let c = 0; c < courses; c++) {
+    const along = c % 2 === 0; // long axis across the shelf on even courses
+    const n = 4 - c;
+    if (n <= 0) break;
+    for (let i = 0; i < n; i++) {
+      const o = (i - (n - 1) / 2) * 0.1;
+      const j = (rnd() - 0.5) * 0.01;
+      if (along) ctx.b.put(g, m.goldBar, x + o + j, y + 0.025 + c * 0.05, z + j, Math.PI / 2 + (rnd() - 0.5) * 0.04);
+      else ctx.b.put(g, m.goldBar, x + j, y + 0.025 + c * 0.05, z + o + j, (rnd() - 0.5) * 0.04);
+    }
+  }
+}
+
+// Black-japanned deed box with a brass handle and label plate.
+export function deedBox(ctx, x, y, z, ry = 0, { w = 0.42, h = 0.24, d = 0.3 } = {}) {
+  const m = materials();
+  ctx.b.put(P(`deed-${w}-${h}-${d}`, () => new RoundedBoxGeometry(w, h, d, 2, 0.012)), m.leather, x, y + h / 2, z, ry);
+  const c = Math.cos(ry), s = Math.sin(ry);
+  const fx = (dx, dz) => [x + dx * c + dz * s, z - dx * s + dz * c];
+  const [px, pz] = fx(0, d / 2 + 0.004);
+  ctx.b.put(P('deedPlate', () => new THREE.BoxGeometry(0.09, 0.05, 0.006)), m.brass, px, y + h * 0.62, pz, ry);
+  const [hx, hz] = fx(0, 0);
+  ctx.b.put(P('deedHandle', () => { const t = new THREE.TorusGeometry(0.045, 0.006, 8, 24, Math.PI); return t; }), m.brass, hx, y + h + 0.002, hz, ry);
+}
+
+// The House's ledger: boards bound in red morocco over a block of pages,
+// with gilt corners and a clasp.
+export function ledgerModel() {
+  const m = materials();
+  const g = new THREE.Group();
+  const W = 0.5, D = 0.36, T = 0.1;
+  const board = new RoundedBoxGeometry(W, 0.012, D, 2, 0.004);
+  const leather = m.leather;
+  for (const y of [-T / 2 + 0.006, T / 2 - 0.006]) {
+    const b = new THREE.Mesh(board, leather);
+    b.position.y = y;
+    g.add(b);
+  }
+  const spine = new THREE.Mesh(new THREE.CylinderGeometry(T / 2, T / 2, D, 24, 1, false, Math.PI, Math.PI), leather);
+  spine.rotation.x = Math.PI / 2;
+  spine.position.x = -W / 2 + 0.01;
+  g.add(spine);
+  const pages = new THREE.Mesh(new THREE.BoxGeometry(W - 0.03, T - 0.026, D - 0.02),
+    new THREE.MeshStandardMaterial({ color: 0xd6c8a6, roughness: 0.9 }));
+  pages.position.x = 0.008;
+  g.add(pages);
+  // raised bands on the spine and gilt corner pieces
+  for (const z of [-0.1, 0, 0.1]) {
+    const band = new THREE.Mesh(new THREE.TorusGeometry(T / 2 + 0.002, 0.004, 6, 24, Math.PI), m.oldGold);
+    band.position.set(-W / 2 + 0.01, 0, z);
+    band.rotation.z = Math.PI / 2;
+    g.add(band);
+  }
+  const corner = new THREE.ExtrudeGeometry(new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(0.05, 0), new THREE.Vector2(0, 0.05)]), { depth: 0.004, bevelEnabled: false });
+  corner.rotateX(-Math.PI / 2);
+  for (const sz of [-1, 1]) {
+    const c = new THREE.Mesh(corner, m.oldGold);
+    c.position.set(W / 2 - 0.001, T / 2 + 0.0005, sz * (D / 2 - 0.001));
+    c.rotation.y = sz > 0 ? Math.PI / 2 : Math.PI;
+    g.add(c);
+  }
+  const clasp = new THREE.Mesh(new RoundedBoxGeometry(0.05, T + 0.008, 0.035, 2, 0.006), m.oldGold);
+  clasp.position.set(W / 2 - 0.01, 0, 0);
+  g.add(clasp);
+  return g;
+}
+
+// A key cut from obsidian: a ring bow, a collar, a long shank and the bit.
+export function obsidianKey() {
+  const mat = new THREE.MeshPhysicalMaterial({ color: 0x040406, roughness: 0.06, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 2.2 });
+  const g = new THREE.Group();
+  const bow = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.012, 16, 48), mat);
+  g.add(bow);
+  const inner = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.006, 12, 32), mat);
+  g.add(inner);
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.02, 20), mat);
+  collar.position.y = -0.062;
+  g.add(collar);
+  const shank = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.17, 16), mat);
+  shank.position.y = -0.15;
+  g.add(shank);
+  for (const [y, w] of [[-0.2, 0.03], [-0.222, 0.022], [-0.178, 0.018]]) {
+    const tooth = new THREE.Mesh(new RoundedBoxGeometry(w, 0.014, 0.008, 1, 0.002), mat);
+    tooth.position.set(w / 2 + 0.006, y, 0);
+    g.add(tooth);
+  }
+  return g;
+}
