@@ -314,6 +314,221 @@ export function damask(base = '#3a070c', ink = 'rgba(150,100,45,0.32)', key = 'd
   });
 }
 
+// Baroque silk damask for the walls, at the scale it was woven: a
+// pomegranate in an ogival frame of acanthus, half-dropped, with a rosette
+// between, about 1.2 m to the repeat. The motif is satin and the ground a
+// matte twill, the two woven across each other, so the pattern shows not in
+// its colour (nearly the same) but in how it takes the light.
+const DAMASK_S = 1024;
+function damaskMask() {
+  return cached('damask-mask', () => {
+    const S = DAMASK_S;
+    const c = canvas(S), x = c.getContext('2d');
+    x.fillStyle = '#000';
+    x.fillRect(0, 0, S, S);
+    const mirror = (fn) => { for (const sd of [-1, 1]) { x.save(); x.scale(sd, 1); fn(); x.restore(); } };
+    const ellipse = (cx, cy, rx, ry, rot = 0) => { x.beginPath(); x.ellipse(cx, cy, rx, ry, rot, 0, Math.PI * 2); };
+    const cut = (fn) => { x.save(); x.globalCompositeOperation = 'destination-out'; fn(); x.restore(); };
+    const leafShape = (L, W) => {
+      x.beginPath();
+      x.moveTo(0, 0);
+      x.bezierCurveTo(L * 0.3, -W, L * 0.75, -W * 0.8, L, 0);
+      x.bezierCurveTo(L * 0.75, W * 0.8, L * 0.3, W, 0, 0);
+    };
+    const motif = () => {
+      x.fillStyle = '#fff';
+      x.strokeStyle = '#fff';
+      x.lineCap = 'round';
+      // the pomegranate, its crown and its seeds
+      ellipse(0, 20, 64, 80);
+      x.fill();
+      mirror(() => {
+        x.beginPath();
+        x.moveTo(0, -52); x.quadraticCurveTo(8, -100, 0, -128); x.quadraticCurveTo(-8, -100, 0, -52);
+        x.moveTo(10, -56); x.quadraticCurveTo(30, -92, 32, -114); x.quadraticCurveTo(16, -96, 2, -60);
+        x.moveTo(24, -50); x.quadraticCurveTo(52, -70, 62, -94); x.quadraticCurveTo(40, -82, 18, -56);
+        x.fill();
+      });
+      cut(() => {
+        x.lineWidth = 6;
+        ellipse(0, 22, 47, 61);
+        x.stroke();
+        for (let gy = -24; gy <= 70; gy += 15) {
+          for (let gx = -40; gx <= 40; gx += 15) {
+            const ox = gx + ((Math.round((gy + 24) / 15) % 2) * 7.5);
+            if ((ox / 36) ** 2 + ((gy - 22) / 48) ** 2 < 1) { ellipse(ox, gy, 4.2, 5.2); x.fill(); }
+          }
+        }
+      });
+      ellipse(0, 22, 15, 21);
+      x.fill();
+      // acanthus sweeping round it from the stem, curling out at the top
+      mirror(() => {
+        x.beginPath();
+        x.moveTo(16, 132);
+        x.bezierCurveTo(70, 140, 150, 110, 172, -10);
+        x.bezierCurveTo(186, -100, 150, -190, 82, -228);
+        x.bezierCurveTo(52, -244, 22, -244, 6, -236);
+        x.bezierCurveTo(44, -220, 128, -170, 130, -100);
+        x.bezierCurveTo(134, -30, 128, 76, 24, 116);
+        x.closePath();
+        x.fill();
+        // scalloped outer edge and the lobes between the fingers
+        cut(() => {
+          const pts = [[150, 96], [174, 40], [182, -24], [178, -84], [160, -146], [126, -196], [84, -226]];
+          for (const [px, py] of pts) { ellipse(px + 7, py, 11, 9, Math.atan2(py, px)); x.fill(); }
+          // the midrib, and veins off it
+          x.lineWidth = 3.2;
+          x.beginPath();
+          x.moveTo(30, 124); x.bezierCurveTo(130, 110, 158, 0, 152, -80); x.bezierCurveTo(140, -150, 100, -204, 40, -234);
+          x.stroke();
+          x.lineWidth = 2.2;
+          for (const [a, b2, c2, d2] of [[128, 60, 158, 30], [140, -10, 168, -40], [136, -80, 160, -120], [112, -150, 132, -186], [100, 92, 130, 112]]) {
+            x.beginPath(); x.moveTo(a, b2); x.lineTo(c2, d2); x.stroke();
+          }
+        });
+        // pointed lobes standing off the outer edge, curling upward
+        for (const [px, py, ang, L] of [[168, 70, -0.2, 52], [186, -8, -0.55, 58], [182, -96, -0.9, 52], [150, -170, -1.25, 44]]) {
+          x.save(); x.translate(px - 12, py); x.rotate(ang); leafShape(L, 13); x.fill(); x.restore();
+        }
+        // the curl: a volute coming off the leaf tip
+        x.lineWidth = 9;
+        x.beginPath();
+        for (let k = 0; k <= 40; k++) {
+          const t = k / 40, ang = -Math.PI * 0.2 + t * Math.PI * 2.1, r = 34 * (1 - t * 0.78);
+          const px = 112 + Math.cos(ang) * r, py = -236 + Math.sin(ang) * r;
+          if (k) x.lineTo(px, py); else x.moveTo(px, py);
+        }
+        x.stroke();
+        ellipse(112, -236, 7, 7);
+        x.fill();
+        // tendrils and small leaves along the stem
+        x.lineWidth = 7;
+        x.beginPath(); x.moveTo(0, 120); x.bezierCurveTo(4, 170, 0, 210, 0, 244); x.stroke();
+        x.save(); x.translate(4, 196); x.rotate(0.5); leafShape(64, 18); x.fill(); x.restore();
+        x.save(); x.translate(2, 236); x.rotate(-0.35); leafShape(48, 14); x.fill(); x.restore();
+        x.lineWidth = 4;
+        x.beginPath(); x.moveTo(150, 110); x.bezierCurveTo(196, 140, 214, 100, 196, 82); x.stroke();
+        ellipse(192, 86, 6, 6);
+        x.fill();
+      });
+    };
+    const rosette = () => {
+      x.fillStyle = '#fff';
+      x.strokeStyle = '#fff';
+      for (let k = 0; k < 8; k++) {
+        x.save(); x.rotate((k / 8) * Math.PI * 2); leafShape(56, 15); x.fill(); x.restore();
+        x.save(); x.rotate(((k + 0.5) / 8) * Math.PI * 2); x.translate(40, 0); leafShape(30, 8); x.fill(); x.restore();
+      }
+      cut(() => { ellipse(0, 0, 20, 20); x.fill(); });
+      ellipse(0, 0, 11, 11);
+      x.fill();
+      cut(() => {
+        x.lineWidth = 2;
+        for (let k = 0; k < 8; k++) { x.save(); x.rotate((k / 8) * Math.PI * 2); x.beginPath(); x.moveTo(24, 0); x.lineTo(50, 0); x.stroke(); x.restore(); }
+      });
+      // sprays to either side, on a curving stem
+      for (const sd of [-1, 1]) {
+        x.save(); x.scale(sd, 1);
+        x.lineWidth = 4;
+        x.beginPath(); x.moveTo(60, 0); x.bezierCurveTo(90, -20, 110, 10, 132, -6); x.stroke();
+        for (const [px, py, a, L] of [[78, -8, -0.9, 36], [96, -2, 0.8, 34], [112, -6, -0.7, 30], [128, -6, 0.1, 30]]) {
+          x.save(); x.translate(px, py); x.rotate(a); leafShape(L, 9); x.fill(); x.restore();
+        }
+        x.restore();
+      }
+    };
+    const at = (cx, cy, fn) => {
+      for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) {
+        x.save(); x.translate(cx + ox, cy + oy); fn(); x.restore();
+      }
+    };
+    const scaled = (k, fn) => () => { x.scale(k, k); fn(); };
+    at(S * 0.25, S * 0.25, scaled(1.12, motif));
+    at(S * 0.75, S * 0.75, scaled(1.12, motif));
+    at(S * 0.75, S * 0.25, scaled(1.7, rosette));
+    at(S * 0.25, S * 0.75, scaled(1.7, rosette));
+    return c;
+  });
+}
+
+// A tileable pixel copy of the mask with the weave laid in: the ground a
+// fine twill running one way, the satin of the motif the other.
+function damaskWeave() {
+  return cached('damask-weave', () => {
+    const S = DAMASK_S;
+    const md = damaskMask().getContext('2d').getImageData(0, 0, S, S).data;
+    const m = new Float32Array(S * S);
+    for (let i = 0; i < S * S; i++) m[i] = md[i * 4] / 255;
+    // soften the edges a pixel or so, as a woven edge is never cut clean
+    const b = new Float32Array(S * S);
+    for (let y = 0; y < S; y++) for (let xx = 0; xx < S; xx++) {
+      let s = 0;
+      for (let k = -1; k <= 1; k++) s += m[y * S + ((xx + k + S) % S)] + m[((y + k + S) % S) * S + xx];
+      b[y * S + xx] = s / 6;
+    }
+    const r = mulberry32(77);
+    const slub = new Float32Array(S);
+    for (let i = 0; i < S; i++) slub[i] = (r() - 0.5) * 0.12;
+    return { mask: b, slub };
+  });
+}
+
+export function damaskSet() {
+  return cached('damask-set', () => {
+    const S = DAMASK_S;
+    const { mask, slub } = damaskWeave();
+    const hc = canvas(S), hx = hc.getContext('2d');
+    const hi = hx.createImageData(S, S);
+    const rc = canvas(S), rx = rc.getContext('2d');
+    const ri = rx.createImageData(S, S);
+    for (let y = 0; y < S; y++) for (let xx = 0; xx < S; xx++) {
+      const i = y * S + xx, k = mask[i];
+      // twill on the diagonal in the ground, long satin floats across the motif
+      const twill = 0.5 + 0.5 * Math.sin(((xx + y) % 6) / 6 * Math.PI * 2);
+      const satin = 0.5 + 0.5 * Math.sin((y % 4) / 4 * Math.PI * 2);
+      const h = 0.35 + 0.35 * k + 0.1 * (twill * (1 - k) + satin * k) + slub[y] * (1 - k) + slub[xx] * k;
+      const o = i * 4;
+      hi.data[o] = hi.data[o + 1] = hi.data[o + 2] = Math.max(0, Math.min(255, h * 255));
+      hi.data[o + 3] = 255;
+      const rough = 0.86 - 0.44 * k + 0.05 * (twill - 0.5) * (1 - k) + slub[y] * 0.3;
+      ri.data[o] = ri.data[o + 1] = ri.data[o + 2] = Math.max(0, Math.min(255, rough * 255));
+      ri.data[o + 3] = 255;
+    }
+    hx.putImageData(hi, 0, 0);
+    rx.putImageData(ri, 0, 0);
+    const normal = heightToNormal(hc, 3);
+    const rough = finish(rc, { srgb: false });
+    return { normal, rough };
+  });
+}
+
+// The colourway: ground and motif nearly one colour, the motif a little
+// brighter and warmer, with the slubs of the silk running through both.
+export function damaskColor(ground, motif, key) {
+  return cached('damask-col-' + key, () => {
+    const S = DAMASK_S;
+    const { mask, slub } = damaskWeave();
+    // (sRGB components straight from the hex, for an sRGB canvas)
+    const rgb = (h) => { const n = parseInt(h.slice(1), 16); return { r: (n >> 16) / 255, g: ((n >> 8) & 255) / 255, b: (n & 255) / 255 }; };
+    const g = rgb(ground), mo = rgb(motif);
+    const c = canvas(S), x = c.getContext('2d');
+    const img = x.createImageData(S, S);
+    const r = mulberry32(5);
+    for (let i = 0; i < S * S; i++) {
+      const k = mask[i], y = (i / S) | 0, xx = i % S;
+      const v = 1 + slub[y] * (1 - k) * 0.8 + slub[xx] * k * 0.8 + (r() - 0.5) * 0.04;
+      const o = i * 4;
+      img.data[o] = (g.r + (mo.r - g.r) * k) * v * 255;
+      img.data[o + 1] = (g.g + (mo.g - g.g) * k) * v * 255;
+      img.data[o + 2] = (g.b + (mo.b - g.b) * k) * v * 255;
+      img.data[o + 3] = 255;
+    }
+    x.putImageData(img, 0, 0);
+    return finish(c);
+  });
+}
+
 export function woodPanel() {
   return cached('woodpanel', () => {
     const S = 512;

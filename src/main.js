@@ -1200,7 +1200,8 @@ class Game {
       const R = ROOMS[room];
       if (changed) {
         const restricted = R.restricted && !(room === 'sanctum' && this.flag('sanctum_admitted'));
-        this.ui.showLocation(R.name, restricted ? 'Private — guests are not permitted here' : '');
+        // (not over a conversation: the name can wait for the next room)
+        if (this.mode !== 'dialogue') this.ui.showLocation(R.name, restricted ? 'Private — guests are not permitted here' : '');
         if (!this.visited) this.visited = new Set();
         if (!this.visited.has(room)) {
           this.visited.add(room);

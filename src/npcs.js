@@ -107,7 +107,8 @@ export class NPCManager {
       robe: gown ? GOWNS[Math.floor(r() * GOWNS.length)] : ROBES[Math.floor(r() * ROBES.length)],
       mask: gown && r() < 0.5 ? (r() < 0.5 ? 'colombina' : 'feather') : mask,
       headwear,
-      hair: [0x1a1210, 0x3a2414, 0x0a0806, 0x5a4030, 0xc8b89a][Math.floor(r() * 5)],
+      // most heads powdered, as the fashion was; a few left their own colour
+      hair: [0xd6cfc4, 0xcac2b6, 0xbdb4a8, 0xd9d4cc, 0x1a1210, 0x3a2414, 0x5a4030][Math.floor(r() * 7)],
       scale: 0.94 + r() * 0.12,
       trim: r() < 0.2 ? 0x6a5020 : null,
       brocade: r() < 0.5,
@@ -121,7 +122,7 @@ export class NPCManager {
 
     // ---------------- named characters
     this.add({ build: 'robe', robe: 0x09090b, mask: 'bauta', headwear: 'tricorn', trim: 0x8a6a2a }, { id: 'majordomo', name: 'The Majordomo', x: 0, z: 2.0, facing: 0, room: 'foyer' });
-    this.add({ build: 'gown', robe: 0x1a1a1e, mask: 'feather', headwear: 'bun', hair: 0x2a1a10, skin: 0xe0c8b0 }, { id: 'lady', name: 'The Lady in Feathers', x: 5.6, z: -11.2, facing: face(5.6, -11.2, 3, -13), room: 'ballroom' });
+    this.add({ build: 'gown', robe: 0x1a1a1e, mask: 'feather', headwear: 'bun', hair: 0xd2cabe, skin: 0xe0c8b0 }, { id: 'lady', name: 'The Lady in Feathers', x: 5.6, z: -11.2, facing: face(5.6, -11.2, 3, -13), room: 'ballroom' });
     this.add({ build: 'robe', robe: 0x5a0508, mask: 'bauta', headwear: 'hood', hoodColor: 0x5a0508, trim: 0x9a7a2a, trimMetal: true }, { id: 'cardinal', name: 'The Cardinal', x: -5.8, z: -12.4, facing: face(-5.8, -12.4, -3, -14), room: 'ballroom' });
     this.add({ build: 'robe', robe: 0x0a0a0c, mask: 'gold', headwear: 'tricorn', trim: 0x8a6a2a, trimMetal: true }, { id: 'banker', name: 'The Banker', x: 6.2, z: -24.2, facing: face(6.2, -24.2, 3, -22), room: 'ballroom' });
     this.add({ build: 'robe', robe: 0x1a140e, mask: 'scholar', headwear: 'none', hair: 0xcfc8b8 }, { id: 'librarian', name: 'The Librarian', x: -15.1, z: -16.3, facing: face(-15.1, -16.3, -17, -14.5), room: 'library' });
@@ -152,8 +153,10 @@ export class NPCManager {
       this.dancers.push({ a, b, offset: (i / 5) * Math.PI * 2 });
     }
     // the quartet, seated on the dais
-    for (const [x, z] of [[-8.9, -26.3], [-7.6, -26.0], [-6.3, -26.0], [-5.6, -27.0]]) {
-      const n = this.add({ build: 'robe', robe: 0x0a0a0a, mask: 'sleeper', headwear: 'tricorn' }, { x, z: z - 0.1, facing: face(x, z, -2, -20), room: 'ballroom', pose: 'sit', watcher: false, kind: 'musician' });
+    // (the harpsichordist at the keyboard, three behind the music stands;
+    // see F.orchestra)
+    for (const [x, z, facing] of [[-9.32, -27.55, Math.PI / 2], [-8.45, -26.62, 0.35], [-6.87, -26.72, 0.1], [-5.85, -27.23, 0.5]]) {
+      const n = this.add({ build: 'robe', robe: 0x0a0a0a, mask: 'sleeper', headwear: 'tricorn' }, { x, z, facing, room: 'ballroom', pose: 'sit', watcher: false, kind: 'musician' });
       n.musician = true;
       n.char.root.position.y = 0.4;
       n.baseY = 0.4;

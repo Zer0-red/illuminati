@@ -136,6 +136,9 @@ export class UI {
     // a narration line still on screen would sit under the conversation
     $('bark').classList.remove('show');
     this.barkTimer = 0;
+    // and so would the name of the room
+    $('location').classList.remove('show');
+    this.locTimer = 0;
     $('dlg-speaker').textContent = speaker;
     $('dlg-text').textContent = text;
     const ol = $('dlg-options');

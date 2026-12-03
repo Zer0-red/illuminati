@@ -191,20 +191,28 @@ export class CameraRig {
       const side = new THREE.Vector3(toF.z, 0, -toF.x);
       // stand on whichever shoulder has room: a wall or pillar on one side
       // would otherwise push the camera into the player's own head
+      const BACK = 0.75, SIDE = 1.0;
       if (this.shotSide == null) {
         let best = 1, free = -1;
         for (const sd of [1, -1]) {
-          const c = head.clone().addScaledVector(toF, -1.3).addScaledVector(side, 1.05 * sd);
+          const c = head.clone().addScaledVector(toF, -BACK).addScaledVector(side, SIDE * sd);
           c.y = head.y + 0.05;
           const f = raycastOccluders(head, c);
           if (f > free + 0.05) { free = f; best = sd; }
         }
         this.shotSide = best;
       }
-      const shot = head.clone().addScaledVector(toF, -1.3).addScaledVector(side, 1.05 * this.shotSide);
+      const shot = head.clone().addScaledVector(toF, -BACK).addScaledVector(side, SIDE * this.shotSide);
       shot.y = head.y + 0.05;
-      const shotLook = this.focus.clone().lerp(head, 0.04);
-      shotLook.y -= 0.12;
+      // the speaker on the third of the frame away from our shoulder, which
+      // stays a soft shape at the edge: turn the lens ~9 degrees toward it
+      const shotLook = this.focus.clone();
+      shotLook.y -= 0.1;
+      const v = shotLook.clone().sub(shot);
+      v.y = 0;
+      const perp = new THREE.Vector3(v.z, 0, -v.x).normalize();
+      if (perp.dot(side) * this.shotSide > 0) perp.negate(); // toward the player
+      shotLook.addScaledVector(perp, v.length() * 0.16);
       desired.lerp(shot, this.blend);
       look.lerp(shotLook, this.blend);
     }
@@ -220,8 +228,10 @@ export class CameraRig {
     this.curDist = want < this.curDist ? want : damp(this.curDist, want, 4, dt);
     const dir = desired.clone().sub(from).normalize();
     this.pos.copy(from).addScaledVector(dir, this.curDist);
+    // pushed in by a wall, the camera cranes up to look over the hat
+    if (!this.focus) this.pos.y += clamp(1 - this.curDist / this.dist, 0, 1) * 0.45 * (1 - this.blend);
     // a camera crowded against the player's head sees past them
-    const show = this.curDist > 0.6;
+    const show = this.curDist > (this.focus ? 0.95 : 0.6);
     if (player.char.root.visible !== show) player.char.root.visible = show;
     // keep beneath the ceiling
     const room = ROOMS[player.room];

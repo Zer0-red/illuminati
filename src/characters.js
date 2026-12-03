@@ -165,11 +165,18 @@ function gownPoint(theta, y, seed) {
   let z = Math.sign(c) * Math.pow(Math.abs(c), e) * b;
   // bust, collarbones, shoulder blades
   z += Math.max(0, c) * 0.026 * gauss((y - 1.25) / 0.05, (Math.abs(x) - 0.055) / 0.06);
-  z += Math.max(0, c) * 0.006 * gauss((y - 1.425) / 0.012, (Math.abs(x) - 0.07) / 0.05);
+  const ax = Math.abs(x), fr = Math.max(0, c);
+  z += fr * 0.008 * gauss((y - 1.418 - 0.1 * (ax - 0.03)) / 0.01, (ax - 0.075) / 0.05);
   z -= Math.max(0, -c) * 0.008 * gauss((y - 1.33) / 0.05, (Math.abs(x) - 0.07) / 0.04);
+  // the hollow at the base of the throat, the shade between the breasts and
+  // the two cords of the neck running up from the notch to behind the ears
+  z -= fr * 0.007 * gauss(x / 0.013, (y - 1.462) / 0.012);
+  z -= fr * 0.006 * gauss(x / 0.011, (y - 1.33) / 0.03) * (1 - smooth(1.36, 1.4, y));
+  const cordY = smooth(1.465, 1.6, y);
+  const cord = 0.0035 * gauss((ax - (0.012 + 0.034 * cordY)) / 0.008, 0) * smooth(1.45, 1.49, y) * (1 - smooth(1.57, 1.61, y));
   // pleats on the skirt only
   const skirt = 1 - smooth(0.85, 1.02, y);
-  const dr = skirt * (0.022 * folds(theta, y, seed, 9) + 0.007 * Math.sin(28 * theta + seed)) * (0.4 + 0.6 * (1 - y));
+  const dr = skirt * (0.022 * folds(theta, y, seed, 9) + 0.007 * Math.sin(28 * theta + seed)) * (0.4 + 0.6 * (1 - y)) + cord * fr;
   return new THREE.Vector3(x + s * dr, y, z + c * dr);
 }
 
@@ -518,7 +525,8 @@ function hairGeometry(style) {
         let vol;
         if (swept) {
           // a soft pompadour off the brow, the crown full, the sides drawn tight
-          vol = 0.004 + 0.017 * smooth(0.2, 0.7, d.y) * smooth(-0.2, 0.7, d.z) + 0.008 * smooth(0.4, 0.95, d.y) + 0.004 * smooth(0.1, -0.7, d.z) * smooth(-0.4, 0.2, d.y);
+          // (dressed high, as the fashion was: a pouf over a cushion)
+          vol = 0.004 + 0.026 * smooth(0.2, 0.7, d.y) * smooth(-0.2, 0.7, d.z) + 0.016 * smooth(0.4, 0.95, d.y) + 0.004 * smooth(0.1, -0.7, d.z) * smooth(-0.4, 0.2, d.y);
         } else {
           vol = 0.004 + 0.006 * smooth(0.25, 0.9, d.y) + 0.004 * smooth(0.2, -0.8, d.z);
         }

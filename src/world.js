@@ -498,15 +498,9 @@ function furnishBallroom(ctx) {
   F.drapes(ctx, 0, n.z, 0, { w: 3.5, top: 6.8 });
   F.gloire(ctx, 0, 8.6, n.z + 0.05, 0, 3.2);
   b.add(new THREE.PlaneGeometry(4.6, 4.6), m.eyeGlow, mtx(0, 8.6, n.z + 0.03));
-  // orchestra dais in the north-west corner
-  b.add(worldBox(4.6, 0.4, 3.0, 1), m.darkWood, mtx(-7.3, 0.2, -27.2));
-  b.add(worldBox(4.7, 0.06, 3.1, 1), m.oldGold, mtx(-7.3, 0.41, -27.2));
-  addCollider(-9.7, -28.7, -5.0, -25.7, { tall: false });
-  for (const [x, z] of [[-8.9, -26.3], [-7.6, -26.0], [-6.3, -26.0], [-5.6, -27.0]]) {
-    b.put(P('stand', () => new THREE.BoxGeometry(0.4, 0.3, 0.02)), m.iron, x + 0.3, 1.5, z + 0.5, -0.5, -0.5);
-    b.put(P('rod'), m.iron, x + 0.3, 0.95, z + 0.5);
-    ctx.lights.addFlame(ctx.room, V(x + 0.3, 1.78, z + 0.5), 0.035);
-  }
+  // the orchestra's dais in the north-west corner: a harpsichord, its lid
+  // raised, and stands for the strings
+  F.orchestra(ctx, -7.3, -27.2);
   ctx.lights.addSource(ctx.room, V(-7.3, 2.4, -26.5), { intensity: 1.5, range: 6 });
   // banquet tables along the south wall
   for (const sx of [-1, 1]) {

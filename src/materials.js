@@ -35,15 +35,24 @@ export function materials() {
     });
   };
 
+  // silk damask on the walls: one weave, three colourways, ~1.2 m repeat
+  const dam = T.damaskSet();
+  const damask = (ground, motif, key) => {
+    const mat = std({ map: T.damaskColor(ground, motif, key), normalMap: dam.normal, roughnessMap: dam.rough, roughness: 1, envMapIntensity: 0.6 });
+    mat.normalScale.setScalar(0.6);
+    for (const t of [mat.map, mat.normalMap, mat.roughnessMap]) t.repeat.set(2.5, 2.5);
+    return mat;
+  };
+
   M = {
     marble: pbr('marble_checker', { color: 0xd6cec4, roughness: 2.4, envMapIntensity: 0.9, normalScale: 0.6 }, { map: T.marbleChecker(), roughness: 0.3, envMapIntensity: 0.7 }),
     parquet: pbr('herringbone_parquet', { color: 0x7a5440, roughness: 2.1, envMapIntensity: 0.6, rep: 1.4 }, { map: T.parquet(), roughness: 0.45, envMapIntensity: 0.5 }),
     stoneFloor: pbr('stone_tiles_02', { color: 0x9a9088, envMapIntensity: 0.4, normalScale: 1.2 }, { map: stoneF.map, normalMap: stoneF.normal, roughness: 0.85 }),
     flagstone: pbr('monastery_stone_floor', { color: 0x8a8078, envMapIntensity: 0.4, normalScale: 1.4 }, { map: stoneF.map, normalMap: stoneF.normal, roughness: 0.85 }),
     stoneWall: pbr('castle_wall_slates', { color: 0x9a928c, roughness: 2.4, envMapIntensity: 0.3, normalScale: 1.5 }, { map: stoneW.map, normalMap: stoneW.normal, roughness: 0.9 }),
-    damaskRed: pbr('quatrefoil_jacquard_fabric', { col: 'pattern', color: 0x8a1622, rep: 2.2, envMapIntensity: 0.5 }, { map: T.damask(), roughness: 0.75 }),
-    damaskGreen: pbr('quatrefoil_jacquard_fabric', { col: 'pattern', color: 0x1f4a32, rep: 2.2, envMapIntensity: 0.5 }, { map: T.damask('#0c1a12', 'rgba(150,120,60,0.28)', 'damask-green'), roughness: 0.75 }),
-    damaskBlack: pbr('quatrefoil_jacquard_fabric', { col: 'pattern', color: 0x3a2c30, rep: 2.2, envMapIntensity: 0.5 }, { map: T.damask('#120c0e', 'rgba(120,90,50,0.3)', 'damask-black'), roughness: 0.75 }),
+    damaskRed: damask('#3c0a10', '#4e1019', 'red'),
+    damaskGreen: damask('#0f2217', '#173022', 'green'),
+    damaskBlack: damask('#161012', '#221a1d', 'black'),
     panel: pbr('dark_paneled_wood', { color: 0xb08878, envMapIntensity: 0.7, rep: 0.5 }, { map: panel.map, normalMap: panel.normal, roughness: 0.5, envMapIntensity: 0.6 }),
     coffer: std({ map: coffer.map, normalMap: coffer.normal, roughness: 0.8 }),
     darkWood: pbr('walnut_veneer', { color: 0x5a3a2c, envMapIntensity: 0.7, rep: 0.8 }, { color: 0x24120a, roughness: 0.45, envMapIntensity: 0.6 }),

@@ -9,6 +9,7 @@ import { place, cloneModel, blobs, localTips, hideMaterial, bounds } from './mod
 import { owlGeometry, gildedMaterial, effigyGeometry, effigyMaterial } from './sculpt.js';
 import { sweep, sideToward, PROFILES } from './archi.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { paintedSky } from './textures.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -1578,4 +1579,253 @@ export function lectern(ctx, x, z, ry = 0) {
   ctx.b.add(g.wood, m.darkWood, M);
   ctx.b.add(g.leather, m.leather, M);
   ctx.b.add(g.paper, m.paper, M);
+}
+
+// ---------------------------------------------------------------- the orchestra
+
+const stripAttrs = (list) => mergeGeometries(list.map((g) => {
+  const n = g.index ? g.toNonIndexed() : g;
+  for (const name of Object.keys(n.attributes)) if (!['position', 'normal', 'uv'].includes(name)) n.deleteAttribute(name);
+  return n;
+}));
+
+// A moulded platform: a skirting at its foot, panelled faces, a gilt bead
+// and a rounded nosing, with two steps up at the front.
+function daisGeometry(w, d, h) {
+  return P(`dais-${w}-${d}-${h}`, () => {
+    const wood = [], gilt = [];
+    const UP = V(0, 1, 0);
+    const rect = (hw, hd, y) => [V(-hw, y, -hd), V(hw, y, -hd), V(hw, y, hd), V(-hw, y, hd)];
+    const core = new THREE.BoxGeometry(w - 0.06, h - 0.03, d - 0.06);
+    core.translate(0, (h - 0.03) / 2, 0);
+    wood.push(core);
+    const out = (path) => sideToward(path, UP, V(0, h, -40));
+    const nosing = [[0, -0.05], [0.014, -0.05], [0.024, -0.042], [0.032, -0.028], [0.035, -0.012], [0.032, 0.002], [0.02, 0.006], [0, 0.006]];
+    const np = rect(w / 2 - 0.03, d / 2 - 0.03, h - 0.006);
+    wood.push(sweep(nosing, np, { up: UP, closed: true, side: out(np) }));
+    const skirt = PROFILES.skirting.map(([a, b]) => [a * 0.7, b * 0.45]);
+    const sp = rect(w / 2 - 0.03, d / 2 - 0.03, 0);
+    wood.push(sweep(skirt, sp, { up: UP, closed: true, side: out(sp) }));
+    const bead = [[0, -0.007], [0.005, -0.005], [0.007, 0], [0.005, 0.005], [0, 0.007]];
+    const bp = rect(w / 2 - 0.03, d / 2 - 0.03, h - 0.075);
+    gilt.push(sweep(bead, bp, { up: UP, closed: true, side: out(bp) }));
+    // bolection panels along each face
+    const panelRow = (len, nPanels, place) => {
+      const pw = (len - 0.12 * (nPanels + 1)) / nPanels, ph = h - 0.26;
+      for (let k = 0; k < nPanels; k++) {
+        const c = -len / 2 + 0.12 + pw / 2 + k * (pw + 0.12);
+        const loop = [V(c - pw / 2, 0.14, 0), V(c + pw / 2, 0.14, 0), V(c + pw / 2, 0.14 + ph, 0), V(c - pw / 2, 0.14 + ph, 0)];
+        const g = sweep(PROFILES.bolection.map(([a, b]) => [a * 0.5, b * 0.5]), loop, { up: V(0, 0, 1), closed: true, side: sideToward(loop, V(0, 0, 1), V(c, -5, 0)) });
+        place(g);
+        wood.push(g);
+      }
+    };
+    panelRow(w - 0.06, 4, (g) => g.translate(0, 0, d / 2 - 0.03));
+    panelRow(w - 0.06, 4, (g) => g.rotateY(Math.PI).translate(0, 0, -(d / 2 - 0.03)));
+    panelRow(d - 0.06, 3, (g) => g.rotateY(Math.PI / 2).translate(w / 2 - 0.03, 0, 0));
+    panelRow(d - 0.06, 3, (g) => g.rotateY(-Math.PI / 2).translate(-(w / 2 - 0.03), 0, 0));
+    // two steps at the front
+    for (let k = 0; k < 2; k++) {
+      const sh = (h * (k + 1)) / 3, sd = 0.3 * (2 - k);
+      const st = new THREE.BoxGeometry(1.3, sh, sd);
+      st.translate(0, sh / 2, d / 2 + sd / 2 - 0.01);
+      wood.push(st);
+      const sn = [V(-0.65, sh - 0.004, d / 2 + sd - 0.01), V(0.65, sh - 0.004, d / 2 + sd - 0.01)];
+      wood.push(sweep(nosing.map(([a, b]) => [a * 0.7, b * 0.7]), sn, { up: UP, side: sideToward(sn, UP, V(0, sh, 40)) }));
+    }
+    return { wood: stripAttrs(wood), gilt: stripAttrs(gilt) };
+  });
+}
+
+// A harpsichord in the French manner: a black-lacquered case on turned legs,
+// its bentside sweeping in to the tail, gilt bands, a spruce soundboard, the
+// keyboard with ebony naturals and bone sharps, and the long lid propped
+// open on its stick to show the sky painted inside it.
+function harpsichordGeometry() {
+  return P('harpsichord', () => {
+    const lac = [], gilt = [], board = [], ebony = [], bone = [], sky = [];
+    const W = 0.94, L = 2.25, H0 = 0.64, HC = 0.27; // width, length, case bottom, case depth
+    // outline seen from above, in (x, length into the case)
+    const outline = [];
+    outline.push([-W / 2, 0], [W / 2, 0], [W / 2, 0.24]);
+    for (let k = 1; k <= 24; k++) {
+      const t = k / 24;
+      // the bentside: a long concave curve in to the tail
+      const x = W / 2 - (W * 0.62) * (1 - Math.cos(t * Math.PI / 2)) ** 1.25;
+      outline.push([x, 0.24 + (L - 0.3) * t]);
+    }
+    outline.push([-W / 2 + 0.06, L], [-W / 2, L]);
+    const shapeOf = (pts) => {
+      const s = new THREE.Shape();
+      pts.forEach(([x, y], i) => (i ? s.lineTo(x, y) : s.moveTo(x, y)));
+      s.closePath();
+      return s;
+    };
+    // inward offset of the outline, for the walls' inner face
+    const inset = (pts, e) => pts.map((p, i) => {
+      const a = pts[(i - 1 + pts.length) % pts.length], b = pts[(i + 1) % pts.length];
+      const tx = b[0] - a[0], ty = b[1] - a[1], l = Math.hypot(tx, ty) || 1;
+      // the outline runs anticlockwise, so inward is to the left
+      return [p[0] - (ty / l) * e, p[1] + (tx / l) * e];
+    });
+    const toWorld = (g, y) => { g.rotateX(-Math.PI / 2); g.translate(0, y, 0); return g; };
+    const walls = shapeOf(outline);
+    walls.holes.push(shapeOf(inset(outline, 0.018).reverse()));
+    lac.push(toWorld(new THREE.ExtrudeGeometry(walls, { depth: HC, bevelEnabled: false, curveSegments: 4 }), H0));
+    lac.push(toWorld(new THREE.ExtrudeGeometry(shapeOf(outline), { depth: 0.02, bevelEnabled: false }), H0));
+    const boardPts = inset(outline, 0.017).filter(([, y]) => y > 0.2).concat([[-W / 2 + 0.02, 0.2], [W / 2 - 0.02, 0.2]]);
+    board.push(toWorld(new THREE.ShapeGeometry(shapeOf(boardPts)), H0 + HC - 0.07));
+    // gilt bands at the top and bottom of the case
+    const loop3 = (y) => outline.map(([x, l]) => V(x, y, -l));
+    const UP = V(0, 1, 0);
+    const band = [[0, -0.009], [0.004, -0.007], [0.006, 0], [0.004, 0.007], [0, 0.009]];
+    for (const y of [H0 + 0.012, H0 + HC - 0.012]) {
+      const p = loop3(y);
+      gilt.push(sweep(band, p, { up: UP, closed: true, side: sideToward(p, UP, V(0, y, 40)) }));
+    }
+    // the keyboard, in the front of the case between its cheeks
+    const KW = W - 0.12, nat = 35, nw = KW / nat;
+    const bed = new THREE.BoxGeometry(KW, 0.03, 0.2);
+    bed.translate(0, H0 + 0.12, 0.08);
+    lac.push(bed);
+    for (let k = 0; k < nat; k++) {
+      const key = new THREE.BoxGeometry(nw - 0.0018, 0.014, 0.15);
+      key.translate(-KW / 2 + nw * (k + 0.5), H0 + 0.142, 0.1);
+      ebony.push(key);
+      const n = k % 7; // C D E F G A B: sharps after C, D, F, G, A
+      if (k < nat - 1 && [0, 1, 3, 4, 5].includes(n)) {
+        const sh = new THREE.BoxGeometry(nw * 0.55, 0.014, 0.09);
+        sh.translate(-KW / 2 + nw * (k + 1), H0 + 0.156, 0.065);
+        bone.push(sh);
+      }
+    }
+    for (const sx of [-1, 1]) {
+      const cheek = new THREE.BoxGeometry(0.06, HC - 0.06, 0.2);
+      cheek.translate(sx * (W / 2 - 0.03), H0 + (HC - 0.06) / 2 + 0.02, 0.1);
+      lac.push(cheek);
+    }
+    const name = new THREE.BoxGeometry(KW, 0.07, 0.02);
+    name.translate(0, H0 + 0.19, -0.01);
+    lac.push(name);
+    // music desk on the soundboard
+    const desk = new THREE.BoxGeometry(0.56, 0.24, 0.012);
+    desk.rotateX(-0.32);
+    desk.translate(0, H0 + HC + 0.08, -0.32);
+    lac.push(desk);
+    // the lid, hinged along the spine and propped open
+    const lidPts = outline.filter(([, y]) => y >= 0.3).concat([[-W / 2, 0.3], [W / 2, 0.3]]);
+    const lid = toWorld(new THREE.ExtrudeGeometry(shapeOf(lidPts), { depth: 0.014, bevelEnabled: false }), 0);
+    // the sky painted on its underside (a double-sided card just beneath it)
+    const inner = toWorld(new THREE.ShapeGeometry(shapeOf(lidPts)), -0.002);
+    const iu = inner.attributes.uv, ip = inner.attributes.position;
+    for (let i = 0; i < iu.count; i++) iu.setXY(i, (ip.getX(i) + W / 2) / W, -ip.getZ(i) / L);
+    // hinged on the spine (x = -W/2): turned about that edge, the bentside up
+    const hingeSpine = (g) => { g.translate(W / 2, 0, 0); g.rotateZ(Math.PI * 0.3); g.translate(-W / 2, 0, 0); g.translate(0, H0 + HC, 0); return g; };
+    lac.push(hingeSpine(lid));
+    sky.push(hingeSpine(inner));
+    // the prop stick, from the bentside rim up to the lid
+    const stick = new THREE.CylinderGeometry(0.008, 0.008, 1, 6);
+    const a = V(W / 2 - 0.12, H0 + HC, -1.0);
+    const lidAngle = Math.PI * 0.3;
+    const reach = W - 0.12;
+    const b = V(-W / 2 + Math.cos(lidAngle) * reach, H0 + HC + Math.sin(lidAngle) * reach - 0.02, -1.0);
+    const mid = a.clone().add(b).multiplyScalar(0.5), dir = b.clone().sub(a);
+    stick.scale(1, dir.length(), 1);
+    stick.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, dir.clone().normalize()));
+    stick.translate(mid.x, mid.y, mid.z);
+    lac.push(stick);
+    // turned legs and a stretcher frame
+    const leg = new THREE.LatheGeometry([[0, 0], [0.024, 0], [0.028, 0.02], [0.02, 0.05], [0.022, 0.2], [0.036, 0.32], [0.04, 0.38], [0.03, 0.46],
+      [0.026, 0.54], [0.034, 0.58], [0.034, H0], [0, H0]].map(([r, y]) => new THREE.Vector2(r, y)), 14);
+    const legAt = [[-W / 2 + 0.06, -0.08], [W / 2 - 0.06, -0.08], [-W / 2 + 0.06, -1.1], [W / 2 - 0.2, -1.1], [-W / 2 + 0.06, -L + 0.12], [-W / 2 + 0.2, -L + 0.12]];
+    for (const [x, z] of legAt) lac.push(leg.clone().translate(x, 0, z));
+    for (let k = 0; k < legAt.length; k++) {
+      const [x0, z0] = legAt[k], [x1, z1] = legAt[[1, 3, 0, 5, 2, 4][k]];
+      const len = Math.hypot(x1 - x0, z1 - z0);
+      const s = new THREE.BoxGeometry(0.03, 0.03, len);
+      s.rotateY(Math.atan2(x1 - x0, z1 - z0));
+      s.translate((x0 + x1) / 2, 0.12, (z0 + z1) / 2);
+      lac.push(s);
+    }
+    return { lac: stripAttrs(lac), gilt: stripAttrs(gilt), board: stripAttrs(board), ebony: stripAttrs(ebony), bone: stripAttrs(bone), sky: stripAttrs(sky), W, L };
+  });
+}
+
+// A music stand: tripod feet, a turned column, a lyre-topped desk tilted
+// back, and a candle on an arm either side.
+function musicStandGeometry() {
+  return P('musicStand', () => {
+    const wood = [], gilt = [], paper = [];
+    for (let k = 0; k < 3; k++) {
+      const a = (k / 3) * Math.PI * 2;
+      const c = new THREE.CatmullRomCurve3([V(0, 0.3, 0), V(0.07, 0.16, 0), V(0.19, 0.04, 0), V(0.25, 0.012, 0)].map((p) => p.applyAxisAngle(V(0, 1, 0), a)));
+      wood.push(new THREE.TubeGeometry(c, 16, 0.013, 6, false));
+      const foot = new THREE.SphereGeometry(0.02, 8, 6);
+      const fp = V(0.25, 0.012, 0).applyAxisAngle(V(0, 1, 0), a);
+      gilt.push(foot.translate(fp.x, fp.y, fp.z));
+    }
+    wood.push(new THREE.LatheGeometry([[0, 0.26], [0.035, 0.26], [0.03, 0.32], [0.04, 0.38], [0.022, 0.46], [0.016, 0.9], [0.024, 0.93], [0.02, 0.98], [0.016, 1.02], [0, 1.02]]
+      .map(([r, y]) => new THREE.Vector2(r, y)), 12));
+    // the lyre desk
+    const s = new THREE.Shape();
+    s.moveTo(-0.26, 0);
+    s.lineTo(0.26, 0);
+    s.lineTo(0.26, 0.26);
+    s.bezierCurveTo(0.2, 0.36, 0.1, 0.28, 0.06, 0.34);
+    s.quadraticCurveTo(0, 0.4, -0.06, 0.34);
+    s.bezierCurveTo(-0.1, 0.28, -0.2, 0.36, -0.26, 0.26);
+    s.closePath();
+    const desk = new THREE.ExtrudeGeometry(s, { depth: 0.012, bevelEnabled: true, bevelThickness: 0.003, bevelSize: 0.003, bevelSegments: 1, curveSegments: 10 });
+    desk.translate(0, 0, -0.006).rotateX(-0.35).translate(0, 1.02, 0);
+    wood.push(desk);
+    const ledge = new THREE.BoxGeometry(0.54, 0.018, 0.05);
+    ledge.translate(0, 1.02, 0.03);
+    gilt.push(ledge);
+    const sheet = new THREE.PlaneGeometry(0.4, 0.27);
+    sheet.translate(0, 0.15, 0.011).rotateX(-0.35).translate(0, 1.035, 0.006);
+    paper.push(sheet);
+    for (const sd of [-1, 1]) {
+      const arm = new THREE.CatmullRomCurve3([V(sd * 0.24, 1.03, 0.0), V(sd * 0.3, 1.02, 0.05), V(sd * 0.34, 1.05, 0.08)]);
+      gilt.push(new THREE.TubeGeometry(arm, 8, 0.006, 5, false));
+      gilt.push(new THREE.CylinderGeometry(0.025, 0.014, 0.025, 10).translate(sd * 0.34, 1.06, 0.08));
+    }
+    return { wood: stripAttrs(wood), gilt: stripAttrs(gilt), paper: stripAttrs(paper) };
+  });
+}
+
+let skyMat = null;
+export function orchestra(ctx, cx, cz, { w = 4.6, d = 3.0, h = 0.4 } = {}) {
+  const m = materials();
+  const b = ctx.b;
+  const dg = daisGeometry(w, d, h);
+  b.add(dg.wood, m.darkWood, mtx(cx, 0, cz));
+  b.add(dg.gilt, m.oldGold, mtx(cx, 0, cz));
+  addCollider(cx - w / 2, cz - d / 2, cx + w / 2, cz + d / 2, { tall: false });
+  // the harpsichord across the back, its keyboard to the west, its lid
+  // raised toward the room
+  const hg = harpsichordGeometry();
+  if (!skyMat) {
+    skyMat = new THREE.MeshStandardMaterial({ map: paintedSky(), roughness: 0.7, side: THREE.DoubleSide });
+  }
+  const hx = cx - w / 2 + 0.8, hz = cz - 0.35, ry = -Math.PI / 2;
+  const at = mtx(hx, h, hz, 0, ry, 0);
+  b.add(hg.lac, m.blackWood, at);
+  b.add(hg.gilt, m.gold, at);
+  b.add(hg.board, m.paper, at);
+  b.add(hg.ebony, m.blackWood, at);
+  b.add(hg.bone, m.bone, at);
+  b.add(hg.sky, skyMat, at);
+  // stands and chairs for the strings, before the harpsichord's tail
+  const sg = musicStandGeometry();
+  const stands = [[cx - 0.9, cz + 1.25, 0.35], [cx + 0.5, cz + 1.2, 0.1], [cx + 1.8, cz + 0.6, 0.5]];
+  for (const [x, z, a] of stands) {
+    const mt = mtx(x, h, z, 0, a + Math.PI, 0);
+    b.add(sg.wood, m.darkWood, mt);
+    b.add(sg.gilt, m.oldGold, mt);
+    b.add(sg.paper, m.paper, mt);
+    for (const sd of [-1, 1]) {
+      const p = V(sd * 0.34, 0, 0.08).applyAxisAngle(V(0, 1, 0), a + Math.PI);
+      candle(ctx, x + p.x, h + 1.072, z + p.z, { tall: 0.12 });
+    }
+  }
 }
