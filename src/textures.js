@@ -569,120 +569,103 @@ export function lightShaft() {
 
 // ------------------------------------------------------------- portraits
 
+// The painted ground behind a portrait sitter: umber, a warm glow behind
+// the head, a red curtain swag and sometimes a column lost in shadow. The
+// sitter is rendered and composited over it in portraits.js.
+export function portraitGround(opts, W = 512, H = 680) {
+  const c = canvas(W, H), ctx = c.getContext('2d');
+  const r = mulberry32(opts.seed);
+  const X = (u) => u * W, Y = (v) => v * H;
+  const blob = (x, y, rx, ry, color, a = 1) => {
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.translate(x, y); ctx.scale(1, ry / rx);
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+    g.addColorStop(0, color); g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(0, 0, rx, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  };
+  ctx.fillStyle = '#0a0705';
+  ctx.fillRect(0, 0, W, H);
+  blob(X(0.42), Y(0.3), X(0.62), Y(0.5), opts.bg || '#3a2a18', 0.9);
+  blob(X(0.3), Y(0.18), X(0.3), Y(0.2), 'rgba(120,90,55,0.35)');
+  const curtainLeft = r() < 0.55;
+  for (let k = 0; k < 9; k++) {
+    const x0 = curtainLeft ? X(0.0 + k * 0.03) : X(1 - k * 0.03);
+    const sway = (curtainLeft ? 1 : -1) * X(0.08) * (k / 8);
+    const g = ctx.createLinearGradient(x0 - 16, 0, x0 + 16, 0);
+    g.addColorStop(0, 'rgba(20,2,4,0)');
+    g.addColorStop(0.5, k % 2 ? 'rgba(110,16,20,0.5)' : 'rgba(60,6,10,0.55)');
+    g.addColorStop(1, 'rgba(20,2,4,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(x0 - 18, 0);
+    ctx.bezierCurveTo(x0 + 8, Y(0.3), x0 - 14 + sway * 0.5, Y(0.6), x0 + sway, H);
+    ctx.lineTo(x0 + 20 + sway, H);
+    ctx.bezierCurveTo(x0 + 6 + sway * 0.5, Y(0.6), x0 + 26, Y(0.3), x0 + 18, 0);
+    ctx.fill();
+  }
+  // a tasselled tie-back where the swag is gathered
+  blob(curtainLeft ? X(0.12) : X(0.88), Y(0.62), X(0.03), Y(0.025), 'rgba(190,140,60,0.6)');
+  if (r() < 0.6) {
+    const cx = curtainLeft ? X(0.84) : X(0.16);
+    const g = ctx.createLinearGradient(cx - 44, 0, cx + 44, 0);
+    g.addColorStop(0, 'rgba(60,48,36,0)'); g.addColorStop(0.3, 'rgba(84,70,52,0.45)'); g.addColorStop(0.6, 'rgba(40,32,24,0.4)'); g.addColorStop(1, 'rgba(10,8,6,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(cx - 44, Y(0.08), 88, Y(0.7));
+    ctx.fillRect(cx - 54, Y(0.74), 108, Y(0.04));
+  }
+  if (opts.motif) {
+    ctx.globalAlpha = 0.4;
+    ctx.drawImage(eyeEmblem().image, curtainLeft ? X(0.74) : X(0.06), Y(0.05), X(0.2), X(0.2));
+    ctx.globalAlpha = 1;
+  }
+  return c;
+}
+
+// Oil on canvas, two centuries on: a linen weave, an amber varnish, the
+// edges sunk in shadow, craquelure and grime.
+export function ageCanvas(ctx, W, H, seed) {
+  const r = mulberry32(seed + 17);
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.fillStyle = 'rgb(250,236,208)';
+  ctx.fillRect(0, 0, W, H);
+  ctx.globalAlpha = 0.07;
+  ctx.strokeStyle = '#000';
+  ctx.lineWidth = 1;
+  for (let y = 0.5; y < H; y += 2) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+  for (let x = 0.5; x < W; x += 2) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
+  const v = ctx.createRadialGradient(W * 0.46, H * 0.36, H * 0.16, W * 0.5, H * 0.5, H * 0.75);
+  v.addColorStop(0, 'rgba(40,24,0,0)');
+  v.addColorStop(1, 'rgba(6,3,0,0.6)');
+  ctx.fillStyle = v;
+  ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = 'rgba(0,0,0,0.16)';
+  ctx.lineWidth = 0.6;
+  for (let k = 0; k < 520; k++) {
+    ctx.beginPath();
+    let x = r() * W, y = r() * H;
+    ctx.moveTo(x, y);
+    for (let q = 0; q < 3; q++) { x += (r() - 0.5) * 18; y += (r() - 0.5) * 18; ctx.lineTo(x, y); }
+    ctx.stroke();
+  }
+  grain(ctx, W, H, 10, seed + 3);
+}
+
+export function portraitTexture(c) {
+  const t = finish(c, { aniso: 8 });
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  return t;
+}
+
 export function portrait(opts) {
-  const key = 'portrait-' + opts.seed;
-  return cached(key, () => {
-    const W = 256, H = 340;
-    const c = canvas(W, H), ctx = c.getContext('2d');
-    const r = mulberry32(opts.seed);
-    // dark varnished background
-    const bg = ctx.createRadialGradient(W * 0.5, H * 0.35, 10, W * 0.5, H * 0.5, H * 0.7);
-    bg.addColorStop(0, opts.bg || '#3a2a18');
-    bg.addColorStop(1, '#070504');
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, W, H);
-    // drapery hint
-    ctx.fillStyle = 'rgba(80,10,10,0.35)';
-    ctx.beginPath();
-    ctx.moveTo(0, 0); ctx.quadraticCurveTo(W * 0.3, H * 0.4, W * 0.08, H); ctx.lineTo(0, H);
-    ctx.fill();
-    // body / shoulders
-    ctx.fillStyle = opts.coat || '#1a1a22';
-    ctx.beginPath();
-    ctx.moveTo(W * 0.1, H);
-    ctx.bezierCurveTo(W * 0.12, H * 0.68, W * 0.3, H * 0.6, W * 0.5, H * 0.6);
-    ctx.bezierCurveTo(W * 0.7, H * 0.6, W * 0.88, H * 0.68, W * 0.9, H);
-    ctx.fill();
-    // jabot / collar
-    ctx.fillStyle = opts.collar || '#d8d0bf';
-    ctx.beginPath();
-    ctx.moveTo(W * 0.42, H * 0.6);
-    ctx.lineTo(W * 0.58, H * 0.6);
-    ctx.lineTo(W * 0.5, H * 0.8);
-    ctx.fill();
-    // sash/order medal
-    if (opts.sash) {
-      ctx.strokeStyle = opts.sash;
-      ctx.lineWidth = 12;
-      ctx.beginPath(); ctx.moveTo(W * 0.25, H * 0.68); ctx.lineTo(W * 0.72, H); ctx.stroke();
-    }
-    ctx.fillStyle = '#c9a24a';
-    ctx.beginPath(); ctx.arc(W * 0.36, H * 0.76, 7, 0, Math.PI * 2); ctx.fill();
-    // neck & face
-    const skin = opts.skin || '#c8a88a';
-    ctx.fillStyle = skin;
-    ctx.fillRect(W * 0.45, H * 0.48, W * 0.1, H * 0.13);
-    ctx.beginPath();
-    ctx.ellipse(W * 0.5, H * 0.4, W * 0.13, H * 0.13, 0, 0, Math.PI * 2);
-    ctx.fill();
-    const shade = ctx.createLinearGradient(W * 0.37, 0, W * 0.63, 0);
-    shade.addColorStop(0, 'rgba(0,0,0,0.45)');
-    shade.addColorStop(0.55, 'rgba(0,0,0,0)');
-    shade.addColorStop(1, 'rgba(0,0,0,0.2)');
-    ctx.fillStyle = shade;
-    ctx.beginPath();
-    ctx.ellipse(W * 0.5, H * 0.4, W * 0.13, H * 0.13, 0, 0, Math.PI * 2);
-    ctx.fill();
-    // hair / wig
-    ctx.fillStyle = opts.hair || '#d9d4c8';
-    ctx.beginPath();
-    ctx.ellipse(W * 0.5, H * 0.3, W * 0.15, H * 0.08, 0, Math.PI, Math.PI * 2);
-    ctx.fill();
-    if (opts.wig) {
-      ctx.beginPath(); ctx.ellipse(W * 0.36, H * 0.4, W * 0.04, H * 0.06, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.ellipse(W * 0.64, H * 0.4, W * 0.04, H * 0.06, 0, 0, Math.PI * 2); ctx.fill();
-    }
-    if (opts.long) {
-      ctx.fillRect(W * 0.36, H * 0.3, W * 0.06, H * 0.25);
-      ctx.fillRect(W * 0.58, H * 0.3, W * 0.06, H * 0.25);
-    }
-    // eyes — the painters of this house always made the eyes too bright
-    ctx.fillStyle = '#efe6d2';
-    for (const ex of [0.455, 0.545]) {
-      ctx.beginPath(); ctx.ellipse(W * ex, H * 0.39, 7, 3.6, 0, 0, Math.PI * 2); ctx.fill();
-    }
-    ctx.fillStyle = '#120a06';
-    for (const ex of [0.455, 0.545]) {
-      ctx.beginPath(); ctx.arc(W * ex + 1, H * 0.39, 2.6, 0, Math.PI * 2); ctx.fill();
-    }
-    ctx.strokeStyle = 'rgba(40,20,10,0.8)';
-    ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(W * 0.47, H * 0.47); ctx.lineTo(W * 0.53, H * 0.47); ctx.stroke();
-    if (opts.masked) {
-      ctx.fillStyle = opts.masked;
-      ctx.beginPath();
-      ctx.ellipse(W * 0.5, H * 0.38, W * 0.14, H * 0.05, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#000';
-      for (const ex of [0.455, 0.545]) {
-        ctx.beginPath(); ctx.ellipse(W * ex, H * 0.385, 6, 3, 0, 0, Math.PI * 2); ctx.fill();
-      }
-    }
-    // owl or eye motif in corner
-    if (opts.motif) {
-      ctx.globalAlpha = 0.6;
-      ctx.drawImage(eyeEmblem().image, W * 0.74, H * 0.04, W * 0.22, W * 0.22);
-      ctx.globalAlpha = 1;
-    }
-    // varnish crackle + darkening
-    ctx.strokeStyle = 'rgba(0,0,0,0.25)';
-    ctx.lineWidth = 0.6;
-    for (let i = 0; i < 120; i++) {
-      ctx.beginPath();
-      let x = r() * W, y = r() * H;
-      ctx.moveTo(x, y);
-      for (let k = 0; k < 4; k++) { x += (r() - 0.5) * 24; y += (r() - 0.5) * 24; ctx.lineTo(x, y); }
-      ctx.stroke();
-    }
-    const v = ctx.createRadialGradient(W / 2, H / 2, H * 0.2, W / 2, H / 2, H * 0.75);
-    v.addColorStop(0, 'rgba(60,40,0,0)');
-    v.addColorStop(1, 'rgba(10,5,0,0.7)');
-    ctx.fillStyle = v;
-    ctx.fillRect(0, 0, W, H);
-    grain(ctx, W, H, 16, opts.seed + 3);
-    const t = finish(c, { aniso: 4 });
-    t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
-    return t;
+  return cached('portrait-' + opts.seed, () => {
+    const c = portraitGround(opts);
+    ageCanvas(c.getContext('2d'), c.width, c.height, opts.seed);
+    return portraitTexture(c);
   });
 }
 

@@ -189,9 +189,11 @@ function gownGeometry(seed) {
   });
 }
 
+// Sloping shoulders, as the fashion was: the coat is widest across the
+// shoulder points and falls in a straight line to the collar.
 const COAT = [
-  [0.5, 0.33, 0.29], [0.7, 0.27, 0.22], [0.95, 0.19, 0.145], [1.02, 0.182, 0.138], [1.2, 0.198, 0.148],
-  [1.33, 0.22, 0.142], [1.41, 0.19, 0.125], [1.47, 0.12, 0.095], [1.53, 0.062, 0.062],
+  [0.5, 0.33, 0.29], [0.7, 0.27, 0.22], [0.95, 0.19, 0.145], [1.02, 0.182, 0.138], [1.2, 0.196, 0.148],
+  [1.3, 0.204, 0.145], [1.38, 0.2, 0.134], [1.43, 0.183, 0.116], [1.48, 0.132, 0.09], [1.515, 0.08, 0.068], [1.54, 0.062, 0.062],
 ];
 
 function coatGeometry() {
@@ -740,8 +742,9 @@ function hairMaterial(color) {
     t.colorSpace = THREE.SRGBColorSpace;
     const c = new THREE.Color(color).multiplyScalar(2.2);
     return new THREE.MeshPhysicalMaterial({
-      color: c, map: t, roughness: 0.34, anisotropy: 0.85, anisotropyRotation: Math.PI / 2,
-      sheen: 0.6, sheenColor: new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.3), sheenRoughness: 0.3,
+      color: c, map: t, bumpMap: t, bumpScale: 1.2, roughness: 0.52, anisotropy: 0.6, anisotropyRotation: Math.PI / 2,
+      sheen: 0.25, sheenColor: new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.15), sheenRoughness: 0.5,
+      specularIntensity: 0.55,
     });
   });
 }
@@ -947,6 +950,52 @@ export function createCharacter(opts = {}) {
       return c;
     });
     body.add(new THREE.Mesh(coatGeometry(), wool));
+    const braid = new THREE.Mesh(geo('coatBraid', () => {
+      const parts = [];
+      const at = (theta, y) => {
+        const { a, b } = profileAt(COAT, y);
+        const sq = smooth(1.12, 1.34, y) * (1 - smooth(1.4, 1.5, y));
+        const e = 2 / (2 + sq * 1.4);
+        const s = Math.sin(theta), c = Math.cos(theta);
+        return new THREE.Vector3(Math.sign(s) * Math.pow(Math.abs(s), e) * a * 1.012, y, Math.sign(c) * Math.pow(Math.abs(c), e) * b * 1.012);
+      };
+      // hem, broken at the front opening
+      const hem = [];
+      for (let i = 0; i <= 64; i++) {
+        const t = 0.06 + (i / 64) * (1 - 0.12);
+        hem.push(at(t * Math.PI * 2, 0.505));
+      }
+      parts.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(hem), 128, 0.006, 5, false));
+      for (const side of [-1, 1]) {
+        const edge = [];
+        for (let k = 0; k <= 20; k++) {
+          const y = 0.505 + (k / 20) * 0.9;
+          const v = (y - 0.5) / 1.03;
+          const tw = v < 0.42 ? 0.055 + (0.42 - v) * 0.12 : 0.055;
+          edge.push(at(side * tw * Math.PI * 2, y));
+        }
+        parts.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(edge), 48, 0.006, 5, false));
+        // pocket flaps
+        const flap = [];
+        for (let k = 0; k <= 8; k++) flap.push(at(side * (0.17 + k * 0.012) * Math.PI * 2, 0.86 + 0.015 * Math.sin((k / 8) * Math.PI)));
+        parts.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(flap), 16, 0.005, 5, false));
+      }
+      // back vent and the pleats either side of it
+      for (const t of [0.5, 0.4, 0.6]) {
+        const seam = [];
+        for (let k = 0; k <= 8; k++) seam.push(at(t * Math.PI * 2, 0.51 + k * 0.05));
+        parts.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(seam), 16, 0.0045, 5, false));
+      }
+      return mergeGeometries(parts.map((g) => g.toNonIndexed()));
+    }), m.oldGold);
+    body.add(braid);
+    // standing collar
+    const collar = new THREE.Mesh(geo('coatCollar', () => {
+      const g = new THREE.CylinderGeometry(0.066, 0.075, 0.05, 24, 1, true, Math.PI * 0.28, Math.PI * 1.44);
+      g.translate(0, 1.52, -0.008);
+      return g;
+    }), wool);
+    body.add(collar);
     // waistcoat glimpsed between the coat skirts, brass buttons, lace jabot
     const vest = new THREE.Mesh(geo('vest', () => {
       const g = new THREE.CylinderGeometry(0.17, 0.182, 0.36, 24, 1, true, -0.62, 1.24);
@@ -1015,8 +1064,9 @@ export function createCharacter(opts = {}) {
       pivot.position.set(s * 0.188, 1.37, -0.005);
       const sl = new THREE.Mesh(sleeveGeometry('coat', [[0, -0.01, 0], [0, -0.26, 0.012], [0, -0.5, 0.035]], 0.05, 0.062), body.children[0].material);
       pivot.add(sl);
-      const cap = new THREE.Mesh(geo('shoulderCap', () => new THREE.SphereGeometry(0.052, 18, 12).scale(1, 0.9, 1)), body.children[0].material);
-      cap.position.set(0, -0.012, 0);
+      // a long, low cap that runs the sleeve head into the shoulder seam
+      const cap = new THREE.Mesh(geo('shoulderCap', () => new THREE.SphereGeometry(0.057, 24, 14).scale(1.05, 0.82, 1.02)), body.children[0].material);
+      cap.position.set(-s * 0.006, -0.002, -0.002);
       pivot.add(cap);
       const cuff = new THREE.Mesh(geo('cuffRing', () => { const t = new THREE.TorusGeometry(0.062, 0.01, 8, 24); t.rotateX(Math.PI / 2); return t; }), m.oldGold);
       cuff.position.set(0, -0.495, 0.035);
@@ -1145,16 +1195,31 @@ export function createCharacter(opts = {}) {
         head.add(pp);
       }
     } else {
-      // tied back in a queue with a black ribbon
-      const queue = new THREE.Mesh(geo('queue', () => limbGeometry('queueTube', [[0, -0.02, -0.1], [0, -0.07, -0.108], [0, -0.13, -0.1]], (t) => 0.014 * (1 - 0.6 * t))), hairMat);
-      head.add(queue);
-      const bow = new THREE.Mesh(geo('ribbon', () => {
-        const a = new THREE.SphereGeometry(0.02, 10, 8).scale(1.3, 0.7, 0.4).translate(-0.022, 0, 0);
-        const b = new THREE.SphereGeometry(0.02, 10, 8).scale(1.3, 0.7, 0.4).translate(0.022, 0, 0);
-        return mergeGeometries([a, b]);
-      }), fabric(0x070607, 'satin'));
-      bow.position.set(0, -0.035, -0.112);
-      head.add(bow);
+      // the hair gathered at the nape into a black silk bag, tied with a bow
+      const silk = fabric(0x070607, 'satin');
+      const bag = new THREE.Mesh(geo('hairBag', () => {
+        // a square pillow of silk, drawn in at the top where the hair enters
+        const g = new THREE.SphereGeometry(1, 24, 18);
+        const p = g.attributes.position;
+        const sq = (v) => Math.sign(v) * Math.pow(Math.abs(v), 0.5);
+        for (let i = 0; i < p.count; i++) {
+          const x = sq(p.getX(i)), y = sq(p.getY(i)), z = p.getZ(i);
+          const w = 0.62 + 0.38 * smooth(0.9, -0.3, y);
+          p.setXYZ(i, x * 0.037 * w, y * 0.036, z * 0.013 * (1 - 0.35 * Math.abs(y)));
+        }
+        g.computeVertexNormals();
+        return g.translate(0, -0.098, -0.1);
+      }), silk);
+      head.add(bag);
+      for (const sd of [-1, 1]) {
+        const loop = new THREE.Mesh(geo('bagBow', () => new THREE.SphereGeometry(0.018, 14, 10).scale(1.2, 0.62, 0.42)), silk);
+        loop.position.set(sd * 0.019, -0.049, -0.104);
+        loop.rotation.z = sd * 0.35;
+        head.add(loop);
+      }
+      const knot = new THREE.Mesh(geo('bagKnot', () => new THREE.SphereGeometry(0.008, 10, 8)), silk);
+      knot.position.set(0, -0.05, -0.108);
+      head.add(knot);
     }
   }
   if (hooded) {
@@ -1256,7 +1321,7 @@ export function createCharacter(opts = {}) {
     head.children[0].material = skin;
   }
   if (o.mask === 'feather') {
-    const fm = cached(matCache, 'feather', () => new THREE.MeshStandardMaterial({ map: featherTexture(), alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.75 }));
+    const fm = cached(matCache, 'feather', () => new THREE.MeshStandardMaterial({ map: featherTexture(), color: 0x8f897e, alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.9, envMapIntensity: 0.4 }));
     const plume = geo('plume', () => {
       const g = new THREE.PlaneGeometry(0.07, 0.34, 1, 8);
       g.translate(0, 0.17, 0);

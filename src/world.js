@@ -5,6 +5,7 @@ import { materials } from './materials.js';
 import { addCollider, addOccluder } from './collision.js';
 import * as F from './props.js';
 import { place as placeModel } from './models.js';
+import { skullGeometry, skullGeometryLow, boneMaterial } from './sculpt.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const WALL_T = 0.3;
@@ -213,12 +214,15 @@ function shelfOnWall(ctx, R, side, u, w, h = R.h - 1.2, opts = {}) {
   F.bookshelf(ctx, p.x, p.z, p.ry, { w, h, d: 0.5, ...opts });
 }
 
+// Pier mirrors, which later get a reflection probe captured in their room.
+let MIRRORS = [];
 function mirror(ctx, R, side, u, y, w, h) {
   const m = materials();
   const p = wallPoint(R, side, u, 0);
   const fx = Math.sin(p.ry), fz = Math.cos(p.ry);
   // Scanned gilt pier mirror, stretched to the pier between the columns.
-  if (placeModel(ctx, 'ornate_mirror_01', p.x, y, p.z, p.ry, { height: h + 0.4 }, { anchor: 'wall' })) return;
+  const o = placeModel(ctx, 'ornate_mirror_01', p.x, y, p.z, p.ry, { height: h + 0.4 }, { anchor: 'wall' });
+  if (o) { MIRRORS.push(o); return; }
   ctx.b.add(worldBox(w + 0.3, h + 0.3, 0.08, 1), m.gold, mtx(p.x + fx * 0.04, y, p.z + fz * 0.04, 0, p.ry, 0));
   ctx.b.add(new THREE.PlaneGeometry(w, h), m.mirror, mtx(p.x + fx * 0.085, y, p.z + fz * 0.085, 0, p.ry, 0));
 }
@@ -262,10 +266,8 @@ function furnishFoyer(ctx) {
   for (const sx of [-1, 1]) b.put(P('handle', () => new THREE.TorusGeometry(0.12, 0.02, 6, 16)), m.brass, sx * 0.25, 2.0, R.z1 - WALL_T - 0.16);
   b.add(new THREE.PlaneGeometry(3.2, 1.3), m.windowGlass, mtx(0, 6.0, R.z1 - WALL_T - 0.02, 0, Math.PI, 0));
   // twin staircases rising to a closed upper floor
-  F.stairsDecor(ctx, 2.6, 6.1, Math.PI / 2, { steps: 12, w: 1.5, rise: 0.36, run: 0.4 });
-  F.stairsDecor(ctx, -2.6, 6.1, -Math.PI / 2, { steps: 12, w: 1.5, rise: 0.36, run: 0.4 });
-  F.velvetRope(ctx, 2.35, 5.3, 2.35, 6.9);
-  F.velvetRope(ctx, -2.35, 5.3, -2.35, 6.9);
+  F.stairsDecor(ctx, 2.6, 6.1, Math.PI / 2, { steps: 12, w: 1.5, rise: 0.36, run: 0.4, rope: true });
+  F.stairsDecor(ctx, -2.6, 6.1, -Math.PI / 2, { steps: 12, w: 1.5, rise: 0.36, run: 0.4, rope: true });
   for (const sx of [-1, 1]) {
     const x = sx * (R.x1 - WALL_T - 0.01);
     b.add(new THREE.PlaneGeometry(1.4, 2.8), m.void, mtx(x, 4.32 + 1.4, 6.1, 0, -sx * Math.PI / 2, 0));
@@ -466,7 +468,7 @@ function furnishStudy(ctx) {
   F.fireplace(ctx, fw.x, fw.z, fw.ry, { w: 2.4, h: 1.8 });
   F.chair(ctx, -17.6, -2.6, -Math.PI / 2 - 0.4, { mat: m.leather });
   F.chair(ctx, -17.6, 0.6, -Math.PI / 2 + 0.4, { mat: m.leather });
-  F.pedestalOwl(ctx, -9.0, -6.0, -Math.PI * 0.75);
+  F.pedestalOwl(ctx, -9.0, -6.0, -Math.PI / 4);
   F.globe(ctx, -9.2, 3.9);
   const pn = wallPoint(R, 'n', -11.2);
   F.painting(ctx, pn.x, 2.8, pn.z, pn.ry, { seed: 302, coat: '#1a0a0a', hair: '#1a1410', long: true, bg: '#14100a' }, { w: 1.0, h: 1.3 });
@@ -517,14 +519,13 @@ function furnishGallery(ctx) {
   b.add(worldBox(1.6, 0.25, 0.06, 1), m.brass, mtx(pf.x, 2.05, pf.z + 0.05));
   F.candelabra(ctx, 11.6, -27.9, { intensity: 4 });
   F.candelabra(ctx, 15.4, -27.9, { intensity: 4 });
-  F.pedestalOwl(ctx, 13.5, -18, Math.PI / 2);
+  F.pedestalOwl(ctx, 13.5, -18, 0);
   const s = wallPoint(R, 's', 13.5);
   placeModel(ctx, 'lion_head', s.x, 3.9, s.z, s.ry, { height: 0.5 }, { anchor: 'wall' });
   for (const z of [-11, -25]) {
     const p = wallPoint(R, 'e', z, 0.5);
-    b.add(worldBox(0.5, 0.9, 0.5, 1), m.marbleBlack, mtx(p.x, 0.45, p.z));
-    b.add(worldBox(0.56, 0.05, 0.56, 1), m.oldGold, mtx(p.x, 0.92, p.z));
-    if (!placeModel(ctx, z < -20 ? 'antique_ceramic_vase_01' : 'brass_vase_01', p.x, 0.945, p.z, 0, { height: 0.6 })) continue;
+    F.plinth(ctx, p.x, p.z, { h: 0.94, a: 0.23 });
+    if (!placeModel(ctx, z < -20 ? 'antique_ceramic_vase_01' : 'brass_vase_01', p.x, 0.94, p.z, 0, { height: 0.6 })) continue;
     addCollider(p.x - 0.3, p.z - 0.3, p.x + 0.3, p.z + 0.3, { tall: false });
   }
 }
@@ -594,15 +595,43 @@ function furnishSanctum(ctx) {
     const r = 4.6 + (i % 2) * 0.15;
     F.candle(ctx, Math.cos(a) * r, 0, cz + Math.sin(a) * r, { tall: 0.25 + (i % 3) * 0.12, red: i % 2 === 0 });
   }
-  ctx.lights.addSource(ctx.room, V(0, 3, cz), { color: 0xff3a2a, intensity: 18, range: 12, flicker: 0.12, bias: 6 });
+  ctx.lights.addSource(ctx.room, V(0, 3, cz), { color: 0xff3a2a, intensity: 18, range: 12, flicker: 0.12, bias: 6, shadow: true });
   // altar
-  b.add(worldBox(3.4, 1.1, 1.3, 1), m.stoneWall, mtx(0, 0.55, -43.2));
-  b.add(worldBox(3.6, 0.08, 1.5, 1), m.marbleBlack, mtx(0, 1.14, -43.2));
-  b.add(worldBox(1.4, 1.12, 1.52, 1), m.velvet, mtx(0, 0.58, -43.2));
-  addCollider(-1.8, -44.0, 1.8, -42.4);
-  b.put(P('chalice', () => new THREE.CylinderGeometry(0.12, 0.04, 0.2, 12)), m.gold, 0, 1.34, -43.1);
-  b.put(P('rod'), m.gold, 0, 1.22, -43.1, 0, 0, 0, 1, 0.12, 1);
-  for (const sx of [-1, 1]) F.candelabra(ctx, sx * 1.4, -43.2, { y: 1.18, arms: 5, height: 0.6, floor: false, intensity: 4 });
+  {
+    // black marble on two steps, a moulded cornice under a white mensa, and
+    // a crimson frontal embroidered with the Eye, fringed in gold
+    const az = -43.2, w = 3.2, d = 1.1, h = 1.14;
+    const slab = (sw, sh, sd, y, mat) => b.add(worldBox(sw, sh, sd, 1), mat, mtx(0, y, az));
+    slab(w + 0.6, 0.12, d + 0.6, 0.06, m.marbleBlack);
+    slab(w + 0.3, 0.1, d + 0.3, 0.17, m.marbleBlack);
+    slab(w, h - 0.4, d, 0.22 + (h - 0.4) / 2, m.marbleBlack);
+    slab(w + 0.02, 0.02, d + 0.02, 0.24, m.oldGold);
+    slab(w + 0.02, 0.02, d + 0.02, h - 0.2, m.oldGold);
+    slab(w + 0.08, 0.05, d + 0.08, h - 0.155, m.marbleBlack);
+    slab(w + 0.16, 0.04, d + 0.16, h - 0.11, m.marbleBlack);
+    slab(w + 0.26, 0.07, d + 0.26, h - 0.035, m.marbleWhite);
+    const fw = 1.5, fh = h - 0.42, fz = az + d / 2 + 0.014;
+    b.add(P('frontal', () => {
+      const g = new THREE.PlaneGeometry(fw, fh, 48, 4);
+      const p = g.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i), y = p.getY(i);
+        p.setZ(i, 0.008 * Math.sin(x * 26) * (0.4 + 0.6 * (0.5 - y / fh)));
+      }
+      g.computeVertexNormals();
+      return g;
+    }), m.velvet, mtx(0, h - 0.2 - fh / 2, fz));
+    b.add(new THREE.PlaneGeometry(0.62, 0.62), m.eyeGold, mtx(0, h - 0.2 - fh * 0.46, fz + 0.012));
+    b.add(worldBox(fw + 0.04, 0.035, 0.03, 1), m.oldGold, mtx(0, h - 0.215, fz));
+    b.add(worldBox(fw + 0.04, 0.02, 0.025, 1), m.oldGold, mtx(0, h - 0.2 - fh, fz + 0.004));
+    for (let i = 0; i < 40; i++) {
+      const x = -fw / 2 + (i + 0.5) * (fw / 40);
+      b.put(P('tassel', () => new THREE.CylinderGeometry(0.006, 0.011, 0.07, 6)), m.gold, x, h - 0.2 - fh - 0.045, fz + 0.006);
+    }
+  }
+  addCollider(-1.9, -44.1, 1.9, -42.3);
+  b.put(P('chaliceLathe', () => new THREE.LatheGeometry([[0, 0], [0.07, 0], [0.07, 0.01], [0.03, 0.03], [0.012, 0.06], [0.02, 0.1], [0.012, 0.13], [0.03, 0.15], [0.075, 0.2], [0.085, 0.27], [0.08, 0.27], [0.07, 0.21], [0.028, 0.16], [0, 0.155]].map(([r, y]) => new THREE.Vector2(r, y)), 24)), m.gold, 0, 1.14, -43.1);
+  for (const sx of [-1, 1]) F.candelabra(ctx, sx * 1.4, -43.2, { y: 1.14, arms: 5, height: 0.6, floor: false, intensity: 4 });
   // the great eye
   b.add(new THREE.PlaneGeometry(5, 5), m.eyeGold, mtx(0, 6.5, R.z0 + WALL_T + 0.06));
   b.add(new THREE.PlaneGeometry(8, 8), m.eyeGlow, mtx(0, 6.5, R.z0 + WALL_T + 0.1));
@@ -650,28 +679,50 @@ function furnishCrypt(ctx) {
   for (const [x, z, ry] of [[58, -32.4, Math.PI / 2], [62, -32.4, Math.PI / 2], [54.4, -36, 0], [66.2, -36, 0], [66.2, -40.5, 0], [62, -44.2, Math.PI / 2]]) {
     F.sarcophagus(ctx, x, z, ry);
   }
-  // ossuary shelves with skulls
-  const skull = P('skull', () => new THREE.SphereGeometry(0.11, 8, 6));
+  // ossuary shelves: rows of skulls, and between them the long bones stacked
+  // ends outward, as in the old charnel houses
+  const skulls = [];
+  const bone = P('longbone', () => new THREE.LatheGeometry([
+    [0, 0], [0.02, 0.003], [0.026, 0.016], [0.022, 0.034], [0.013, 0.06], [0.01, 0.2],
+    [0.012, 0.32], [0.02, 0.35], [0.025, 0.368], [0.017, 0.382], [0, 0.386],
+  ].map(([r, y]) => new THREE.Vector2(r, y - 0.193)), 9));
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   for (const [side, u] of [['w', -33], ['w', -39], ['e', -44]]) {
     const p = wallPoint(R, side, u, 0.2);
     const c = Math.cos(p.ry), s = Math.sin(p.ry);
+    const local = (o, y, d, ry = 0, rx = 0, rz = 0) => mtx(p.x + c * o + s * d, y, p.z - s * o + c * d, rx, p.ry + ry, rz);
     for (let lvl = 0; lvl < 3; lvl++) {
       b.add(worldBox(2.4, 0.06, 0.4, 1), m.stoneWall, mtx(p.x, 0.7 + lvl * 0.8, p.z, 0, p.ry, 0));
-      for (let i = 0; i < 8; i++) {
-        const o = -1.05 + i * 0.3;
-        b.put(skull, m.bone, p.x + c * o, 0.85 + lvl * 0.8, p.z - s * o, 0, 0, 0, 1, 0.9, 1.1);
+      if (lvl === 1) {
+        for (let row = 0; row < 4; row++) for (let i = 0; i < 26; i++) {
+          const o = -1.12 + i * 0.088 + (row % 2) * 0.044 + (rnd() - 0.5) * 0.02;
+          b.add(bone, m.bone, local(o, 0.76 + lvl * 0.8 + row * 0.046, (rnd() - 0.5) * 0.05, (rnd() - 0.5) * 0.12, Math.PI / 2 + (rnd() - 0.5) * 0.1, (rnd() - 0.5) * 0.08));
+        }
+      } else {
+        for (let i = 0; i < 9; i++) {
+          const o = -1.04 + i * 0.26 + (rnd() - 0.5) * 0.03;
+          skulls.push(local(o, 0.73 + lvl * 0.8, (rnd() - 0.5) * 0.04, (rnd() - 0.5) * 0.6, (rnd() - 0.6) * 0.12, (rnd() - 0.5) * 0.1));
+        }
       }
     }
   }
+  const sk = new THREE.InstancedMesh(skullGeometry(), boneMaterial(), skulls.length);
+  skulls.forEach((mt, i) => {
+    sk.setMatrixAt(i, mt);
+    const t = rnd();
+    sk.setColorAt(i, new THREE.Color().setRGB(0.92 + 0.08 * t, 0.86 + 0.1 * t, 0.74 + 0.16 * t));
+  });
+  sk.castShadow = sk.receiveShadow = true;
+  ctx.group.add(sk);
+  skullGeometryLow().then((g) => { sk.geometry = g; });
   // the bier where Élise lies
   const bx = 56.4, bz = -42.6;
-  b.add(worldBox(2.4, 0.8, 1.1, 1), m.stoneWall, mtx(bx, 0.4, bz));
-  b.add(worldBox(2.2, 0.08, 0.95, 1), m.velvet, mtx(bx, 0.84, bz));
-  addCollider(bx - 1.25, bz - 0.6, bx + 1.25, bz + 0.6, { tall: false });
+  F.sarcophagus(ctx, bx, bz, Math.PI / 2, { pall: true, len: 2.3, wid: 1.0 });
   for (const [x, z] of [[-1.5, -0.8], [1.5, -0.8], [-1.5, 0.8], [1.5, 0.8], [0, -1.0], [0, 1.0]]) {
     F.candle(ctx, bx + x, 0, bz + z, { tall: 0.5 + Math.random() * 0.3 });
   }
-  ctx.lights.addSource(ctx.room, V(bx, 1.6, bz + 0.6), { intensity: 6, range: 7, flicker: 0.12, bias: 3 });
+  ctx.lights.addSource(ctx.room, V(bx - 0.4, 2.7, bz + 1.3), { intensity: 7, range: 8, flicker: 0.12, bias: 3, shadow: true });
   // chains on the wall
   for (let i = 0; i < 10; i++) b.put(P('link'), m.iron, R.x0 + WALL_T + 0.05, 2.4 - i * 0.07, bz + 0.3, Math.PI / 2, 0, i % 2 ? Math.PI / 2 : 0, 2);
   // iron lanterns hung between the pillars
@@ -712,6 +763,7 @@ function makeDoorLeaf(w, h, mat, trimMat) {
 
 export function buildWorld(scene, lights) {
   const m = materials();
+  MIRRORS = [];
   m.mirror = new THREE.MeshStandardMaterial({ color: 0x0c0d10, roughness: 0.32, metalness: 0.7, envMapIntensity: 0.3 });
   const roomGroups = {};
   const furnish = {
@@ -753,23 +805,23 @@ export function buildWorld(scene, lights) {
     const slab = new THREE.Mesh(worldBox(0.3, 2.7, 2.2, 1), m.vaultSteel);
     slab.position.set(0, 1.35, -1.1);
     pivot.add(slab);
-    const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 0.1, 32), m.vaultSteel);
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 0.1, 72), m.vaultSteel);
     disc.rotation.z = Math.PI / 2;
     disc.position.set(-0.18, 1.35, -1.1);
     pivot.add(disc);
-    const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.04, 8, 24), m.brass);
+    const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.04, 16, 72), m.brass);
     wheel.rotation.y = Math.PI / 2;
     wheel.position.set(-0.3, 1.35, -1.1);
     pivot.add(wheel);
     for (let i = 0; i < 3; i++) {
-      const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.9, 6), m.brass);
+      const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.9, 14), m.brass);
       spoke.position.copy(wheel.position);
       spoke.rotation.x = (i / 3) * Math.PI;
       pivot.add(spoke);
     }
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2;
-      const bolt = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 4), m.brass);
+      const bolt = new THREE.Mesh(new THREE.SphereGeometry(0.05, 18, 12), m.brass);
       bolt.position.set(-0.24, 1.35 + Math.sin(a) * 0.8, -1.1 + Math.cos(a) * 0.8);
       pivot.add(bolt);
     }
@@ -802,6 +854,7 @@ export function buildWorld(scene, lights) {
 
   return {
     roomGroups,
+    mirrors: MIRRORS,
     sanctumDoor,
     vaultDoor,
     openDoor,

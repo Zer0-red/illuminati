@@ -59,6 +59,10 @@ export class Batcher {
       mesh.matrixAutoUpdate = false;
       mesh.updateMatrix();
       if (mat.transparent) mesh.renderOrder = 2;
+      else {
+        mesh.receiveShadow = true;
+        mesh.castShadow = true;
+      }
       parent.add(mesh);
     }
     this.buckets.clear();

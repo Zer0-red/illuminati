@@ -6,6 +6,8 @@ import './style.css';
 
 import * as THREE from 'three';
 import { buildWorld, ROOMS, neighbours, roomAt } from './world.js';
+import { paintNext } from './portraits.js';
+import { captureProbe, boxProjected } from './probes.js';
 import { LightManager } from './lights.js';
 import { Player, CameraRig, Input } from './player.js';
 import { NPCManager } from './npcs.js';
@@ -95,6 +97,8 @@ class Game {
     r.toneMapping = THREE.ACESFilmicToneMapping;
     r.toneMappingExposure = 1.3;
     r.outputColorSpace = THREE.SRGBColorSpace;
+    r.shadowMap.enabled = true;
+    r.shadowMap.type = THREE.PCFShadowMap;
     $('stage').appendChild(r.domElement);
   }
 
@@ -121,6 +125,7 @@ class Game {
     this.rig = new CameraRig(camera);
     const q = new URLSearchParams(location.search).get('quality') || localStorage.getItem('ordo-quality') || 'high';
     this.post = createComposer(this.renderer, scene, camera, q === 'balanced' ? 'balanced' : 'high');
+    this.lights.enableShadows(q === 'balanced' ? 1024 : 2048);
 
     // Loot on the vault pedestal.
     const m = materials();
@@ -213,6 +218,7 @@ class Game {
     showQ();
     qBtn.addEventListener('click', () => {
       this.post.setQuality(this.post.quality === 'high' ? 'balanced' : 'high');
+      this.lights.enableShadows(this.post.quality === 'high' ? 2048 : 1024);
       try { localStorage.setItem('ordo-quality', this.post.quality); } catch { /* private mode */ }
       showQ();
     });
@@ -971,6 +977,8 @@ class Game {
     this.t += dt;
     const input = this.input;
     this.handleKeys(input);
+    if (!this.probe && this.t > 0.15) this.captureProbe();
+    if (this.painting !== false && this.t > 0.05) this.painting = paintNext(this.renderer, this.scene.environment);
     const live = ['play', 'dialogue', 'scene', 'overlay'].includes(this.mode) && !this.paused;
     if (live) this.update(dt);
     else if (this.mode === 'title' || this.mode === 'create' || this.mode === 'letter') this.attract(dt);
@@ -983,6 +991,63 @@ class Game {
     this.post.focusOn((this.mode === 'dialogue' || this.mode === 'scene') && f ? this.camera.position.distanceTo(f) : 0);
     this.post.composer.render(dt);
     input.endFrame();
+  }
+
+  // Reflection probes: each state room is captured once into a cube map,
+  // with its own candles lit and the guests stepped out of frame, then
+  // box-projected onto its polished floor (and the ballroom's pier
+  // mirrors), so the chandeliers and columns reflect where they stand.
+  captureProbe() {
+    this.probe = true;
+    const m = materials();
+    const hidden = [this.player.char.root, ...this.npcs.all.map((n) => n.char.root), ...this.world.mirrors];
+    const was = hidden.map((o) => o.visible);
+    for (const o of hidden) o.visible = false;
+    const rooms = ['ballroom', 'foyer', 'gallery', 'library', 'study'];
+    const probes = {};
+    for (const id of rooms) {
+      const R = ROOMS[id];
+      const at = new THREE.Vector3((R.x0 + R.x1) / 2, Math.min(2.6, R.h * 0.4), (R.z0 + R.z1) / 2);
+      const vis = neighbours(id);
+      for (const [rid, g] of Object.entries(this.world.roomGroups)) g.visible = vis.has(rid);
+      this.lights.timer = 0;
+      this.lights.update(1, this.t, at, vis);
+      const env = captureProbe(this.renderer, this.scene, at);
+      const min = new THREE.Vector3(R.x0, 0, R.z0), max = new THREE.Vector3(R.x1, R.h, R.z1);
+      probes[id] = { env, min, max, at };
+      const floor = m[R.floor];
+      const g = this.world.roomGroups[id];
+      let mat = null, inlay = null;
+      for (const o of g.children) {
+        if (!o.isMesh) continue;
+        if (o.material === m.mosaic) {
+          // the inlaid eye reflects the same room, a little less sharply
+          inlay ||= Object.assign(boxProjected(m.mosaic, env, min, max, at, 0.6), { roughness: 0.32 });
+          o.material = inlay;
+        }
+        if (o.material !== floor) continue;
+        if (!mat) {
+          mat = boxProjected(floor, env, min, max, at, R.floor === 'marble' ? 0.75 : 0.6);
+          if (R.floor === 'marble') mat.roughness = 1.25; // polished: show the chandeliers
+        }
+        o.material = mat;
+      }
+    }
+    hidden.forEach((o, i) => { o.visible = was[i]; });
+    this.lights.timer = 0;
+    this.applyVisibility();
+    const P = probes.ballroom;
+    let mirror = null;
+    for (const o of this.world.mirrors) {
+      o.traverse((c) => {
+        if (!c.isMesh) return;
+        if (!mirror) {
+          mirror = boxProjected(c.material, P.env, P.min, P.max, P.at, 1.0);
+          mirror.color.setRGB(0.82, 0.78, 0.72); // old silvering: a little dimmer and warmer
+        }
+        c.material = mirror;
+      });
+    }
   }
 
   // Slow camera drift through the ballroom behind the title screens.

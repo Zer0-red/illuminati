@@ -34,11 +34,11 @@ export function materials() {
   };
 
   M = {
-    marble: pbr('marble_checker', { roughness: 2.4, envMapIntensity: 0.9, normalScale: 0.6 }, { map: T.marbleChecker(), roughness: 0.3, envMapIntensity: 0.7 }),
+    marble: pbr('marble_checker', { color: 0xd6cec4, roughness: 2.4, envMapIntensity: 0.9, normalScale: 0.6 }, { map: T.marbleChecker(), roughness: 0.3, envMapIntensity: 0.7 }),
     parquet: pbr('herringbone_parquet', { color: 0x7a5440, roughness: 1.25, envMapIntensity: 0.6, rep: 1.4 }, { map: T.parquet(), roughness: 0.45, envMapIntensity: 0.5 }),
     stoneFloor: pbr('stone_tiles_02', { color: 0x9a9088, envMapIntensity: 0.4, normalScale: 1.2 }, { map: stoneF.map, normalMap: stoneF.normal, roughness: 0.85 }),
     flagstone: pbr('monastery_stone_floor', { color: 0x8a8078, envMapIntensity: 0.4, normalScale: 1.4 }, { map: stoneF.map, normalMap: stoneF.normal, roughness: 0.85 }),
-    stoneWall: pbr('castle_wall_slates', { color: 0x9a928c, envMapIntensity: 0.3, normalScale: 1.5 }, { map: stoneW.map, normalMap: stoneW.normal, roughness: 0.9 }),
+    stoneWall: pbr('castle_wall_slates', { color: 0x9a928c, roughness: 1.3, envMapIntensity: 0.3, normalScale: 1.5 }, { map: stoneW.map, normalMap: stoneW.normal, roughness: 0.9 }),
     damaskRed: pbr('quatrefoil_jacquard_fabric', { col: 'pattern', color: 0x8a1622, rep: 2.2, envMapIntensity: 0.5 }, { map: T.damask(), roughness: 0.75 }),
     damaskGreen: pbr('quatrefoil_jacquard_fabric', { col: 'pattern', color: 0x1f4a32, rep: 2.2, envMapIntensity: 0.5 }, { map: T.damask('#0c1a12', 'rgba(150,120,60,0.28)', 'damask-green'), roughness: 0.75 }),
     damaskBlack: pbr('quatrefoil_jacquard_fabric', { col: 'pattern', color: 0x3a2c30, rep: 2.2, envMapIntensity: 0.5 }, { map: T.damask('#120c0e', 'rgba(120,90,50,0.3)', 'damask-black'), roughness: 0.75 }),
@@ -59,6 +59,7 @@ export function materials() {
     leather: pbr('leather_red_02', { color: 0x7a4a3a, envMapIntensity: 0.6 }, { color: 0x2a0e08, roughness: 0.55 }),
     linen: fabric('rough_linen', 'grey', 0xd8d0bf, new THREE.Color(0xffffff), { rep: 3 }, { color: 0xd8d0bf, roughness: 0.9 }),
     marbleWhite: std({ color: 0xcfc8bc, roughness: 0.25, envMapIntensity: 0.7 }),
+    agedMarble: std({ color: 0x8e877c, roughness: 0.5, envMapIntensity: 0.5 }),
     marbleBlack: std({ color: 0x0e0c0d, roughness: 0.2, envMapIntensity: 0.9 }),
     plaster: std({ color: 0x2a2220, roughness: 0.9 }),
     books: std({ map: T.bookSpines(), roughness: 0.8 }),
@@ -70,8 +71,8 @@ export function materials() {
     eyeGlow: new THREE.MeshBasicMaterial({ map: T.eyeEmblem(), transparent: true, color: 0xffd38a, blending: THREE.AdditiveBlending, depthWrite: false, fog: true }),
     eyeGold: std({ map: T.eyeEmblem(), transparent: true, alphaTest: 0.3, metalness: 1, roughness: 0.3, color: 0xffe0a0, emissive: 0x3a2400, emissiveMap: T.eyeEmblem() }),
     banner: std({ map: T.banner(), transparent: true, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.9 }),
-    mosaic: std({ map: T.floorMosaic(), transparent: true, roughness: 0.2, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, envMapIntensity: 0.9 }),
-    shaft: new THREE.MeshBasicMaterial({ map: T.lightShaft(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, opacity: 0.35, fog: false }),
+    mosaic: std({ map: T.floorMosaic(), transparent: true, roughness: 0.3, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, envMapIntensity: 0.4 }),
+    shaft: shaftMaterial(T.lightShaft(), 0.26),
     blob: new THREE.MeshBasicMaterial({ map: T.blobShadow(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }),
     paper: std({ color: 0xcfc1a0, roughness: 0.9, side: THREE.DoubleSide }),
     bone: std({ color: 0xb9ad94, roughness: 0.7 }),
@@ -86,9 +87,54 @@ export function materials() {
 }
 
 const portraitCache = new Map();
+// Additive moonlight shaft that fades when seen edge-on or from close by, so
+// the crossed planes never stack into a white sheet in front of the camera.
+function shaftMaterial(map, opacity) {
+  return new THREE.ShaderMaterial({
+    uniforms: { map: { value: map }, opacity: { value: opacity } },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vView;
+      varying vec3 vNormal;
+      void main() {
+        vUv = uv;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vView = mv.xyz;
+        vNormal = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D map;
+      uniform float opacity;
+      varying vec2 vUv;
+      varying vec3 vView;
+      varying vec3 vNormal;
+      void main() {
+        vec4 t = texture2D(map, vUv);
+        float facing = abs(dot(normalize(-vView), normalize(vNormal)));
+        float fade = smoothstep(0.12, 0.55, facing) * smoothstep(1.0, 4.5, -vView.z);
+        gl_FragColor = vec4(t.rgb, t.a * opacity * fade);
+      }`,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+}
+
+// Portraits start as their painted ground; portraits.js later renders each
+// sitter and swaps in the finished painting.
 export function portraitMaterial(opts) {
   if (!portraitCache.has(opts.seed)) {
-    portraitCache.set(opts.seed, new THREE.MeshStandardMaterial({ map: T.portrait(opts), roughness: 0.55, metalness: 0 }));
+    // a faint emissive lift stands in for the gallery's picture lights
+    const map = T.portrait(opts);
+    const mat = new THREE.MeshStandardMaterial({ map, roughness: 0.42, metalness: 0, emissive: 0xfff0dc, emissiveMap: map, emissiveIntensity: 0.32 });
+    mat.userData.portrait = opts;
+    portraitCache.set(opts.seed, mat);
   }
   return portraitCache.get(opts.seed);
+}
+
+export function portraitMaterials() {
+  return [...portraitCache.values()];
 }

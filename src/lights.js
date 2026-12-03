@@ -59,10 +59,38 @@ export class LightManager {
       this.pool.push({ light: l, src: null, level: 0 });
     }
     this.timer = 0;
+    this.spot = null;
   }
 
-  addSource(room, pos, { color = 0xffa04a, intensity = 6, range = 10, flicker = 0.08, bias = 0 } = {}) {
+  // One shadow-casting spot, handed to the nearest chandelier, hearth or
+  // ritual fire. It takes over part of that source's light, cross-fading
+  // when it moves on, so figures cast true shadows across the floor.
+  enableShadows(size) {
+    if (!this.spot) {
+      const l = new THREE.SpotLight(0xffaa55, 0, 20, 1.2, 0.7, 2);
+      l.castShadow = true;
+      l.shadow.bias = -0.0006;
+      l.shadow.normalBias = 0.04;
+      l.shadow.radius = 3;
+      l.shadow.camera.near = 0.3;
+      this.scene.add(l, l.target);
+      this.spot = { light: l, src: null, want: null, level: 0 };
+    }
+    const sh = this.spot.light.shadow;
+    if (sh.mapSize.x !== size) {
+      sh.mapSize.set(size, size);
+      if (sh.map) {
+        sh.map.dispose();
+        sh.map = null;
+      }
+    }
+  }
+
+  // `shadow`: this source may take the shadow-casting spot — true to shine
+  // straight down (a chandelier), or a direction to aim along (a hearth).
+  addSource(room, pos, { color = 0xffa04a, intensity = 6, range = 10, flicker = 0.08, bias = 0, shadow = null } = {}) {
     const s = {
+      shadow,
       room,
       pos: pos.clone(),
       color: new THREE.Color(color),
@@ -119,6 +147,13 @@ export class LightManager {
     for (const m of this.flameMaterials) m.uniforms.scale.value = scale;
   }
 
+  // Jump straight to the steady state for a new viewpoint (no fades).
+  settle(t, focus, visibleRooms) {
+    this.timer = 0;
+    this.update(1, t, focus, visibleRooms);
+    this.update(1, t, focus, visibleRooms);
+  }
+
   update(dt, t, focus, visibleRooms) {
     for (const m of this.flameMaterials) m.uniforms.time.value = t;
     this.timer -= dt;
@@ -131,6 +166,10 @@ export class LightManager {
         cands.push([d, s]);
       }
       cands.sort((a, b) => a[0] - b[0]);
+      if (this.spot) {
+        const sc = cands.filter((c) => c[1].shadow);
+        this.spot.want = sc.length && sc[0][0] < sc[0][1].range ? sc[0][1] : null;
+      }
       const chosen = new Set(cands.slice(0, this.pool.length).map((c) => c[1]));
       // Keep slots whose source is still chosen.
       for (const slot of this.pool) {
@@ -149,6 +188,37 @@ export class LightManager {
         slot.light.distance = slot.src.range;
       }
     }
+    const flick = (s) => {
+      const p = s.phase;
+      return 1 + s.flicker * (Math.sin(t * 11 + p) * 0.6 + Math.sin(t * 23.7 + p * 1.7) * 0.3 + Math.sin(t * 5.1 + p * 0.3) * 0.4);
+    };
+    const SPLIT = 0.6;
+    const sp = this.spot;
+    if (sp) {
+      if (sp.src !== sp.want) {
+        sp.level = Math.max(0, sp.level - dt * 2);
+        if (sp.level === 0) {
+          sp.src = sp.want;
+          const s = sp.src;
+          if (s) {
+            const l = sp.light;
+            l.position.copy(s.pos);
+            l.color.copy(s.color);
+            l.distance = s.range * 1.2;
+            l.shadow.camera.far = s.range * 1.2;
+            if (s.shadow === true) {
+              l.target.position.set(s.pos.x, 0, s.pos.z);
+              l.angle = 1.25;
+            } else {
+              l.target.position.copy(s.pos).add(s.shadow);
+              l.angle = 1.15;
+            }
+            l.target.updateMatrixWorld();
+          }
+        }
+      } else if (sp.src) sp.level = Math.min(1, sp.level + dt * 1.5);
+      sp.light.intensity = sp.src ? sp.src.intensity * flick(sp.src) * SPLIT * sp.level : 0;
+    }
     for (const slot of this.pool) {
       const s = slot.src;
       if (!s) {
@@ -156,9 +226,8 @@ export class LightManager {
         continue;
       }
       slot.level = Math.min(1, slot.level + dt * 2.5);
-      const p = s.phase;
-      const f = 1 + s.flicker * (Math.sin(t * 11 + p) * 0.6 + Math.sin(t * 23.7 + p * 1.7) * 0.3 + Math.sin(t * 5.1 + p * 0.3) * 0.4);
-      slot.light.intensity = s.intensity * f * slot.level;
+      const share = sp && sp.src === s ? 1 - SPLIT * sp.level : 1;
+      slot.light.intensity = s.intensity * flick(s) * slot.level * share;
     }
   }
 }

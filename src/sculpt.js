@@ -4,7 +4,8 @@
 // The cavities are darkened with a bronze patina baked into vertex colours.
 import * as THREE from 'three';
 import { MarchingCubes } from 'three/addons/objects/MarchingCubes.js';
-import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeVertices, mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { SimplifyModifier } from 'three/addons/modifiers/SimplifyModifier.js';
 
 const cache = new Map();
 
@@ -97,7 +98,8 @@ function polygonise(sdf, { res, min, max }) {
     for (let iy = 0; iy < res; iy++) {
       for (let ix = 0; ix < res; ix++) {
         const x = cx + ((ix - half) / half) * k, y = cy + ((iy - half) / half) * k, z = cz + ((iz - half) / half) * k;
-        mc.field[ix + iy * res + iz * res * res] = -sdf(x, y, z) * 100;
+        const out = x < min[0] || y < min[1] || z < min[2] || x > max[0] || y > max[1] || z > max[2];
+        mc.field[ix + iy * res + iz * res * res] = out ? -1 : -sdf(x, y, z) * 100;
       }
     }
   }
@@ -137,6 +139,105 @@ function patina(g, sdf, depth = 0.012) {
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
 }
 
+// A recumbent effigy for a tomb lid: a noble in a belted robe, crowned,
+// head on a tasselled cushion, hands joined in prayer over the hilt of a
+// sword, feet upright. Lies along +z (head at -z), resting on y = 0. The head
+// is sculpted on its own finer grid so the face survives polygonisation.
+function roundBox(px, py, pz, bx, by, bz, r) {
+  const qx = Math.abs(px) - bx + r, qy = Math.abs(py) - by + r, qz = Math.abs(pz) - bz + r;
+  return len3(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qy, qz), 0) - r;
+}
+function effigyHeadSDF(x, y, z) {
+  const ax = Math.abs(x);
+  // skull, face up; the jaw toward the feet
+  let d = ellipsoid(x, y - 0.14, z + 0.755, 0.078, 0.09, 0.1);
+  d = smin(d, ellipsoid(x, y - 0.158, z + 0.678, 0.05, 0.056, 0.042), 0.03);
+  // brow, closed eyes in their sockets, cheekbones
+  d = smin(d, capsule(ax, y, z, 0.04, 0.212, -0.744, 0.0, 0.222, -0.748, 0.011), 0.012);
+  d = smax(d, -(len3(ax - 0.03, y - 0.236, z + 0.724) - 0.018), 0.008);
+  d = smin(d, ellipsoid(ax - 0.03, y - 0.214, z + 0.723, 0.015, 0.008, 0.011), 0.004);
+  d = smin(d, ellipsoid(ax - 0.042, y - 0.2, z + 0.703, 0.019, 0.02, 0.024), 0.02);
+  // nose, mouth, chin
+  d = smin(d, capsule(x, y, z, 0, 0.228, -0.738, 0, 0.247, -0.703, 0.006, 0.011), 0.01);
+  d = smax(d, -capsule(x, y, z, -0.017, 0.222, -0.682, 0.017, 0.222, -0.682, 0.0028), 0.003);
+  d = smin(d, ellipsoid(x, y - 0.205, z + 0.662, 0.022, 0.018, 0.016), 0.012);
+  // hair to the shoulders, combed in strands
+  const hair = ellipsoid(ax - 0.055, y - 0.13, z + 0.73, 0.034, 0.072, 0.085);
+  d = smin(d, hair - 0.0025 * Math.abs(Math.sin(y * 260 + z * 90)), 0.02);
+  // a coronet with fleurons about the brow
+  const ex = x / 0.074, ey = (y - 0.14) / 0.086;
+  const ring = Math.sqrt(ex * ex + ey * ey) * 0.08;
+  d = Math.min(d, Math.max(Math.abs(ring - 0.081) - 0.007, Math.abs(z + 0.79) - 0.017));
+  for (let i = 0; i < 7; i++) {
+    const a = -0.25 + (i / 6) * (Math.PI + 0.5);
+    d = smin(d, ellipsoid(x - Math.cos(a) * 0.082, y - 0.14 - Math.sin(a) * 0.093, z + 0.815, 0.012, 0.012, 0.022), 0.004);
+  }
+  return Math.max(d, 0.03 - y);
+}
+function effigyBodySDF(x, y, z) {
+  const ax = Math.abs(x);
+  // cushion, a tassel knotted at each corner
+  let d = roundBox(x, y - 0.045, z + 0.8, 0.2, 0.045, 0.13, 0.035);
+  d = smin(d, len3(ax - 0.19, y - 0.05, Math.abs(z + 0.8) - 0.12) - 0.02, 0.01);
+  d = Math.min(d, capsule(x, y, z, 0, 0.115, -0.69, 0, 0.11, -0.6, 0.046)); // neck
+  // the robe: chest, waist, legs; a belt, and folds falling from it
+  const body = smin(smin(ellipsoid(x, y - 0.1, z + 0.42, 0.22, 0.1, 0.2), ellipsoid(x, y - 0.095, z + 0.12, 0.19, 0.095, 0.25), 0.08),
+    ellipsoid(x, y - 0.075, z - 0.32, 0.17, 0.075, 0.42), 0.08);
+  const folds = smooth(-0.14, 0.05, z) * 0.013 * Math.pow(1 - Math.abs(Math.sin(x * 34 + Math.sin(z * 5) * 0.8)), 2);
+  let robe = body - folds;
+  robe = smin(robe, Math.max(body - 0.009, Math.abs(z + 0.17) - 0.017), 0.004);
+  // the mantle's collar at the shoulders
+  robe = smin(robe, capsule(ax, y, z, 0.0, 0.17, -0.6, 0.15, 0.14, -0.56, 0.022, 0.016), 0.02);
+  d = smin(d, robe, 0.03);
+  // forearms drawn to the chest, palms together pointing up
+  for (const s of [-1, 1]) {
+    d = smin(d, capsule(x, y, z, s * 0.19, 0.13, -0.4, s * 0.04, 0.2, -0.38, 0.035, 0.028), 0.03);
+    d = smin(d, capsule(x, y, z, s * 0.012, 0.2, -0.375, s * 0.008, 0.3, -0.33, 0.022, 0.014), 0.012);
+  }
+  // a sword laid along the body, its hilt under the hands
+  const yb = 0.205 - 0.06 * (z + 0.22) / 0.74;
+  const taper = 1 - 0.75 * smooth(0.36, 0.52, z);
+  d = smin(d, roundBox(x, y - yb, z - 0.15, 0.026 * taper, 0.008, 0.37, 0.006), 0.006);
+  d = smin(d, capsule(x, y, z, -0.09, 0.218, -0.235, 0.09, 0.218, -0.235, 0.016), 0.006);
+  d = smin(d, capsule(x, y, z, 0, 0.22, -0.25, 0, 0.222, -0.31, 0.013), 0.004);
+  d = smin(d, len3(x, y - 0.222, z + 0.322) - 0.022, 0.004);
+  // feet, upright under the hem
+  for (const s of [-1, 1]) d = smin(d, capsule(x, y, z, s * 0.06, 0.05, 0.72, s * 0.065, 0.16, 0.79, 0.035, 0.028), 0.02);
+  return Math.max(d, -y); // flat on the lid
+}
+const effigySDF = (x, y, z) => Math.min(effigyHeadSDF(x, y, z), effigyBodySDF(x, y, z));
+
+// Built asynchronously: each part is polygonised finely, then decimated
+// where the surface is flat (four tombs share the result).
+export function effigyGeometry() {
+  if (!cache.has('effigy')) {
+    cache.set('effigy', (async () => {
+      const thin = async (g, keep) => {
+        const t = await new SimplifyModifier().modify(g, Math.floor(g.attributes.position.count * (1 - keep)));
+        g.dispose();
+        t.deleteAttribute('normal');
+        return t;
+      };
+      const head = await thin(polygonise(effigyHeadSDF, { res: 96, min: [-0.115, 0.03, -0.9], max: [0.115, 0.27, -0.62] }), 0.4);
+      const body = await thin(polygonise(effigyBodySDF, { res: 140, min: [-0.3, -0.02, -0.97], max: [0.3, 0.35, 0.92] }), 0.6);
+      const g = mergeGeometries([head, body]);
+      head.dispose();
+      body.dispose();
+      g.computeVertexNormals();
+      patina(g, effigySDF, 0.02);
+      return g;
+    })());
+  }
+  return cache.get('effigy');
+}
+
+export function effigyMaterial() {
+  if (!cache.has('effigyMat')) {
+    cache.set('effigyMat', new THREE.MeshStandardMaterial({ color: 0xa69e91, roughness: 0.6, vertexColors: true, envMapIntensity: 0.5 }));
+  }
+  return cache.get('effigyMat');
+}
+
 export function owlGeometry() {
   if (!cache.has('owl')) {
     const g = polygonise(owlSDF, { res: 128, min: [-0.19, 0, -0.12], max: [0.19, 0.48, 0.13] });
@@ -151,4 +252,62 @@ export function gildedMaterial() {
     cache.set('gilt', new THREE.MeshStandardMaterial({ color: 0xd2a24c, metalness: 1, roughness: 0.32, vertexColors: true, envMapIntensity: 1.2 }));
   }
   return cache.get('gilt');
+}
+
+// A skull without its jaw, as they are stacked in an ossuary: facing +z,
+// resting on y = 0, about 0.23 m from brow to occiput.
+function skullSDF(x, y, z) {
+  const ax = Math.abs(x);
+  // braincase, the occiput bulging behind, the temples pressed flat
+  let d = ellipsoid(x, y - 0.088, z + 0.012, 0.068, 0.07, 0.088);
+  d = smin(d, ellipsoid(x, y - 0.068, z + 0.06, 0.056, 0.05, 0.046), 0.03);
+  d = smax(d, ax - 0.064 - 0.01 * smooth(0.06, 0.12, y), 0.02);
+  // the face: upper jaw, cheekbones and their arches, the brow ridge
+  d = smin(d, roundBox(x, y - 0.042, z - 0.056, 0.038, 0.03, 0.03, 0.017), 0.024);
+  d = smin(d, ellipsoid(ax - 0.044, y - 0.054, z - 0.066, 0.016, 0.016, 0.014), 0.012);
+  d = smin(d, capsule(ax, y, z, 0.05, 0.052, 0.062, 0.066, 0.05, 0.012, 0.009, 0.006), 0.012);
+  d = smin(d, capsule(ax, y, z, 0.0, 0.098, 0.086, 0.048, 0.097, 0.068, 0.011, 0.009), 0.014);
+  // orbits, nasal aperture, a hollow under each cheekbone
+  d = smax(d, -ellipsoid(ax - 0.027, y - 0.073, z - 0.094, 0.0185, 0.0165, 0.032), 0.005);
+  d = smax(d, -ellipsoid(x, y - 0.044 + 0.25 * ax, z - 0.092, 0.009 + 0.25 * (0.062 - y) * (y < 0.062 ? 1 : 0), 0.017, 0.02), 0.004);
+  d = smax(d, -ellipsoid(ax - 0.064, y - 0.03, z - 0.02, 0.012, 0.022, 0.03), 0.01);
+  // upper teeth along the arch, worn and separated
+  const arch = Math.atan2(x, z - 0.035);
+  const teeth = roundBox(x, y - 0.013, z - 0.07 + 0.25 * x * x / 0.03, 0.03, 0.011, 0.012, 0.006);
+  d = smin(d, teeth + 0.0025 * Math.pow(Math.abs(Math.cos(arch * 9)), 6) * smooth(0.0, 0.02, 0.024 - y), 0.004);
+  // the sutures and a little damage
+  d += 0.0012 * smooth(0.13, 0.15, y) * Math.pow(1 - Math.abs(Math.sin(x * 180 + Math.sin(z * 90) * 1.4)), 8);
+  return Math.max(d, -y);
+}
+
+export function skullGeometry() {
+  if (!cache.has('skull')) {
+    const g = polygonise(skullSDF, { res: 52, min: [-0.08, -0.005, -0.12], max: [0.08, 0.17, 0.125] });
+    patina(g, skullSDF, 0.016);
+    cache.set('skull', g);
+  }
+  return cache.get('skull');
+}
+
+// The same skull decimated to two fifths of its vertices: an ossuary holds
+// dozens, so the marching-cubes mesh is thinned where it is flat.
+export async function skullGeometryLow() {
+  if (!cache.has('skullLow')) {
+    const g = skullGeometry().clone();
+    g.deleteAttribute('color');
+    const s = await new SimplifyModifier().modify(g, Math.floor(g.attributes.position.count * 0.6));
+    g.dispose();
+    s.computeVertexNormals();
+    patina(s, skullSDF, 0.016);
+    cache.set('skullLow', s);
+  }
+  return cache.get('skullLow');
+}
+
+// Old bone: chalky, dark with grime where the patina pass found hollows.
+export function boneMaterial() {
+  if (!cache.has('boneMat')) {
+    cache.set('boneMat', new THREE.MeshStandardMaterial({ color: 0xc9bc9f, roughness: 0.78, vertexColors: true, envMapIntensity: 0.4 }));
+  }
+  return cache.get('boneMat');
 }

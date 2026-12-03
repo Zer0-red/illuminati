@@ -5,7 +5,7 @@ import { P, worldBox, mtx } from './builder.js';
 import { materials, portraitMaterial } from './materials.js';
 import { addCollider, addOccluder } from './collision.js';
 import { place, cloneModel, blobs, localTips, hideMaterial, bounds } from './models.js';
-import { owlGeometry, gildedMaterial } from './sculpt.js';
+import { owlGeometry, gildedMaterial, effigyGeometry, effigyMaterial } from './sculpt.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -46,7 +46,7 @@ export function chandelier(ctx, x, z, ceilingY, { radius = 1.6, tiers = 2, drop 
     for (const p of localTips(obj, { cell: width * 0.011, reach: 2, minR: width * 0.12, band: [0.05, 0.72] })) {
       ctx.lights.addFlame(ctx.room, V(p.x, p.y + width * 0.018, p.z), 0.05);
     }
-    ctx.lights.addSource(ctx.room, V(x, bottom + hgt * 0.35, z), { color: 0xffb060, intensity, range, flicker: 0.05, bias: 4 });
+    ctx.lights.addSource(ctx.room, V(x, bottom + hgt * 0.35, z), { color: 0xffb060, intensity, range, flicker: 0.05, bias: 4, shadow: true });
     return;
   }
   // chain
@@ -65,7 +65,7 @@ export function chandelier(ctx, x, z, ceilingY, { radius = 1.6, tiers = 2, drop 
       candle(ctx, cx, ty + 0.05, cz, { tall: 0.16 });
     }
   }
-  ctx.lights.addSource(ctx.room, V(x, y - 0.4, z), { color: 0xffb060, intensity, range, flicker: 0.05, bias: 4 });
+  ctx.lights.addSource(ctx.room, V(x, y - 0.4, z), { color: 0xffb060, intensity, range, flicker: 0.05, bias: 4, shadow: true });
 }
 
 // Candles on a model: flames from its flame mesh, or the tops of its candles.
@@ -148,17 +148,53 @@ export function sconce(ctx, x, y, z, ry, { intensity = 2.5, range = 6, light = t
   if (light) ctx.lights.addSource(ctx.room, V(x + fx * 0.4, y + 0.35, z + fz * 0.4), { intensity, range, flicker: 0.1 });
 }
 
+// A classical column: square plinth, an attic base (torus, scotia, torus),
+// a shaft that tapers slightly towards the top, then astragal, necking,
+// echinus and a square abacus carrying an impost block to the ceiling.
+// Marble with gilt rings in the state rooms; plain stone below ground.
+const lathe = (key, prof) => P(key, () => new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 40));
+function columnBase(r) {
+  const k = r.toFixed(3);
+  return lathe('colBase-' + k, [
+    [0, 0], [r * 1.32, 0], [r * 1.36, 0.03], [r * 1.36, 0.07], [r * 1.3, 0.1], [r * 1.2, 0.11], // lower torus
+    [r * 1.12, 0.12], [r * 1.06, 0.15], [r * 1.07, 0.18], [r * 1.12, 0.19], // scotia
+    [r * 1.17, 0.21], [r * 1.17, 0.24], [r * 1.1, 0.26], // upper torus
+    [r * 1.04, 0.27], [r * 1.02, 0.3], [r, 0.32], [0, 0.32],
+  ]);
+}
+function columnCapital(r) {
+  const k = r.toFixed(3);
+  return lathe('colCap-' + k, [
+    [0, 0], [r * 0.9, 0], [r * 0.98, 0.015], [r * 1.0, 0.04], [r * 0.95, 0.06], [r * 0.9, 0.07], // astragal
+    [r * 0.88, 0.07], [r * 0.88, 0.24], // necking
+    [r * 0.94, 0.25], [r * 1.06, 0.29], [r * 1.2, 0.34], [r * 1.3, 0.4], [r * 1.34, 0.43], // echinus
+    [r * 1.34, 0.44], [0, 0.44],
+  ]);
+}
+
 export function column(ctx, x, z, h, { r = 0.35, mat } = {}) {
   const m = materials();
   const b = ctx.b;
-  const material = mat || m.marbleBlack;
-  const plinth = mat === m.stoneWall ? m.stoneWall : m.marbleWhite;
-  b.put(G.box(), plinth, x, 0.2, z, 0, 0, 0, r * 2.6, 0.4, r * 2.6);
-  b.put(G.cyl(), m.oldGold, x, 0.48, z, 0, 0, 0, r * 1.15, 0.16, r * 1.15);
-  b.put(G.cyl(), material, x, h / 2, z, 0, 0, 0, r, h - 1.0, r);
-  b.put(G.cyl(), m.oldGold, x, h - 0.55, z, 0, 0, 0, r * 1.2, 0.16, r * 1.2);
-  b.put(G.box(), plinth, x, h - 0.3, z, 0, 0, 0, r * 2.6, 0.5, r * 2.6);
-  addCollider(x - r * 1.3, z - r * 1.3, x + r * 1.3, z + r * 1.3);
+  const stone = mat === m.stoneWall;
+  const shaftMat = mat || m.marbleBlack;
+  const trim = stone ? m.stoneWall : m.marbleWhite;
+  const ring = stone ? m.stoneWall : m.oldGold;
+  const pl = 0.34;
+  b.add(worldBox(r * 2.9, pl, r * 2.9, 1), trim, mtx(x, pl / 2, z));
+  b.add(worldBox(r * 3.0, 0.04, r * 3.0, 1), trim, mtx(x, pl - 0.02, z));
+  b.add(columnBase(r), trim, mtx(x, pl, z));
+  const s0 = pl + 0.32, impost = 0.32, s1 = h - impost - 0.18 - 0.44;
+  b.add(P('colShaft', () => new THREE.CylinderGeometry(0.88, 1, 1, 40, 1, true).translate(0, 0.5, 0)), shaftMat, mtx(x, s0, z, 0, 0, 0, r, s1 - s0, r));
+  if (!stone) {
+    b.add(P('colRing', () => new THREE.TorusGeometry(1, 0.05, 8, 40).rotateX(Math.PI / 2)), ring, mtx(x, s0 + 0.03, z, 0, 0, 0, r * 1.01, r, r * 1.01));
+  }
+  b.add(columnCapital(r * 0.88 / 0.9), stone ? trim : m.marbleWhite, mtx(x, s1, z));
+  if (!stone) b.add(P('colRing', () => new THREE.TorusGeometry(1, 0.05, 8, 40).rotateX(Math.PI / 2)), ring, mtx(x, s1 + 0.03, z, 0, 0, 0, r * 0.99, r, r * 0.99));
+  const ab = r * 1.34 * (0.88 / 0.9) * 2 + 0.06;
+  b.add(worldBox(ab, 0.18, ab, 1), trim, mtx(x, s1 + 0.44 + 0.09, z));
+  if (!stone) b.add(worldBox(ab + 0.02, 0.025, ab + 0.02, 1), ring, mtx(x, s1 + 0.44 + 0.18, z));
+  b.add(worldBox(ab - 0.08, impost, ab - 0.08, 1), trim, mtx(x, h - impost / 2, z));
+  addCollider(x - r * 1.45, z - r * 1.45, x + r * 1.45, z + r * 1.45);
   addOccluder(x - r, 0, z - r, x + r, h, z + r);
 }
 
@@ -278,8 +314,20 @@ export function painting(ctx, x, y, z, ry, opts, { w = 1.3, h = 1.7 } = {}) {
     const border = portraitFormat ? 1.22 : 1.18;
     const sx = (w * border) / box.x, sy = (h * border) / box.y;
     frame.children[0].scale.multiply(new THREE.Vector3(sx, sy, (sx + sy) / 2));
+    frame.updateMatrixWorld(true);
     frame.traverse((o) => {
-      if (o.isMesh && /canvas/i.test(o.material.name)) o.material = portraitMaterial(opts);
+      if (!o.isMesh || !/canvas/i.test(o.material.name)) return;
+      // The scanned canvas is mapped glTF-style (v down) onto the middle of
+      // its own texture; span the whole painted canvas, the right way up.
+      const g = o.geometry.clone();
+      const p = g.attributes.position, uv = g.attributes.uv;
+      const v = new THREE.Vector3(), pts = [];
+      for (let i = 0; i < p.count; i++) pts.push(v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld).clone());
+      const lo = pts.reduce((a, q) => a.min(q), pts[0].clone()), hi = pts.reduce((a, q) => a.max(q), pts[0].clone());
+      pts.forEach((q, i) => uv.setXY(i, (q.x - lo.x) / (hi.x - lo.x), (q.y - lo.y) / (hi.y - lo.y)));
+      uv.needsUpdate = true;
+      o.geometry = g;
+      o.material = portraitMaterial(opts);
     });
     frame.rotation.y = ry;
     frame.updateMatrixWorld(true);
@@ -337,7 +385,7 @@ export function fireplace(ctx, x, z, ry, { w = 2.6, h = 2.0 } = {}) {
   // hearth slab
   const [hx, hz] = loc(0, 0.75);
   b.add(worldBox(w + 0.4, 0.06, 0.9, 1), m.marbleBlack, mtx(hx, 0.03, hz, 0, ry, 0));
-  ctx.lights.addSource(ctx.room, V(x + fx * 1.2, 0.8, z + fz * 1.2), { color: 0xff6a20, intensity: 10, range: 9, flicker: 0.22, bias: 2 });
+  ctx.lights.addSource(ctx.room, V(x + fx * 1.25, 0.8, z + fz * 1.25), { color: 0xff6a20, intensity: 10, range: 9, flicker: 0.22, bias: 2, shadow: V(fx * 4, -0.5, fz * 4) });
   const hw = Math.abs(c) * w / 2 + Math.abs(s) * 0.55;
   const hd = Math.abs(s) * w / 2 + Math.abs(c) * 0.55;
   const [ccx, ccz] = loc(0, 0.25);
@@ -380,13 +428,85 @@ export function banner(ctx, x, y, z, ry, { w = 1.4, h = 4.2 } = {}) {
   ctx.b.put(G.rod(), m.gold, x + fx * 0.08, y + h / 2 + 0.05, z + fz * 0.08, ry, 0, Math.PI / 2, 1.2, w + 0.3, 1.2);
 }
 
+// A classical pedestal: plinth block, torus and cove, a plain die, a cyma
+// cap and an abacus, all on a square section. Built as a four-sided lathe
+// whose normals follow the profile but stay crisp at the corners.
+function plinthGeometry(h, a) {
+  const key = `plinth-${h.toFixed(3)}-${a.toFixed(3)}`;
+  return P(key, () => {
+    const prof = [[0, 0], [a + 0.05, 0], [a + 0.05, 0.11]];
+    const arc = (y0, y1, a0, a1, convex, n = 6) => {
+      for (let k = 1; k <= n; k++) {
+        const t = k / n;
+        const e = convex ? Math.sin((t * Math.PI) / 2) : 1 - Math.cos((t * Math.PI) / 2);
+        prof.push([a0 + (a1 - a0) * e, y0 + (y1 - y0) * t]);
+      }
+    };
+    arc(0.11, 0.16, a + 0.05, a + 0.035, false, 3);
+    arc(0.16, 0.2, a + 0.035, a + 0.005, true, 4); // torus
+    prof.push([a - 0.01, 0.205]);
+    arc(0.205, 0.25, a - 0.01, a - 0.035, true, 4); // cove
+    prof.push([a - 0.035, h - 0.2]);
+    arc(h - 0.2, h - 0.15, a - 0.035, a - 0.005, false, 4);
+    arc(h - 0.15, h - 0.08, a - 0.005, a + 0.04, true, 5); // cyma
+    prof.push([a + 0.055, h - 0.075], [a + 0.055, h], [0, h]);
+    const pts = prof.map(([r, y]) => new THREE.Vector2(r * Math.SQRT2, y));
+    const lg = new THREE.LatheGeometry(pts, 4, Math.PI / 4);
+    const idx = lg.index.array, np = prof.length;
+    const g = lg.toNonIndexed();
+    // Normals: each face of the square takes its own horizontal direction;
+    // along the profile, normals are shared across gentle bends (so the
+    // mouldings read round) but split at sharp corners (so edges stay crisp).
+    const seg = [];
+    for (let k = 0; k < np - 1; k++) {
+      const dr = prof[k + 1][0] - prof[k][0], dy = prof[k + 1][1] - prof[k][1];
+      const l = Math.hypot(dr, dy) || 1;
+      seg.push([dy / l, -dr / l]);
+    }
+    const vertexNormal = (j, k) => {
+      const other = j === k ? k - 1 : k + 1;
+      if (other < 0 || other >= seg.length) return seg[k];
+      const a = seg[k], b = seg[other];
+      if (a[0] * b[0] + a[1] * b[1] < 0.75) return a;
+      const x = a[0] + b[0], y = a[1] + b[1], l = Math.hypot(x, y) || 1;
+      return [x / l, y / l];
+    };
+    const nrm = new Float32Array(idx.length * 3);
+    for (let t = 0; t < idx.length; t += 3) {
+      const tri = [idx[t], idx[t + 1], idx[t + 2]];
+      const js = tri.map((v) => v % np), is = tri.map((v) => Math.floor(v / np));
+      const k = Math.min(...js);
+      let sI = Math.min(...is);
+      if (Math.max(...is) - sI > 1) sI = Math.max(...is); // wrapped seam
+      const phi = Math.PI / 4 + ((sI % 4) + 0.5) * (Math.PI / 2);
+      const hx = Math.sin(phi), hz = Math.cos(phi);
+      for (let q = 0; q < 3; q++) {
+        const [nr, ny] = vertexNormal(js[q], Math.min(k, seg.length - 1));
+        const o = (t + q) * 3;
+        nrm[o] = hx * nr; nrm[o + 1] = ny; nrm[o + 2] = hz * nr;
+      }
+    }
+    g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+    return g;
+  });
+}
+
+// A moulded black-marble pedestal with gilt fillets; returns its top height.
+export function plinth(ctx, x, z, { h = 1.1, a = 0.25, ry = 0, mat } = {}) {
+  const m = materials();
+  ctx.b.add(plinthGeometry(h, a), mat || m.marbleBlack, mtx(x, 0, z, 0, ry, 0));
+  for (const y of [0.255, h - 0.205]) {
+    ctx.b.add(worldBox((a - 0.03) * 2, 0.014, (a - 0.03) * 2, 1), m.oldGold, mtx(x, y, z, 0, ry, 0));
+  }
+  return h;
+}
+
 export function bust(ctx, x, z, { mat, ry = 0 } = {}) {
   const m = materials();
   const b = ctx.b;
   const marble = mat || m.marbleWhite;
-  b.add(worldBox(0.5, 1.1, 0.5, 1), m.marbleBlack, mtx(x, 0.55, z));
-  b.add(worldBox(0.6, 0.08, 0.6, 1), m.oldGold, mtx(x, 1.12, z));
-  if (place(ctx, 'marble_bust_01', x, 1.16, z, ry, { height: 0.62 })) {
+  plinth(ctx, x, z, { h: 1.14, a: 0.24 });
+  if (place(ctx, 'marble_bust_01', x, 1.14, z, ry, { height: 0.62 })) {
     addCollider(x - 0.3, z - 0.3, x + 0.3, z + 0.3, { tall: false });
     return;
   }
@@ -409,39 +529,97 @@ export function owl(ctx, x, y, z, ry = 0, scale = 1) {
 
 export function pedestalOwl(ctx, x, z, ry = 0) {
   const m = materials();
-  ctx.b.add(worldBox(0.56, 1.1, 0.56, 1), m.marbleBlack, mtx(x, 0.55, z));
-  ctx.b.add(worldBox(0.64, 0.06, 0.64, 1), m.oldGold, mtx(x, 1.13, z));
-  ctx.b.add(worldBox(0.64, 0.08, 0.64, 1), m.oldGold, mtx(x, 0.04, z));
-  owl(ctx, x, 1.16, z, ry, 1.25);
+  plinth(ctx, x, z, { h: 1.14, a: 0.27, ry });
+  void m;
+  owl(ctx, x, 1.14, z, ry, 1.25);
   addCollider(x - 0.32, z - 0.32, x + 0.32, z + 0.32, { tall: false });
 }
 
-export function stairsDecor(ctx, x, z, ry, { steps = 14, w = 2.2, rise = 0.3, run = 0.42 } = {}) {
+// A ceremonial flight in black and white marble: nosed treads, a crimson
+// runner held by brass rods, closed strings carrying a balustrade of turned
+// balusters under a mahogany rail, and newel posts with gilt finials.
+// Built in the flight's own frame (x across, z up the run), then placed.
+const BALUSTER = () => P('baluster', () => {
+  const prof = [[0, 0], [0.05, 0], [0.05, 0.05], [0.038, 0.06], [0.034, 0.09], [0.05, 0.2], [0.056, 0.3], [0.045, 0.4], [0.026, 0.5],
+    [0.022, 0.58], [0.034, 0.61], [0.034, 0.64], [0.024, 0.66], [0.026, 0.72], [0.05, 0.74], [0.05, 0.78], [0, 0.78]];
+  return new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 14);
+});
+const FINIAL = () => P('finial', () => {
+  const prof = [[0, 0], [0.09, 0], [0.09, 0.03], [0.05, 0.05], [0.04, 0.09], [0.08, 0.16], [0.085, 0.2], [0.06, 0.26], [0.02, 0.3], [0.035, 0.33], [0.012, 0.4], [0, 0.42]];
+  return new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 18);
+});
+
+export function stairsDecor(ctx, x, z, ry, { steps = 14, w = 2.2, rise = 0.3, run = 0.42, rope = false } = {}) {
   const m = materials();
   const c = Math.cos(ry), s = Math.sin(ry);
-  for (let i = 0; i < steps; i++) {
-    const lz = i * run;
-    const px = x + lz * s, pz = z + lz * c;
-    ctx.b.add(worldBox(w, rise * (i + 1), run, 1), m.marbleBlack, mtx(px, rise * (i + 1) / 2, pz, 0, ry, 0));
-    ctx.b.add(new THREE.PlaneGeometry(w * 0.7, run), m.velvet, mtx(px, rise * (i + 1) + 0.005, pz, -Math.PI / 2, ry, 0));
-  }
-  // balustrades
-  for (const sx of [-1, 1]) {
-    for (let i = 0; i < steps; i += 1) {
-      const lz = i * run;
-      const px = x + lz * s + c * sx * (w / 2 - 0.08), pz = z + lz * c - s * sx * (w / 2 - 0.08);
-      ctx.b.put(G.cyl8(), m.marbleWhite, px, rise * (i + 1) + 0.45, pz, 0, 0, 0, 0.05, 0.9, 0.05);
-    }
-    const len = steps * run;
-    const midx = x + (len / 2) * s + c * sx * (w / 2 - 0.08), midz = z + (len / 2) * c - s * sx * (w / 2 - 0.08);
-    const ang = Math.atan2(steps * rise, len);
-    ctx.b.add(worldBox(0.14, 0.1, Math.hypot(len, steps * rise), 1), m.marbleBlack, mtx(midx, steps * rise / 2 + 0.95, midz, -ang, ry, 0));
-  }
+  const place = mtx(x, 0, z, 0, ry, 0);
+  const at = (geo, mat, lx, ly, lz, rx = 0, rry = 0, rz = 0) => {
+    const g = geo.clone();
+    g.applyMatrix4(mtx(lx, ly, lz, rx, rry, rz));
+    ctx.b.add(g, mat, place);
+  };
   const len = steps * run;
+  const runner = w * 0.62;
+  for (let i = 0; i < steps; i++) {
+    const z0 = i * run, top = rise * (i + 1);
+    // the step's black body, a white tread with a rounded nosing
+    at(worldBox(w, rise, run, 1), m.marbleBlack, 0, top - rise / 2, z0 + run / 2);
+    at(worldBox(w + 0.02, 0.045, run + 0.04, 1), m.marbleWhite, 0, top - 0.0225, z0 + run / 2 - 0.02);
+    at(new THREE.CylinderGeometry(0.0225, 0.0225, w + 0.02, 10), m.marbleWhite, 0, top - 0.0225, z0 - 0.04, 0, 0, Math.PI / 2);
+    // crimson runner over tread and riser, held by a brass rod
+    at(new THREE.PlaneGeometry(runner, run - 0.02), m.velvet, 0, top + 0.004, z0 + run / 2 + 0.01, -Math.PI / 2);
+    at(new THREE.PlaneGeometry(runner, rise - 0.03), m.velvet, 0, top - rise / 2 - 0.015, z0 - 0.006, 0, Math.PI);
+    at(new THREE.CylinderGeometry(0.009, 0.009, runner + 0.12, 8), m.brass, 0, top - rise + 0.012, z0 - 0.016, 0, 0, Math.PI / 2);
+    for (const e of [-1, 1]) at(new THREE.SphereGeometry(0.016, 8, 6), m.brass, e * (runner / 2 + 0.06), top - rise + 0.012, z0 - 0.016);
+  }
+  // closed strings, a balustrade, a rail
+  const slope = rise / run;
+  const ang = Math.atan(slope);
+  const stringTop = (lz) => rise + 0.14 + lz * slope;
+  for (const sx of [-1, 1]) {
+    const ex = sx * (w / 2 + 0.06);
+    const shape = new THREE.Shape();
+    shape.moveTo(-0.12, 0);
+    shape.lineTo(len, 0);
+    shape.lineTo(len, stringTop(len));
+    shape.lineTo(-0.12, stringTop(-0.12));
+    shape.closePath();
+    const str = new THREE.ExtrudeGeometry(shape, { depth: 0.12, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.012, bevelSegments: 2 });
+    str.translate(0, 0, -0.06);
+    str.rotateY(-Math.PI / 2);
+    at(str, m.panel, ex, 0, 0);
+    // a gilt fillet along the top of the string
+    const fl = Math.hypot(len + 0.12, (len + 0.12) * slope);
+    at(new THREE.BoxGeometry(0.15, 0.022, fl), m.oldGold, ex, stringTop((len - 0.12) / 2) + 0.005, (len - 0.12) / 2, -ang);
+    // balusters, two to a step
+    for (let k = 0; k < steps * 2; k++) {
+      const lz = (k + 0.5) * (run / 2);
+      at(BALUSTER(), m.marbleWhite, ex, stringTop(lz), lz);
+    }
+    // the rail: a moulded mahogany bar riding the balusters
+    const railY = (lz) => stringTop(lz) + 0.78;
+    const rl = Math.hypot(len + 0.3, (len + 0.3) * slope);
+    at(new THREE.BoxGeometry(0.11, 0.05, rl), m.darkWood, ex, railY((len - 0.3) / 2) + 0.025, (len - 0.3) / 2, -ang);
+    at(new THREE.CylinderGeometry(0.045, 0.045, rl, 14), m.darkWood, ex, railY((len - 0.3) / 2) + 0.06, (len - 0.3) / 2, Math.PI / 2 - ang);
+    // newel post at the foot, with a gilt finial
+    const ny = 1.12;
+    at(worldBox(0.26, ny, 0.26, 1), m.marbleWhite, ex, ny / 2, -0.22);
+    at(worldBox(0.32, 0.07, 0.32, 1), m.marbleWhite, ex, 0.035, -0.22);
+    at(worldBox(0.32, 0.06, 0.32, 1), m.marbleWhite, ex, ny + 0.03, -0.22);
+    at(worldBox(0.28, 0.02, 0.28, 1), m.oldGold, ex, ny - 0.08, -0.22);
+    at(FINIAL(), m.gold, ex, ny + 0.06, -0.22);
+  }
+  // a velvet rope slung between the newels: the upper floor is closed
+  if (rope) {
+    const nx = w / 2 + 0.06;
+    const curve = new THREE.CatmullRomCurve3([V(-nx, 0.92, -0.22), V(-nx * 0.5, 0.74, -0.22), V(0, 0.68, -0.22), V(nx * 0.5, 0.74, -0.22), V(nx, 0.92, -0.22)]);
+    at(new THREE.TubeGeometry(curve, 32, 0.022, 8, false), m.velvet, 0, 0, 0);
+    for (const e of [-1, 1]) at(new THREE.TorusGeometry(0.03, 0.008, 6, 12), m.brass, e * (nx - 0.13), 0.9, -0.22, 0, Math.PI / 2);
+  }
   const ex = x + (len / 2) * s, ez = z + (len / 2) * c;
-  const hw = Math.abs(c) * w / 2 + Math.abs(s) * len / 2;
-  const hd = Math.abs(s) * w / 2 + Math.abs(c) * len / 2;
-  addCollider(ex - hw - 0.05 * Math.abs(s), ez - hd, ex + hw, ez + hd);
+  const hw = Math.abs(c) * (w / 2 + 0.14) + Math.abs(s) * len / 2;
+  const hd = Math.abs(s) * (w / 2 + 0.14) + Math.abs(c) * len / 2;
+  addCollider(ex - hw - 0.25 * Math.abs(s), ez - hd - 0.25 * Math.abs(c), ex + hw + 0.25 * Math.abs(s), ez + hd + 0.25 * Math.abs(c));
 }
 
 export function velvetRope(ctx, x0, z0, x1, z1) {
@@ -482,17 +660,60 @@ export function suitOfArmor(ctx, x, z, ry) {
   addCollider(x - 0.38, z - 0.38, x + 0.38, z + 0.38, { tall: false });
 }
 
-export function sarcophagus(ctx, x, z, ry) {
+// A black-marble tomb chest on a plinth, panelled in gilt bronze, under a
+// moulded white lid; on it lies a carved effigy — or, for a bier, a velvet
+// pall with a gold fringe.
+export function sarcophagus(ctx, x, z, ry, { pall = false, len = 2.2, wid = 1.0 } = {}) {
   const m = materials();
   const b = ctx.b;
-  b.add(worldBox(1.0, 0.9, 2.3, 1), m.stoneWall, mtx(x, 0.45, z, 0, ry, 0));
-  b.add(worldBox(1.1, 0.15, 2.4, 1), m.marbleWhite, mtx(x, 0.97, z, 0, ry, 0));
+  const at = (geo, mat, lx, ly, lz, rx = 0, rry = 0) => b.add(geo, mat, mtx(x, 0, z, 0, ry, 0).multiply(mtx(lx, ly, lz, rx, rry, 0)));
+  at(worldBox(wid + 0.18, 0.14, len + 0.18, 1), m.marbleBlack, 0, 0.07, 0);
+  at(worldBox(wid + 0.08, 0.04, len + 0.08, 1), m.marbleBlack, 0, 0.16, 0);
+  at(worldBox(wid, 0.58, len, 1), m.marbleBlack, 0, 0.47, 0);
+  // gilt panel frames on the long sides and the ends
+  const frame = (w, h, cx, cy, cz, rot) => {
+    for (const [fw, fh, ox, oy] of [[w, 0.018, 0, h / 2], [w, 0.018, 0, -h / 2], [0.018, h, w / 2, 0], [0.018, h, -w / 2, 0]]) {
+      at(worldBox(fw, fh, 0.012, 1), m.oldGold, cx + Math.cos(rot) * ox, cy + oy, cz - Math.sin(rot) * ox, 0, rot);
+    }
+  };
+  for (const sd of [-1, 1]) {
+    for (const k of [-1, 1]) frame(len * 0.4, 0.34, sd * (wid / 2 + 0.006), 0.47, k * len * 0.24, Math.PI / 2);
+    frame(wid * 0.7, 0.34, 0, 0.47, sd * (len / 2 + 0.006), 0);
+  }
+  at(worldBox(wid + 0.02, 0.02, len + 0.02, 1), m.oldGold, 0, 0.77, 0);
+  if (pall) {
+    // velvet pall over the top, falling in folds down each side
+    at(worldBox(wid + 0.1, 0.05, len + 0.1, 1), m.velvet, 0, 0.805, 0);
+    const drop = P('pallSide-' + len, () => {
+      const g = new THREE.PlaneGeometry(len + 0.1, 0.3, 64, 3);
+      const p = g.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const u = p.getX(i), v = (0.15 - p.getY(i)) / 0.3;
+        p.setZ(i, 0.012 * Math.sin(u * 22) * v + 0.006);
+      }
+      g.computeVertexNormals();
+      return g;
+    });
+    for (const sd of [-1, 1]) {
+      at(drop, m.velvet, sd * (wid / 2 + 0.05), 0.68, 0, 0, sd * Math.PI / 2);
+      for (let i = 0; i < 30; i++) {
+        const lz = -len / 2 + (i + 0.5) * (len / 30);
+        at(P('tassel', () => new THREE.CylinderGeometry(0.006, 0.011, 0.07, 6)), m.gold, sd * (wid / 2 + 0.06), 0.5, lz);
+      }
+    }
+  } else {
+    at(worldBox(wid + 0.1, 0.06, len + 0.1, 1), m.agedMarble, 0, 0.81, 0);
+    at(worldBox(wid + 0.04, 0.05, len + 0.04, 1), m.agedMarble, 0, 0.865, 0);
+    const eff = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(9, 3)), effigyMaterial());
+    effigyGeometry().then((g) => { eff.geometry = g; });
+    eff.matrixAutoUpdate = false;
+    eff.matrix.copy(mtx(x, 0, z, 0, ry, 0).multiply(mtx(0, 0.89, 0)));
+    eff.castShadow = eff.receiveShadow = true;
+    (ctx.group || ctx).add(eff);
+  }
   const c = Math.cos(ry), s = Math.sin(ry);
-  // effigy
-  b.put(G.ball(), m.marbleWhite, x, 1.15, z, ry, 0, 0, 0.3, 0.12, 0.9);
-  b.put(G.ball(), m.marbleWhite, x - s * 0.85, 1.18, z - c * 0.85, 0, 0, 0, 0.13);
-  const hw = Math.abs(c) * 0.55 + Math.abs(s) * 1.2;
-  const hd = Math.abs(s) * 0.55 + Math.abs(c) * 1.2;
+  const hw = Math.abs(c) * (wid / 2 + 0.1) + Math.abs(s) * (len / 2 + 0.1);
+  const hd = Math.abs(s) * (wid / 2 + 0.1) + Math.abs(c) * (len / 2 + 0.1);
   addCollider(x - hw, z - hd, x + hw, z + hd, { tall: false });
 }
 

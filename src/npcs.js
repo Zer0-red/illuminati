@@ -210,8 +210,25 @@ export class NPCManager {
     const elise = this.add({ build: 'gown', robe: 0x1a2232, mask: 'sleeper', headwear: 'none', hair: 0x3a2214, skin: 0xe0c8b0 }, { id: 'elise', name: 'Élise', x: 55.55, z: -42.6, room: 'crypt', watcher: false, kind: 'elise' });
     const basis = new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0));
     elise.char.root.quaternion.setFromRotationMatrix(basis);
-    elise.char.root.position.set(55.55, 1.12, -42.6);
+    elise.char.root.position.set(55.55, 1.07, -42.6);
     elise.char.root.children.forEach((c) => { if (c !== elise.char.body) c.visible = false; });
+    // lying down, the hooped skirt would stand up like a fan: let it fall
+    // flat and narrow, as an unhooped skirt lies on a bier
+    const fall = (y) => 0.3 + 0.7 * Math.min(1, Math.max(0, (y - 0.78) / 0.28)) ** 2;
+    elise.char.body.traverse((o) => {
+      if (!o.isMesh) return;
+      o.geometry.computeBoundingBox();
+      if (o.geometry.boundingBox.min.y > 0.95) return;
+      const g = o.geometry.clone();
+      const p = g.attributes.position, n = g.attributes.normal;
+      const v = new THREE.Vector3();
+      for (let i = 0; i < p.count; i++) {
+        const y = p.getY(i), k = fall(y), w = 0.5 + 0.5 * Math.sqrt(k);
+        p.setXYZ(i, p.getX(i) * w, y, p.getZ(i) * k);
+        if (n) n.setXYZ(i, ...v.set(n.getX(i) / w, n.getY(i), n.getZ(i) / k).normalize().toArray());
+      }
+      o.geometry = g;
+    });
     elise.lying = true;
 
     const gm = this.add({ build: 'robe', robe: 0x5c0408, mask: 'gm', headwear: 'hood', hoodColor: 0x5c0408, trim: 0xc59a42, trimMetal: true, halo: true, staff: 'gold', scale: 1.06 }, { id: 'gm', name: 'The Grand Master', x: 65.5, z: -27.5, facing: Math.PI, room: 'crypt', watcher: false, kind: 'escort' });
