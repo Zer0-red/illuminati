@@ -171,7 +171,7 @@ export const EXAMINE = {
   mirror: 'Your own mask looks back at you from the dark glass. For a moment you are not certain which of you is wearing it.',
   musicians: 'The quartet plays without looking up. Their masks have no eye-holes at all.',
   owl: 'A gilded owl — the bird of Minerva, who sees in the dark. The Order\'s oldest emblem, older even than the Eye.',
-  armour: 'Ceremonial armour, polished until it shines like a mirror, and empty — you hope.',
+  armour: 'A gilded king on a gilded throne, his crown slipped a little askew. The plinth reads REX DEBITOR — "the debtor king". Every royal house in Europe once owed this one money.',
   sarcophagus: 'A Vauclair, in marble, hands folded over a stone ledger. The inscription reads: SOLVIT — "He paid." Someone has scratched a line through it.',
   skulls: 'An ossuary. The skulls are labelled in a neat clerk\'s hand — not with names, but with sums.',
   portrait_101: 'A Vauclair in powdered wig and scarlet sash. The painter has given him the family\'s eyes: pale, patient, and slightly too bright.',

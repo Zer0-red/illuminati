@@ -4,6 +4,8 @@ import * as THREE from 'three';
 import { P, worldBox, mtx } from './builder.js';
 import { materials, portraitMaterial } from './materials.js';
 import { addCollider, addOccluder } from './collision.js';
+import { place, cloneModel, blobs, localTips, hideMaterial, bounds } from './models.js';
+import { owlGeometry, gildedMaterial } from './sculpt.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -32,6 +34,21 @@ export function chandelier(ctx, x, z, ceilingY, { radius = 1.6, tiers = 2, drop 
   const m = materials();
   const b = ctx.b;
   const y = ceilingY - drop;
+  const width = radius * 1.3;
+  const probe = cloneModel('Chandelier_03', { width });
+  if (probe) {
+    // A real brass-and-crystal chandelier, hung on a chain from the ceiling.
+    const hgt = bounds(probe).getSize(new THREE.Vector3()).y;
+    const bottom = y - 0.6;
+    const top = bottom + hgt;
+    const obj = place(ctx, 'Chandelier_03', x, top, z, 0, { width }, { anchor: 'hang' });
+    if (top < ceilingY - 0.05) b.put(G.rod(), m.oldGold, x, (top + ceilingY) / 2, z, 0, 0, 0, 1.6, ceilingY - top, 1.6);
+    for (const p of localTips(obj, { cell: width * 0.011, reach: 2, minR: width * 0.12, band: [0.05, 0.72] })) {
+      ctx.lights.addFlame(ctx.room, V(p.x, p.y + width * 0.018, p.z), 0.05);
+    }
+    ctx.lights.addSource(ctx.room, V(x, bottom + hgt * 0.35, z), { color: 0xffb060, intensity, range, flicker: 0.05, bias: 4 });
+    return;
+  }
   // chain
   b.put(G.rod(), m.oldGold, x, (ceilingY + y) / 2 + 0.5, z, 0, 0, 0, 1, ceilingY - y - 1, 1);
   b.put(G.ball(), m.gold, x, y, z, 0, 0, 0, 0.18, 0.28, 0.18);
@@ -46,46 +63,63 @@ export function chandelier(ctx, x, z, ceilingY, { radius = 1.6, tiers = 2, drop 
       const cx = x + Math.cos(a) * r, cz = z + Math.sin(a) * r;
       b.put(G.cup(), m.gold, cx, ty + 0.03, cz);
       candle(ctx, cx, ty + 0.05, cz, { tall: 0.16 });
-      // crystal drops
-      const da = a + Math.PI / n;
-      b.put(G.drop(), m.crystal, x + Math.cos(da) * r, ty - 0.18, z + Math.sin(da) * r, 0, 0, 0, 1, 1.8, 1);
-      b.put(G.drop(), m.crystal, x + Math.cos(da) * r, ty - 0.36, z + Math.sin(da) * r, 0, 0, 0, 0.6, 1.4, 0.6);
-    }
-    // spokes
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      b.put(G.rod(), m.gold, x + Math.cos(a) * r / 2, ty - 0.05, z + Math.sin(a) * r / 2, -a, 0, Math.PI / 2, 1, r, 1);
-    }
-  }
-  // dangling crystal strands
-  for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * Math.PI * 2;
-    for (let k = 0; k < 4; k++) {
-      b.put(G.drop(), m.crystal, x + Math.cos(a) * 0.35, y - 0.25 - k * 0.14, z + Math.sin(a) * 0.35, 0, 0, 0, 0.7, 1.3, 0.7);
     }
   }
   ctx.lights.addSource(ctx.room, V(x, y - 0.4, z), { color: 0xffb060, intensity, range, flicker: 0.05, bias: 4 });
 }
 
+// Candles on a model: flames from its flame mesh, or the tops of its candles.
+function lightCandles(ctx, obj, size = 0.045) {
+  const flames = blobs(obj, /flame/i, 0.01);
+  if (flames.length) {
+    hideMaterial(obj, /flame/i);
+    for (const f of flames) ctx.lights.addFlame(ctx.room, f.centre, size);
+    return flames.length;
+  }
+  const candles = blobs(obj, /candle/i, 0.01).filter((c) => c.n > 6);
+  for (const c of candles) ctx.lights.addFlame(ctx.room, V(c.top.x, c.top.y + 0.035, c.top.z), size);
+  return candles.length;
+}
+
+// A turned, gilded torchère stand for floor candelabra.
+function standGeometry(h) {
+  return P('stand-' + h.toFixed(2), () => {
+    const pr = [[0, 0], [0.2, 0], [0.21, 0.03], [0.16, 0.06], [0.1, 0.12], [0.06, 0.2], [0.075, 0.26], [0.04, 0.32],
+      [0.035, h * 0.45], [0.06, h * 0.5], [0.035, h * 0.55], [0.03, h - 0.12], [0.07, h - 0.06], [0.1, h - 0.02], [0.1, h], [0, h]];
+    return new THREE.LatheGeometry(pr.map(([r, y]) => new THREE.Vector2(r, y)), 24);
+  });
+}
+
 export function candelabra(ctx, x, z, { y = 0, arms = 5, height = 1.6, intensity = 4, range = 7, floor = true } = {}) {
   const m = materials();
   const b = ctx.b;
+  const node = arms >= 5 ? 'brass_candleholder_03' : 'brass_candleholder_02';
+  const size = floor ? 0.62 : Math.min(0.62, height + 0.15);
+  const top = floor ? y + Math.max(0.6, height - size * 0.75) : y;
+  if (cloneModel('brass_candleholders', { node })) {
+    if (floor) b.add(standGeometry(top - y), m.oldGold, mtx(x, y, z));
+    const obj = place(ctx, 'brass_candleholders', x, top, z, 0, { height: size }, { node });
+    lightCandles(ctx, obj);
+    ctx.lights.addSource(ctx.room, V(x, top + size + 0.15, z), { intensity, range, flicker: 0.1 });
+    if (floor) addCollider(x - 0.22, z - 0.22, x + 0.22, z + 0.22, { tall: false });
+    return;
+  }
   if (floor) {
     b.put(G.cyl(), m.oldGold, x, y + 0.03, z, 0, 0, 0, 0.22, 0.06, 0.22);
     b.put(G.cone(), m.oldGold, x, y + 0.2, z, 0, 0, 0, 0.12, 0.3, 0.12);
   }
   b.put(G.rod(), m.oldGold, x, y + height / 2, z, 0, 0, 0, 1.2, height, 1.2);
-  const top = y + height;
+  const t0 = y + height;
   const span = 0.18 + arms * 0.04;
-  b.put(G.rod(), m.oldGold, x, top, z, 0, 0, Math.PI / 2, 1, span * 2, 1);
+  b.put(G.rod(), m.oldGold, x, t0, z, 0, 0, Math.PI / 2, 1, span * 2, 1);
   for (let i = 0; i < arms; i++) {
     const t = arms === 1 ? 0 : i / (arms - 1) - 0.5;
     const cx = x + t * span * 2;
-    const cy = top + (arms > 1 ? (0.5 - Math.abs(t)) * 0.18 : 0);
+    const cy = t0 + (arms > 1 ? (0.5 - Math.abs(t)) * 0.18 : 0);
     b.put(G.cup(), m.gold, cx, cy + 0.02, z);
     candle(ctx, cx, cy + 0.04, z, { tall: 0.22 });
   }
-  ctx.lights.addSource(ctx.room, V(x, top + 0.3, z), { intensity, range, flicker: 0.1 });
+  ctx.lights.addSource(ctx.room, V(x, t0 + 0.3, z), { intensity, range, flicker: 0.1 });
   if (floor) addCollider(x - 0.2, z - 0.2, x + 0.2, z + 0.2, { tall: false });
 }
 
@@ -93,6 +127,16 @@ export function sconce(ctx, x, y, z, ry, { intensity = 2.5, range = 6, light = t
   const m = materials();
   const b = ctx.b;
   const fx = Math.sin(ry), fz = Math.cos(ry);
+  if (cloneModel('brass_candleholders', { node: 'brass_candleholder_02' })) {
+    // backplate, scrolled bracket and a three-branch brass candleholder
+    b.add(P('sconcePlate', () => new THREE.CylinderGeometry(0.09, 0.11, 0.035, 20).rotateX(Math.PI / 2)), m.oldGold, mtx(x + fx * 0.02, y, z + fz * 0.02, 0, ry, 0));
+    b.add(P('sconceArm', () => new THREE.TorusGeometry(0.1, 0.014, 6, 16, Math.PI).rotateY(Math.PI / 2)), m.oldGold, mtx(x + fx * 0.1, y - 0.04, z + fz * 0.1, 0, ry, 0));
+    b.add(P('sconceCup', () => new THREE.CylinderGeometry(0.07, 0.035, 0.05, 16)), m.oldGold, mtx(x + fx * 0.2, y - 0.12, z + fz * 0.2, 0, ry, 0));
+    const obj = place(ctx, 'brass_candleholders', x + fx * 0.2, y - 0.1, z + fz * 0.2, ry, { height: 0.36 }, { node: 'brass_candleholder_02' });
+    lightCandles(ctx, obj, 0.04);
+    if (light) ctx.lights.addSource(ctx.room, V(x + fx * 0.45, y + 0.35, z + fz * 0.45), { intensity, range, flicker: 0.1 });
+    return;
+  }
   b.put(G.box(), m.oldGold, x, y, z, ry, 0, 0, 0.12, 0.3, 0.04);
   for (const s of [-1, 1]) {
     const cx = x + fx * 0.18 + Math.cos(ry) * s * 0.14;
@@ -169,9 +213,14 @@ export function table(ctx, x, z, ry, { w = 2, d = 1, h = 0.78, mat, cloth = fals
   addCollider(x - hw, z - hd, x + hw, z + hd, { tall: false });
 }
 
-export function chair(ctx, x, z, ry, { mat } = {}) {
+export function chair(ctx, x, z, ry, { mat, kind } = {}) {
   const m = materials();
   const b = ctx.b;
+  const id = kind || (mat === m.leather ? 'dining_chair_02' : 'GreenChair_01');
+  if (place(ctx, id, x, 0, z, ry, {})) {
+    addCollider(x - 0.3, z - 0.3, x + 0.3, z + 0.3, { tall: false });
+    return;
+  }
   const fab = mat || m.velvet;
   const c = Math.cos(ry), s = Math.sin(ry);
   const loc = (lx, lz) => [x + lx * c + lz * s, z - lx * s + lz * c];
@@ -186,10 +235,16 @@ export function chair(ctx, x, z, ry, { mat } = {}) {
   addCollider(x - 0.3, z - 0.3, x + 0.3, z + 0.3, { tall: false });
 }
 
-export function sofa(ctx, x, z, ry, { w = 2.2 } = {}) {
+export function sofa(ctx, x, z, ry, { w = 2.2, kind = 'Sofa_01' } = {}) {
   const m = materials();
   const b = ctx.b;
   const c = Math.cos(ry), s = Math.sin(ry);
+  if (place(ctx, kind, x, 0, z, ry, { width: Math.min(w, 2.0) })) {
+    const hw = Math.abs(c) * w / 2 + Math.abs(s) * 0.4;
+    const hd = Math.abs(s) * w / 2 + Math.abs(c) * 0.4;
+    addCollider(x - hw, z - hd, x + hw, z + hd, { tall: false });
+    return;
+  }
   const loc = (lx, lz) => [x + lx * c + lz * s, z - lx * s + lz * c];
   b.add(worldBox(w, 0.45, 0.85, 1), m.velvet, mtx(x, 0.3, z, 0, ry, 0));
   const [bx, bz] = loc(0, -0.35);
@@ -214,6 +269,29 @@ export function painting(ctx, x, y, z, ry, opts, { w = 1.3, h = 1.7 } = {}) {
   const m = materials();
   const b = ctx.b;
   const fx = Math.sin(ry), fz = Math.cos(ry);
+  const portraitFormat = h >= w;
+  const id = portraitFormat ? 'fancy_picture_frame_02' : 'fancy_picture_frame_01';
+  const frame = cloneModel(id);
+  if (frame) {
+    // Carved giltwood frame (scanned); stretch it to the canvas and hang the portrait in it.
+    const box = bounds(frame).getSize(new THREE.Vector3());
+    const border = portraitFormat ? 1.22 : 1.18;
+    const sx = (w * border) / box.x, sy = (h * border) / box.y;
+    frame.children[0].scale.multiply(new THREE.Vector3(sx, sy, (sx + sy) / 2));
+    frame.traverse((o) => {
+      if (o.isMesh && /canvas/i.test(o.material.name)) o.material = portraitMaterial(opts);
+    });
+    frame.rotation.y = ry;
+    frame.updateMatrixWorld(true);
+    const bb = bounds(frame);
+    const c = bb.getCenter(new THREE.Vector3());
+    let px = x - c.x, pz = z - c.z;
+    if (Math.round(fx)) px = x - (fx > 0 ? bb.min.x : bb.max.x);
+    if (Math.round(fz)) pz = z - (fz > 0 ? bb.min.z : bb.max.z);
+    frame.position.set(px + fx * 0.02, y - c.y, pz + fz * 0.02);
+    ctx.group.add(frame);
+    return;
+  }
   b.add(worldBox(w + 0.24, h + 0.24, 0.08, 1), m.gold, mtx(x + fx * 0.04, y, z + fz * 0.04, 0, ry, 0));
   b.add(worldBox(w + 0.08, h + 0.08, 0.1, 1), m.blackWood, mtx(x + fx * 0.05, y, z + fz * 0.05, 0, ry, 0));
   const plane = new THREE.PlaneGeometry(w, h);
@@ -247,6 +325,14 @@ export function fireplace(ctx, x, z, ry, { w = 2.6, h = 2.0 } = {}) {
   for (let i = 0; i < 7; i++) {
     const [fx2, fz2] = loc((Math.random() - 0.5) * (w - 1.3), 0.32);
     ctx.lights.addFlame(ctx.room, V(fx2, 0.32 + Math.random() * 0.2, fz2), 0.16 + Math.random() * 0.08);
+  }
+  // on the mantel: a clock between two candlesticks
+  const [kx, kz] = loc(0, 0.42);
+  place(ctx, 'mantel_clock_01', kx, h + 0.42, kz, ry, { width: 0.55 });
+  for (const sx of [-1, 1]) {
+    const [cx, cz] = loc(sx * (w / 2 - 0.15), 0.42);
+    const o = place(ctx, 'brass_candleholders', cx, h + 0.42, cz, ry, { height: 0.42 }, { node: 'brass_candleholder_02' });
+    if (o) lightCandles(ctx, o, 0.035);
   }
   // hearth slab
   const [hx, hz] = loc(0, 0.75);
@@ -294,12 +380,16 @@ export function banner(ctx, x, y, z, ry, { w = 1.4, h = 4.2 } = {}) {
   ctx.b.put(G.rod(), m.gold, x + fx * 0.08, y + h / 2 + 0.05, z + fz * 0.08, ry, 0, Math.PI / 2, 1.2, w + 0.3, 1.2);
 }
 
-export function bust(ctx, x, z, { mat } = {}) {
+export function bust(ctx, x, z, { mat, ry = 0 } = {}) {
   const m = materials();
   const b = ctx.b;
   const marble = mat || m.marbleWhite;
   b.add(worldBox(0.5, 1.1, 0.5, 1), m.marbleBlack, mtx(x, 0.55, z));
   b.add(worldBox(0.6, 0.08, 0.6, 1), m.oldGold, mtx(x, 1.12, z));
+  if (place(ctx, 'marble_bust_01', x, 1.16, z, ry, { height: 0.62 })) {
+    addCollider(x - 0.3, z - 0.3, x + 0.3, z + 0.3, { tall: false });
+    return;
+  }
   b.put(G.ball(), marble, x, 1.32, z, 0, 0, 0, 0.26, 0.16, 0.16);
   b.put(G.cyl(), marble, x, 1.48, z, 0, 0, 0, 0.06, 0.15, 0.06);
   b.put(G.ball(), marble, x, 1.66, z, 0, 0, 0, 0.12, 0.15, 0.13);
@@ -307,22 +397,22 @@ export function bust(ctx, x, z, { mat } = {}) {
 }
 
 export function owl(ctx, x, y, z, ry = 0, scale = 1) {
-  const m = materials();
-  const b = ctx.b;
-  const s = scale;
-  b.put(G.ball(), m.oldGold, x, y + 0.32 * s, z, ry, 0, 0, 0.2 * s, 0.32 * s, 0.18 * s);
-  b.put(G.ball(), m.oldGold, x, y + 0.7 * s, z, ry, 0, 0, 0.17 * s, 0.15 * s, 0.15 * s);
-  const fx = Math.sin(ry), fz = Math.cos(ry), c = Math.cos(ry), sn = Math.sin(ry);
-  for (const sx of [-1, 1]) {
-    b.put(G.ball(), m.gold, x + c * sx * 0.07 * s + fx * 0.12 * s, y + 0.72 * s, z - sn * sx * 0.07 * s + fz * 0.12 * s, 0, 0, 0, 0.055 * s);
-    b.put(G.cone(), m.oldGold, x + c * sx * 0.1 * s, y + 0.86 * s, z - sn * sx * 0.1 * s, ry, 0, sx * -0.3, 0.04 * s, 0.12 * s, 0.04 * s);
-  }
+  // the Order's gilded owl, a sculpted statuette on a branch
+  const mesh = new THREE.Mesh(owlGeometry(), gildedMaterial());
+  mesh.position.set(x, y, z);
+  mesh.rotation.y = ry;
+  mesh.scale.setScalar(scale);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  (ctx.group || ctx).add(mesh);
 }
 
 export function pedestalOwl(ctx, x, z, ry = 0) {
   const m = materials();
-  ctx.b.add(worldBox(0.6, 1.2, 0.6, 1), m.marbleBlack, mtx(x, 0.6, z));
-  owl(ctx, x, 1.2, z, ry, 1.1);
+  ctx.b.add(worldBox(0.56, 1.1, 0.56, 1), m.marbleBlack, mtx(x, 0.55, z));
+  ctx.b.add(worldBox(0.64, 0.06, 0.64, 1), m.oldGold, mtx(x, 1.13, z));
+  ctx.b.add(worldBox(0.64, 0.08, 0.64, 1), m.oldGold, mtx(x, 0.04, z));
+  owl(ctx, x, 1.16, z, ry, 1.25);
   addCollider(x - 0.32, z - 0.32, x + 0.32, z + 0.32, { tall: false });
 }
 
@@ -373,6 +463,14 @@ export function velvetRope(ctx, x0, z0, x1, z1) {
 export function suitOfArmor(ctx, x, z, ry) {
   const m = materials();
   const b = ctx.b;
+  if (cloneModel('gothic_statue')) {
+    // An enthroned, gilded king on a black plinth (see EXAMINE.armour).
+    b.add(worldBox(1.3, 0.5, 1.2, 1), m.marbleBlack, mtx(x, 0.25, z, 0, ry, 0));
+    b.add(worldBox(1.36, 0.05, 1.26, 1), m.oldGold, mtx(x, 0.5, z, 0, ry, 0));
+    place(ctx, 'gothic_statue', x, 0.52, z, ry, { height: 1.55 });
+    addCollider(x - 0.65, z - 0.6, x + 0.65, z + 0.6, { tall: false });
+    return;
+  }
   b.add(worldBox(0.7, 0.2, 0.7, 1), m.marbleBlack, mtx(x, 0.1, z));
   b.put(G.cyl8(), m.iron, x, 0.75, z, ry, 0, 0, 0.18, 1.0, 0.14);
   b.put(G.cyl8(), m.iron, x, 1.4, z, ry, 0, 0, 0.26, 0.6, 0.18);
@@ -408,6 +506,11 @@ export function globe(ctx, x, z) {
 
 export function deskLamp(ctx, x, y, z) {
   const m = materials();
+  if (place(ctx, 'vintage_oil_lamp', x, y, z, 0, { height: 0.55 })) {
+    ctx.lights.addFlame(ctx.room, V(x, y + 0.27, z), 0.03);
+    ctx.lights.addSource(ctx.room, V(x, y + 0.35, z), { color: 0xffc070, intensity: 2.2, range: 4.5, flicker: 0.04 });
+    return;
+  }
   ctx.b.put(G.cyl(), m.brass, x, y + 0.02, z, 0, 0, 0, 0.09, 0.04, 0.09);
   ctx.b.put(G.rod(), m.brass, x, y + 0.2, z, 0, 0, 0, 1, 0.36, 1);
   ctx.b.put(G.ball(), m.green, x, y + 0.42, z, 0, 0, 0, 0.2, 0.08, 0.1);

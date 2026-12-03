@@ -4,6 +4,7 @@ import { Batcher, worldBox, worldPlane, mtx, P } from './builder.js';
 import { materials } from './materials.js';
 import { addCollider, addOccluder } from './collision.js';
 import * as F from './props.js';
+import { place as placeModel } from './models.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const WALL_T = 0.3;
@@ -17,7 +18,7 @@ export const ROOMS = {
   archive: { name: 'The Counting House', x0: 8, x1: 20, z0: -7, z1: 5, h: 5.5, floor: 'stoneFloor', floorTile: 4, wall: 'panel', wallTile: 1.6, restricted: true, fog: 0.04 },
   vault: { name: 'The Vault', x0: 20, x1: 24, z0: -4, z1: 2, h: 3.6, floor: 'stoneFloor', floorTile: 3, wall: 'vaultSteel', restricted: true, fog: 0.03 },
   sanctum: { name: 'The Sanctum of the Eye', x0: -7, x1: 7, z0: -45, z1: -29, h: 12, floor: 'stoneFloor', floorTile: 3, wall: 'stoneWall', wallTile: 4, ceiling: 'stoneWall', restricted: true, fog: 0.05, fogColor: 0x0c0204 },
-  crypt: { name: 'The Crypt', x0: 52, x1: 68, z0: -46, z1: -30, h: 4.6, floor: 'stoneFloor', floorTile: 3, wall: 'stoneWall', wallTile: 3, ceiling: 'stoneWall', restricted: true, fog: 0.07, fogColor: 0x020404 },
+  crypt: { name: 'The Crypt', x0: 52, x1: 68, z0: -46, z1: -30, h: 4.6, floor: 'flagstone', floorTile: 3, wall: 'stoneWall', wallTile: 3, ceiling: 'stoneWall', restricted: true, fog: 0.07, fogColor: 0x020404 },
 };
 
 // axis 'z': wall perpendicular to z at z=at, door centred on x=pos.
@@ -216,11 +217,32 @@ function mirror(ctx, R, side, u, y, w, h) {
   const m = materials();
   const p = wallPoint(R, side, u, 0);
   const fx = Math.sin(p.ry), fz = Math.cos(p.ry);
+  // Scanned gilt pier mirror, stretched to the pier between the columns.
+  if (placeModel(ctx, 'ornate_mirror_01', p.x, y, p.z, p.ry, { height: h + 0.4 }, { anchor: 'wall' })) return;
   ctx.b.add(worldBox(w + 0.3, h + 0.3, 0.08, 1), m.gold, mtx(p.x + fx * 0.04, y, p.z + fz * 0.04, 0, p.ry, 0));
   ctx.b.add(new THREE.PlaneGeometry(w, h), m.mirror, mtx(p.x + fx * 0.085, y, p.z + fz * 0.085, 0, p.ry, 0));
 }
 
 // --------------------------------------------------------- furnishing
+
+// A scanned model standing on the floor (or on `y`), with a collider.
+function prop(ctx, id, x, z, ry, size, { y = 0, solid = true, tall = false, node } = {}) {
+  const o = placeModel(ctx, id, x, y, z, ry, size, { node });
+  if (o && solid) {
+    const bb = new THREE.Box3().setFromObject(o);
+    addCollider(bb.min.x - 0.04, bb.min.z - 0.04, bb.max.x + 0.04, bb.max.z + 0.04, { tall });
+  }
+  return o;
+}
+
+// A model against a wall: `depth` is how far its centre stands out.
+function wallProp(ctx, R, side, u, depth, id, size, opts) {
+  const p = wallPoint(R, side, u, depth);
+  return prop(ctx, id, p.x, p.z, p.ry, size, opts);
+}
+
+// Top surface height of a placed model.
+const topOf = (o) => (o ? new THREE.Box3().setFromObject(o).max.y : 0);
 
 function furnishFoyer(ctx) {
   const R = ROOMS.foyer;
@@ -274,6 +296,20 @@ function furnishFoyer(ctx) {
   F.painting(ctx, pf.x, 3.6, pf.z, pf.ry, { seed: 101, coat: '#0f0f14', hair: '#ddd6c8', wig: true, sash: '#6a0a10' }, { w: 1.4, h: 1.9 });
   const pf2 = wallPoint(R, 'n', 5.2);
   F.painting(ctx, pf2.x, 3.6, pf2.z, pf2.ry, { seed: 102, coat: '#2a0a10', hair: '#2a1a10', long: true, collar: '#e8e0d0', bg: '#2a2014' }, { w: 1.4, h: 1.9 });
+  wallProp(ctx, R, 'e', 3.3, 0.26, 'vintage_grandfather_clock_01', { height: 2.35 }, { tall: true });
+  for (const [u, vase] of [[-5.2, 'antique_ceramic_vase_01'], [5.2, 'brass_vase_01']]) {
+    const c = wallProp(ctx, R, 'n', u, 0.31, 'ClassicConsole_01', { width: 1.5 });
+    const p = wallPoint(R, 'n', u, 0.31);
+    if (c) {
+      placeModel(ctx, vase, p.x - 0.35 * Math.sign(u), topOf(c), p.z, 0.3, { height: vase === 'brass_vase_01' ? 0.5 : 0.42 });
+      placeModel(ctx, 'brass_candleholders', p.x + 0.4 * Math.sign(u), topOf(c), p.z, 0, { height: 0.34 }, { node: 'brass_candleholder_01' });
+    }
+  }
+  const cw = wallProp(ctx, R, 'w', 3.3, 0.31, 'GothicCommode_01', { width: 1.2 });
+  if (cw) {
+    const p = wallPoint(R, 'w', 3.3, 0.31);
+    placeModel(ctx, 'mantel_clock_01', p.x, topOf(cw), p.z, p.ry, { width: 0.34 });
+  }
 }
 
 function furnishBallroom(ctx) {
@@ -316,11 +352,17 @@ function furnishBallroom(ctx) {
     const x = sx * 5.8;
     F.table(ctx, x, -8.4, 0, { w: 3.4, d: 1.0, h: 0.9, cloth: true });
     F.candelabra(ctx, x, -8.4, { y: 0.9, arms: 5, height: 0.6, floor: false, intensity: 3.5 });
-    for (let i = 0; i < 6; i++) {
-      const gx = x - 1.4 + i * 0.56;
-      if (Math.abs(gx - x) < 0.3) continue;
-      b.put(P('decanter', () => new THREE.CylinderGeometry(0.06, 0.09, 0.3, 10)), m.crystal, gx, 1.05, -8.3 + (i % 2) * 0.2);
-      b.put(P('fruit', () => new THREE.SphereGeometry(0.05, 8, 6)), m.redWax, gx + 0.15, 0.95, -8.6);
+    const top = 0.92;
+    if (placeModel(ctx, 'wine_bottles_01', x - 1.15, top, -8.35, 0.2, { width: 0.5 })) {
+      placeModel(ctx, 'brass_goblets', x - 0.55, top, -8.45, -0.3, { width: 0.36 });
+      placeModel(ctx, 'brass_goblets', x + 0.55, top, -8.4, 1.2, { width: 0.36 });
+      placeModel(ctx, 'tea_set_01', x + 1.15, top, -8.3, 0.15, { width: 0.6 });
+    } else {
+      for (let i = 0; i < 6; i++) {
+        const gx = x - 1.4 + i * 0.56;
+        if (Math.abs(gx - x) < 0.3) continue;
+        b.put(P('decanter', () => new THREE.CylinderGeometry(0.06, 0.09, 0.3, 10)), m.crystal, gx, 1.05, -8.3 + (i % 2) * 0.2);
+      }
     }
   }
   // seating between columns
@@ -329,7 +371,13 @@ function furnishBallroom(ctx) {
       F.sofa(ctx, sx * 7.4, z, -sx * Math.PI / 2, { w: 2.0 });
     }
   }
-  for (const [x, z] of [[-4, -16], [4, -20], [-4, -20], [4, -16]]) void x, void z;
+  // a card table in the north-east corner
+  const t = prop(ctx, 'round_wooden_table_01', 7.3, -26.6, 0, { width: 0.95 });
+  if (t) {
+    placeModel(ctx, 'chess_set', 7.3, topOf(t), -26.6, 0.4, { width: 0.42 });
+    prop(ctx, 'ArmChair_01', 6.2, -26.6, Math.PI / 2, { width: 0.85 });
+    prop(ctx, 'ArmChair_01', 8.4, -26.6, -Math.PI / 2, { width: 0.85 });
+  }
 }
 
 function furnishLibrary(ctx) {
@@ -381,6 +429,13 @@ function furnishLibrary(ctx) {
   F.globe(ctx, -12.6, -15.5);
   F.rug(ctx, -17, -17.5, 5.5, 9, 0, m.rug);
   F.pedestalOwl(ctx, -21.6, -18);
+  const ct = prop(ctx, 'gothic_coffee_table', -17, -25.0, 0, { width: 1.0 }, { tall: false });
+  if (ct) {
+    prop(ctx, 'sofa_02', -17, -23.85, Math.PI, { width: 1.9 });
+    placeModel(ctx, 'book_encyclopedia_set_01', -17.25, topOf(ct), -25.0, 0.5, { width: 0.4 });
+    placeModel(ctx, 'brass_candleholders', -16.7, topOf(ct), -25.05, 0, { height: 0.26 }, { node: 'brass_candleholder_01' });
+  }
+  placeModel(ctx, 'book_encyclopedia_set_01', -17.7, 0.81, -14.85, 0.08, { width: 0.42 });
 }
 
 function furnishStudy(ctx) {
@@ -419,6 +474,13 @@ function furnishStudy(ctx) {
     const p = wallPoint(R, 'e', u);
     F.sconce(ctx, p.x, 2.5, p.z, p.ry, { intensity: 2 });
   }
+  wallProp(ctx, R, 'n', -18.3, 0.36, 'vintage_cabinet_01', { width: 1.9 }, { tall: true });
+  const cm = wallProp(ctx, R, 'e', -3.2, 0.31, 'GothicCommode_01', { width: 1.2 });
+  if (cm) {
+    const p = wallPoint(R, 'e', -3.2, 0.31);
+    placeModel(ctx, 'antique_ceramic_vase_01', p.x, topOf(cm), p.z - 0.3, 0, { height: 0.4 });
+    placeModel(ctx, 'horse_statue_01', p.x, topOf(cm), p.z + 0.25, p.ry, { height: 0.32 });
+  }
 }
 
 function furnishGallery(ctx) {
@@ -456,6 +518,15 @@ function furnishGallery(ctx) {
   F.candelabra(ctx, 11.6, -27.9, { intensity: 4 });
   F.candelabra(ctx, 15.4, -27.9, { intensity: 4 });
   F.pedestalOwl(ctx, 13.5, -18, Math.PI / 2);
+  const s = wallPoint(R, 's', 13.5);
+  placeModel(ctx, 'lion_head', s.x, 3.9, s.z, s.ry, { height: 0.5 }, { anchor: 'wall' });
+  for (const z of [-11, -25]) {
+    const p = wallPoint(R, 'e', z, 0.5);
+    b.add(worldBox(0.5, 0.9, 0.5, 1), m.marbleBlack, mtx(p.x, 0.45, p.z));
+    b.add(worldBox(0.56, 0.05, 0.56, 1), m.oldGold, mtx(p.x, 0.92, p.z));
+    if (!placeModel(ctx, z < -20 ? 'antique_ceramic_vase_01' : 'brass_vase_01', p.x, 0.945, p.z, 0, { height: 0.6 })) continue;
+    addCollider(p.x - 0.3, p.z - 0.3, p.x + 0.3, p.z + 0.3, { tall: false });
+  }
 }
 
 function furnishArchive(ctx) {
@@ -482,6 +553,8 @@ function furnishArchive(ctx) {
   ctx.b.add(worldBox(0.3, 0.4, 3.2, 1), m.iron, mtx(p.x - 0.15, 3.0, -1));
   F.sconce(ctx, p.x, 2.6, -3.2, p.ry, { intensity: 2.2 });
   F.sconce(ctx, p.x, 2.6, 1.2, p.ry, { intensity: 2.2, light: false });
+  prop(ctx, 'treasure_chest', 18.8, -5.45, -Math.PI / 2 + 0.15, { width: 0.95 });
+  wallProp(ctx, R, 'e', 2.9, 0.6, 'GothicCabinet_01', { width: 1.6 }, { tall: true });
 }
 
 function furnishVault(ctx) {
@@ -548,11 +621,13 @@ function furnishSanctum(ctx) {
   }
   // the stair to the crypt: iron gate in the east niche
   const gx = R.x1 - WALL_T - 0.05;
-  for (let i = 0; i < 9; i++) {
-    b.put(P('rod'), m.iron, gx, 1.55, -43.3 + i * 0.2, 0, 0, 0, 1.4, 3.1, 1.4);
+  if (!placeModel(ctx, 'large_iron_gate', gx, 0, -42.5, -Math.PI / 2, { width: 1.85, height: 3.15, stretch: true })) {
+    for (let i = 0; i < 9; i++) {
+      b.put(P('rod'), m.iron, gx, 1.55, -43.3 + i * 0.2, 0, 0, 0, 1.4, 3.1, 1.4);
+    }
+    b.add(worldBox(0.08, 0.1, 1.9, 1), m.iron, mtx(gx, 3.05, -42.5));
+    b.add(worldBox(0.08, 0.1, 1.9, 1), m.iron, mtx(gx, 1.5, -42.5));
   }
-  b.add(worldBox(0.08, 0.1, 1.9, 1), m.iron, mtx(gx, 3.05, -42.5));
-  b.add(worldBox(0.08, 0.1, 1.9, 1), m.iron, mtx(gx, 1.5, -42.5));
   // a stair descending into darkness beyond the gate
   for (let i = 0; i < 8; i++) {
     const top = -0.2 * (i + 1);
@@ -599,6 +674,15 @@ function furnishCrypt(ctx) {
   ctx.lights.addSource(ctx.room, V(bx, 1.6, bz + 0.6), { intensity: 6, range: 7, flicker: 0.12, bias: 3 });
   // chains on the wall
   for (let i = 0; i < 10; i++) b.put(P('link'), m.iron, R.x0 + WALL_T + 0.05, 2.4 - i * 0.07, bz + 0.3, Math.PI / 2, 0, i % 2 ? Math.PI / 2 : 0, 2);
+  // iron lanterns hung between the pillars
+  for (const [x, z, lit] of [[58, -36, true], [62, -40, false], [62, -36, false]]) {
+    const o = placeModel(ctx, 'lantern_chandelier_01', x, R.h - 0.6, z, 0.4, { height: 0.9 }, { anchor: 'hang' });
+    if (!o) break;
+    b.put(P('rod'), m.iron, x, R.h - 0.3, z, 0, 0, 0, 0.6, 0.62, 0.6);
+    const c = new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3());
+    ctx.lights.addFlame(ctx.room, V(c.x, c.y - 0.05, c.z), 0.05);
+    if (lit) ctx.lights.addSource(ctx.room, V(c.x, c.y - 0.2, c.z), { intensity: 2.4, range: 7, flicker: 0.1 });
+  }
   // torches
   for (const [side, u] of [['e', -33], ['w', -36], ['n', 60], ['e', -38.4]]) {
     const p = wallPoint(R, side, u);
@@ -639,7 +723,7 @@ export function buildWorld(scene, lights) {
     g.name = id;
     scene.add(g);
     roomGroups[id] = g;
-    const ctx = { b: new Batcher(), room: id, lights };
+    const ctx = { b: new Batcher(), room: id, lights, group: g };
     buildShell(id, ROOMS[id], ctx);
     furnish[id](ctx);
     ctx.b.finalize(g);

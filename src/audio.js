@@ -398,7 +398,7 @@ export class AudioEngine {
     if (!this.enabled) return;
     const t = this.ctx.currentTime;
     const soft = mode === 'sneak' ? 0.35 : mode === 'hurry' ? 1.3 : 0.8;
-    if (surface === 'marble' || surface === 'stoneFloor') {
+    if (surface === 'marble' || surface === 'stoneFloor' || surface === 'flagstone') {
       this.noiseBurst(t, { freq: 2400 + Math.random() * 600, q: 2.5, dur: 0.06, vol: 0.09 * soft });
       this.noiseBurst(t, { freq: 260, q: 1.5, dur: 0.09, vol: 0.12 * soft });
     } else {

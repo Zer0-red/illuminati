@@ -1,11 +1,15 @@
-// Bloom for candle flames, then a film-like grade: vignette, grain, slight
-// chromatic fringe, and a red pulse that rises with suspicion.
+// Multisampled scene render, ground-truth ambient occlusion, a shallow depth
+// of field for conversations, bloom for candle flames, then a film-like grade:
+// vignette, grain, slight chromatic fringe, and a red pulse with suspicion.
+// 'high' quality runs everything; 'balanced' drops the AO, DoF and MSAA.
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 
 const GradeShader = {
   uniforms: {
@@ -69,10 +73,20 @@ const GradeShader = {
   `,
 };
 
-export function createComposer(renderer, scene, camera) {
+export function createComposer(renderer, scene, camera, quality = 'high') {
   const size = renderer.getSize(new THREE.Vector2());
-  const composer = new EffectComposer(renderer);
+  const target = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: quality === 'high' ? 4 : 0 });
+  const composer = new EffectComposer(renderer, target);
   composer.addPass(new RenderPass(scene, camera));
+  const ao = new GTAOPass(scene, camera, size.x, size.y);
+  ao.blendIntensity = 0.85;
+  ao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.5, thickness: 1.2, scale: 1.0, samples: 12, distanceFallOff: 1.0 });
+  ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+  ao.enabled = quality === 'high';
+  composer.addPass(ao);
+  const dof = new BokehPass(scene, camera, { focus: 2.5, aperture: 0.004, maxblur: 0.008 });
+  dof.enabled = false;
+  composer.addPass(dof);
   const bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.6, 0.5, 0.9);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
@@ -82,10 +96,27 @@ export function createComposer(renderer, scene, camera) {
     composer,
     bloom,
     grade,
+    ao,
+    dof,
+    quality,
     setSize(w, h, pr) {
       composer.setPixelRatio(pr);
       composer.setSize(w, h);
       grade.uniforms.resolution.value.set(w * pr, h * pr);
+    },
+    // Focus on a point (a speaker) for a shallow, filmic depth of field.
+    focusOn(dist) {
+      const on = this.quality === 'high' && dist > 0;
+      dof.enabled = on;
+      if (on) dof.uniforms.focus.value += (dist - dof.uniforms.focus.value) * 0.2;
+    },
+    setQuality(q) {
+      this.quality = q;
+      ao.enabled = q === 'high';
+      if (q !== 'high') dof.enabled = false;
+      composer.renderTarget1.samples = composer.renderTarget2.samples = q === 'high' ? 4 : 0;
+      composer.renderTarget1.dispose();
+      composer.renderTarget2.dispose();
     },
   };
 }

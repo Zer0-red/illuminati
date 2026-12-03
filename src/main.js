@@ -13,6 +13,7 @@ import { AudioEngine } from './audio.js';
 import { createComposer } from './postfx.js';
 import { UI } from './ui.js';
 import { materials } from './materials.js';
+import { A, loadAssets } from './assets.js';
 import { resolveCircle } from './collision.js';
 import { BACKGROUNDS, STAT_NAMES, LEVELS, ITEMS, CLUES, DIALOGUES, ENDINGS, EXAMINE, DOCS } from './story.js';
 import { clamp, damp, rollCheck } from './util.js';
@@ -118,7 +119,8 @@ class Game {
     this.player = new Player(scene);
     this.player.stepCallback = (p) => this.audio.footstep(ROOMS[p.room]?.floor, p.mode);
     this.rig = new CameraRig(camera);
-    this.post = createComposer(this.renderer, scene, camera);
+    const q = new URLSearchParams(location.search).get('quality') || localStorage.getItem('ordo-quality') || 'high';
+    this.post = createComposer(this.renderer, scene, camera, q === 'balanced' ? 'balanced' : 'high');
 
     // Loot on the vault pedestal.
     const m = materials();
@@ -161,6 +163,21 @@ class Game {
     win.position.set(-14.5, 2, 0);
     win.rotation.y = Math.PI / 2;
     env.add(win);
+    if (A.hdri) {
+      // A real interior HDRI, dimmed and warmed to candlelight, behind the
+      // candle glints — gives gold, glass and polish something true to reflect.
+      const src = A.hdri;
+      const d = src.image.data;
+      const tint = [0.55, 0.36, 0.22];
+      for (let i = 0; i < d.length; i += 4) {
+        const l = d[i] * 0.3 + d[i + 1] * 0.55 + d[i + 2] * 0.15;
+        for (let c = 0; c < 3; c++) d[i + c] = (d[i + c] * 0.35 + l * 0.65) * tint[c];
+      }
+      src.needsUpdate = true;
+      src.mapping = THREE.EquirectangularReflectionMapping;
+      env.children[0].visible = false;
+      env.background = src;
+    }
     this.scene.environment = pmrem.fromScene(env, 0.03).texture;
     this.scene.environmentIntensity = 0.55;
     pmrem.dispose();
@@ -191,6 +208,14 @@ class Game {
     $('btn-resume').addEventListener('click', () => this.setPaused(false));
     $('btn-journal').addEventListener('click', () => { this.setPaused(false); this.openJournal(); });
     $('btn-restart').addEventListener('click', () => location.reload());
+    const qBtn = $('btn-quality');
+    const showQ = () => { qBtn.textContent = `Graphics: ${this.post.quality === 'high' ? 'High' : 'Balanced'}`; };
+    showQ();
+    qBtn.addEventListener('click', () => {
+      this.post.setQuality(this.post.quality === 'high' ? 'balanced' : 'high');
+      try { localStorage.setItem('ordo-quality', this.post.quality); } catch { /* private mode */ }
+      showQ();
+    });
     $('btn-again').addEventListener('click', () => location.reload());
     $('volume').addEventListener('input', (e) => { if (this.audio.master) this.audio.master.gain.value = Number(e.target.value); });
   }
@@ -568,8 +593,8 @@ class Game {
     // foyer
     ex('front_doors', 0, 6.4, 'Try the front doors', 'front_doors', 1.6);
     ex('mosaic', 0, 0.4, 'Look at the floor', 'mosaic', 0.9);
-    ex('armour_l', -3.2, -5.4, 'Examine the armour', 'armour', 1.0);
-    ex('armour_r', 3.2, -5.4, 'Examine the armour', 'armour', 1.0);
+    ex('armour_l', -3.2, -5.2, 'Examine the statue', 'armour', 1.0);
+    ex('armour_r', 3.2, -5.2, 'Examine the statue', 'armour', 1.0);
     ex('p101', -5.2, -5.8, 'Examine the portrait', 'portrait_101', 1.3);
     ex('p102', 5.2, -5.8, 'Examine the portrait', 'portrait_102', 1.3);
     // ballroom
@@ -954,6 +979,8 @@ class Game {
     g.time.value = this.t;
     this.suspSmooth = damp(this.suspSmooth, this.state.suspicion / 100, 3, dt);
     g.suspicion.value = this.mode === 'ending' ? 0 : this.suspSmooth;
+    const f = this.rig.focus;
+    this.post.focusOn((this.mode === 'dialogue' || this.mode === 'scene') && f ? this.camera.position.distanceTo(f) : 0);
     this.post.composer.render(dt);
     input.endFrame();
   }
@@ -1218,5 +1245,9 @@ class Game {
   }
 }
 
-const game = new Game();
-window.__game = game;
+loadAssets((p) => {
+  $('loading').textContent = `Lighting the candles… ${Math.round(p * 100)}%`;
+}).then(() => {
+  const game = new Game();
+  window.__game = game;
+});

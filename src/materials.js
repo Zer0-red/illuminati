@@ -1,6 +1,7 @@
 // Shared material palette for the château.
 import * as THREE from 'three';
 import * as T from './textures.js';
+import { texView } from './assets.js';
 
 let M = null;
 
@@ -12,18 +13,40 @@ export function materials() {
   const panel = T.woodPanel();
   const coffer = T.plasterCoffer();
 
+  // Scanned PBR set (Poly Haven, CC0) or the procedural fallback.
+  // `col` is the colour map name; `rep` rescales the texture on world UVs.
+  const pbr = (id, { col = 'diff', rep = 1, rot = 0, normalScale = 1, ...o }, fallback) => {
+    const map = texView(id, col, rep, rot);
+    if (!map) return std(fallback);
+    const nor = texView(id, 'nor', rep, rot);
+    const rough = texView(id, 'rough', rep, rot);
+    const mat = std({ map, normalMap: nor, roughnessMap: rough, roughness: 1, ...o });
+    if (nor) mat.normalScale.setScalar(normalScale);
+    return mat;
+  };
+  const fabric = (id, col, color, sheenColor, o = {}, fallback = {}) => {
+    const map = texView(id, col, o.rep || 1);
+    if (!map) return std({ color, roughness: 0.9, ...fallback });
+    return new THREE.MeshPhysicalMaterial({
+      map, normalMap: texView(id, 'nor', o.rep || 1), color, roughness: 0.85, metalness: 0,
+      sheen: 1, sheenColor, sheenRoughness: 0.45, envMapIntensity: 0.4,
+    });
+  };
+
   M = {
-    marble: std({ map: T.marbleChecker(), roughness: 0.3, metalness: 0.0, envMapIntensity: 0.7 }),
-    parquet: std({ map: T.parquet(), roughness: 0.45, metalness: 0.0, envMapIntensity: 0.5 }),
-    stoneFloor: std({ map: stoneF.map, normalMap: stoneF.normal, roughness: 0.85, metalness: 0 }),
-    stoneWall: std({ map: stoneW.map, normalMap: stoneW.normal, roughness: 0.9, metalness: 0 }),
-    damaskRed: std({ map: T.damask(), roughness: 0.75, metalness: 0.05 }),
-    damaskGreen: std({ map: T.damask('#0c1a12', 'rgba(150,120,60,0.28)', 'damask-green'), roughness: 0.75 }),
-    damaskBlack: std({ map: T.damask('#120c0e', 'rgba(120,90,50,0.3)', 'damask-black'), roughness: 0.75 }),
-    panel: std({ map: panel.map, normalMap: panel.normal, roughness: 0.5, metalness: 0.0, envMapIntensity: 0.6 }),
+    marble: pbr('marble_checker', { roughness: 2.4, envMapIntensity: 0.9, normalScale: 0.6 }, { map: T.marbleChecker(), roughness: 0.3, envMapIntensity: 0.7 }),
+    parquet: pbr('herringbone_parquet', { color: 0x7a5440, roughness: 1.25, envMapIntensity: 0.6, rep: 1.4 }, { map: T.parquet(), roughness: 0.45, envMapIntensity: 0.5 }),
+    stoneFloor: pbr('stone_tiles_02', { color: 0x9a9088, envMapIntensity: 0.4, normalScale: 1.2 }, { map: stoneF.map, normalMap: stoneF.normal, roughness: 0.85 }),
+    flagstone: pbr('monastery_stone_floor', { color: 0x8a8078, envMapIntensity: 0.4, normalScale: 1.4 }, { map: stoneF.map, normalMap: stoneF.normal, roughness: 0.85 }),
+    stoneWall: pbr('castle_wall_slates', { color: 0x9a928c, envMapIntensity: 0.3, normalScale: 1.5 }, { map: stoneW.map, normalMap: stoneW.normal, roughness: 0.9 }),
+    damaskRed: pbr('quatrefoil_jacquard_fabric', { col: 'pattern', color: 0x8a1622, rep: 2.2, envMapIntensity: 0.5 }, { map: T.damask(), roughness: 0.75 }),
+    damaskGreen: pbr('quatrefoil_jacquard_fabric', { col: 'pattern', color: 0x1f4a32, rep: 2.2, envMapIntensity: 0.5 }, { map: T.damask('#0c1a12', 'rgba(150,120,60,0.28)', 'damask-green'), roughness: 0.75 }),
+    damaskBlack: pbr('quatrefoil_jacquard_fabric', { col: 'pattern', color: 0x3a2c30, rep: 2.2, envMapIntensity: 0.5 }, { map: T.damask('#120c0e', 'rgba(120,90,50,0.3)', 'damask-black'), roughness: 0.75 }),
+    panel: pbr('dark_paneled_wood', { color: 0xb08878, envMapIntensity: 0.7, rep: 0.5 }, { map: panel.map, normalMap: panel.normal, roughness: 0.5, envMapIntensity: 0.6 }),
     coffer: std({ map: coffer.map, normalMap: coffer.normal, roughness: 0.8 }),
-    darkWood: std({ color: 0x24120a, roughness: 0.45, metalness: 0.0, envMapIntensity: 0.6 }),
-    blackWood: std({ color: 0x0d0706, roughness: 0.35, metalness: 0.0, envMapIntensity: 0.6 }),
+    darkWood: pbr('walnut_veneer', { color: 0x5a3a2c, envMapIntensity: 0.7, rep: 0.8 }, { color: 0x24120a, roughness: 0.45, envMapIntensity: 0.6 }),
+    blackWood: pbr('walnut_veneer', { color: 0x231612, envMapIntensity: 0.7, rep: 0.8 }, { color: 0x0d0706, roughness: 0.35, envMapIntensity: 0.6 }),
+    brick: pbr('castle_brick_07', { col: 'grey', color: 0x6a5c54, envMapIntensity: 0.3, normalScale: 1.3 }, { color: 0x3a2e2a, roughness: 0.9 }),
     gold: std({ color: 0xc59a42, roughness: 0.28, metalness: 1.0, envMapIntensity: 1.2 }),
     oldGold: std({ color: 0x8a6a2c, roughness: 0.4, metalness: 1.0, envMapIntensity: 1.0 }),
     iron: std({ color: 0x1b1a1a, roughness: 0.55, metalness: 0.85, envMapIntensity: 0.6 }),
@@ -31,10 +54,10 @@ export function materials() {
     wax: std({ color: 0xe8dfc8, roughness: 0.6, emissive: 0x3a2a10, emissiveIntensity: 0.4 }),
     redWax: std({ color: 0x5a0a0c, roughness: 0.6 }),
     crystal: std({ color: 0xffffff, roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.55, envMapIntensity: 2.0, emissive: 0x332211 }),
-    velvet: std({ color: 0x4a0710, roughness: 0.95, metalness: 0 }),
-    velvetBlack: std({ color: 0x0b0809, roughness: 0.95 }),
-    leather: std({ color: 0x2a0e08, roughness: 0.55, metalness: 0.0 }),
-    linen: std({ color: 0xd8d0bf, roughness: 0.9 }),
+    velvet: fabric('velour_velvet', 'grey', 0x5a0a14, new THREE.Color(0xc03048), { rep: 2 }, { color: 0x4a0710, roughness: 0.95 }),
+    velvetBlack: fabric('velour_velvet', 'grey', 0x141012, new THREE.Color(0x3a3036), { rep: 2 }, { color: 0x0b0809, roughness: 0.95 }),
+    leather: pbr('leather_red_02', { color: 0x7a4a3a, envMapIntensity: 0.6 }, { color: 0x2a0e08, roughness: 0.55 }),
+    linen: fabric('rough_linen', 'grey', 0xd8d0bf, new THREE.Color(0xffffff), { rep: 3 }, { color: 0xd8d0bf, roughness: 0.9 }),
     marbleWhite: std({ color: 0xcfc8bc, roughness: 0.25, envMapIntensity: 0.7 }),
     marbleBlack: std({ color: 0x0e0c0d, roughness: 0.2, envMapIntensity: 0.9 }),
     plaster: std({ color: 0x2a2220, roughness: 0.9 }),
@@ -55,7 +78,8 @@ export function materials() {
     fabricDark: std({ color: 0x15101a, roughness: 0.9 }),
     green: std({ color: 0x0f3a24, roughness: 0.3, transparent: true, opacity: 0.85, emissive: 0x0a2a14, emissiveIntensity: 0.8 }),
     globe: std({ color: 0x5a4a2a, roughness: 0.6 }),
-    vaultSteel: std({ color: 0x3a3632, roughness: 0.35, metalness: 0.9, envMapIntensity: 1.0 }),
+    vaultSteel: pbr('metal_plate_02', { color: 0x8a847c, metalness: 0.85, envMapIntensity: 1.0 }, { color: 0x3a3632, roughness: 0.35, metalness: 0.9, envMapIntensity: 1.0 }),
+    plasterCeil: pbr('white_plaster_02', { color: 0x3a302a, envMapIntensity: 0.3 }, { color: 0x2a2220, roughness: 0.9 }),
     goldBar: std({ color: 0xd8a83a, roughness: 0.2, metalness: 1.0, envMapIntensity: 1.5 }),
   };
   return M;
