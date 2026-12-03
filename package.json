@@ -1,0 +1,21 @@
+{
+  "name": "ordo-oculi",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Ordo Oculi — a dark third-person investigation RPG set in a masked aristocratic castle.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@fontsource/cinzel": "^5.3.0",
+    "@fontsource/cormorant-garamond": "^5.3.0",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@gltf-transform/cli": "^4.5.1",
+    "vite": "^8.4.1"
+  }
+}

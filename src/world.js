@@ -1,0 +1,726 @@
+// The Château de Vauclair: room shells, doors, furnishing and navigation.
+import * as THREE from 'three';
+import { Batcher, worldBox, worldPlane, mtx, P } from './builder.js';
+import { materials } from './materials.js';
+import { addCollider, addOccluder } from './collision.js';
+import * as F from './props.js';
+
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const WALL_T = 0.3;
+
+export const ROOMS = {
+  foyer: { name: 'The Grand Foyer', x0: -8, x1: 8, z0: -7, z1: 7, h: 9, floor: 'marble', floorTile: 4, wall: 'damaskBlack', wainscot: true, fog: 0.03 },
+  ballroom: { name: 'The Solstice Ballroom', x0: -10, x1: 10, z0: -29, z1: -7, h: 11, floor: 'marble', floorTile: 4, wall: 'damaskRed', wainscot: true, fog: 0.026 },
+  library: { name: "The Founder's Library", x0: -24, x1: -10, z0: -27, z1: -7, h: 7, floor: 'parquet', floorTile: 3, wall: 'panel', wallTile: 1.6, fog: 0.034 },
+  study: { name: "The Baron's Study", x0: -20, x1: -8, z0: -7, z1: 5, h: 5.5, floor: 'parquet', floorTile: 3, wall: 'damaskGreen', wainscot: true, restricted: true, fog: 0.04 },
+  gallery: { name: 'The Gallery of Ancestors', x0: 10, x1: 17, z0: -29, z1: -7, h: 7, floor: 'parquet', floorTile: 3, wall: 'damaskRed', wainscot: true, fog: 0.034 },
+  archive: { name: 'The Counting House', x0: 8, x1: 20, z0: -7, z1: 5, h: 5.5, floor: 'stoneFloor', floorTile: 4, wall: 'panel', wallTile: 1.6, restricted: true, fog: 0.04 },
+  vault: { name: 'The Vault', x0: 20, x1: 24, z0: -4, z1: 2, h: 3.6, floor: 'stoneFloor', floorTile: 3, wall: 'vaultSteel', restricted: true, fog: 0.03 },
+  sanctum: { name: 'The Sanctum of the Eye', x0: -7, x1: 7, z0: -45, z1: -29, h: 12, floor: 'stoneFloor', floorTile: 3, wall: 'stoneWall', wallTile: 4, ceiling: 'stoneWall', restricted: true, fog: 0.05, fogColor: 0x0c0204 },
+  crypt: { name: 'The Crypt', x0: 52, x1: 68, z0: -46, z1: -30, h: 4.6, floor: 'stoneFloor', floorTile: 3, wall: 'stoneWall', wallTile: 3, ceiling: 'stoneWall', restricted: true, fog: 0.07, fogColor: 0x020404 },
+};
+
+// axis 'z': wall perpendicular to z at z=at, door centred on x=pos.
+// axis 'x': wall perpendicular to x at x=at, door centred on z=pos.
+export const DOORS = [
+  { id: 'foyer-ballroom', a: 'foyer', b: 'ballroom', axis: 'z', at: -7, pos: 0, w: 4, h: 5.2, open: true },
+  { id: 'foyer-study', a: 'foyer', b: 'study', axis: 'x', at: -8, pos: 0, w: 2.2, h: 3.4, open: true },
+  { id: 'foyer-archive', a: 'foyer', b: 'archive', axis: 'x', at: 8, pos: 0, w: 2.2, h: 3.4, open: true },
+  { id: 'ballroom-library', a: 'ballroom', b: 'library', axis: 'x', at: -10, pos: -18, w: 3, h: 4.2, open: true },
+  { id: 'ballroom-gallery', a: 'ballroom', b: 'gallery', axis: 'x', at: 10, pos: -18, w: 3, h: 4.2, open: true },
+  { id: 'library-study', a: 'library', b: 'study', axis: 'z', at: -7, pos: -15, w: 2, h: 3.2, open: true },
+  { id: 'gallery-archive', a: 'gallery', b: 'archive', axis: 'z', at: -7, pos: 13.5, w: 2, h: 3.2, open: true },
+  { id: 'archive-vault', a: 'archive', b: 'vault', axis: 'x', at: 20, pos: -1, w: 2.0, h: 2.6, open: false },
+  { id: 'ballroom-sanctum', a: 'ballroom', b: 'sanctum', axis: 'z', at: -29, pos: 0, w: 3, h: 5, open: false },
+];
+
+// Blind openings (no room behind): the crypt stair in the sanctum and its foot in the crypt.
+const NICHES = [
+  { room: 'sanctum', side: 'e', pos: -42.5, w: 1.8, h: 3.2, depth: 3.6 },
+  { room: 'crypt', side: 's', pos: 65.5, w: 2.0, h: 3.2, depth: 3.6 },
+];
+
+export function roomAt(x, z) {
+  for (const id in ROOMS) {
+    const r = ROOMS[id];
+    if (x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1) return id;
+  }
+  return null;
+}
+
+export function neighbours(id) {
+  const out = new Set([id]);
+  for (const d of DOORS) {
+    if (d.a === id) out.add(d.b);
+    if (d.b === id) out.add(d.a);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- nav
+
+function doorSides(d) {
+  const off = 0.9;
+  const p1 = d.axis === 'z' ? { x: d.pos, z: d.at - off } : { x: d.at - off, z: d.pos };
+  const p2 = d.axis === 'z' ? { x: d.pos, z: d.at + off } : { x: d.at + off, z: d.pos };
+  const r1 = roomAt(p1.x, p1.z);
+  return r1 === d.a ? { [d.a]: p1, [d.b]: p2 } : { [d.a]: p2, [d.b]: p1 };
+}
+
+export function findPath(from, to) {
+  const ra = roomAt(from.x, from.z), rb = roomAt(to.x, to.z);
+  if (!ra || !rb || ra === rb) return [{ x: to.x, z: to.z }];
+  const prev = new Map([[ra, null]]);
+  const queue = [ra];
+  while (queue.length) {
+    const r = queue.shift();
+    if (r === rb) break;
+    for (const d of DOORS) {
+      if (!d.open) continue;
+      const n = d.a === r ? d.b : d.b === r ? d.a : null;
+      if (!n || prev.has(n)) continue;
+      prev.set(n, { room: r, door: d });
+      queue.push(n);
+    }
+  }
+  if (!prev.has(rb)) return [{ x: to.x, z: to.z }];
+  const steps = [];
+  let cur = rb;
+  while (prev.get(cur)) {
+    const { room, door } = prev.get(cur);
+    const s = doorSides(door);
+    steps.unshift(s[room], s[cur]);
+    cur = room;
+  }
+  steps.push({ x: to.x, z: to.z });
+  return steps;
+}
+
+// ----------------------------------------------------------- building
+
+function openingsFor(id, R) {
+  const res = { n: [], s: [], w: [], e: [] };
+  for (const d of DOORS) {
+    if (d.a !== id && d.b !== id) continue;
+    let side;
+    if (d.axis === 'z') side = Math.abs(d.at - R.z0) < 0.01 ? 'n' : 's';
+    else side = Math.abs(d.at - R.x0) < 0.01 ? 'w' : 'e';
+    res[side].push({ c: d.pos, w: d.w, h: d.h, door: d });
+  }
+  for (const n of NICHES) if (n.room === id) res[n.side].push({ c: n.pos, w: n.w, h: n.h, niche: true });
+  return res;
+}
+
+function buildShell(id, R, ctx) {
+  const m = materials();
+  const b = ctx.b;
+  const w = R.x1 - R.x0, d = R.z1 - R.z0, h = R.h;
+  const cx = (R.x0 + R.x1) / 2, cz = (R.z0 + R.z1) / 2;
+  b.add(worldPlane(w, d, R.floorTile), m[R.floor], mtx(cx, 0, cz, -Math.PI / 2, 0, 0));
+  b.add(worldPlane(w, d, 4), m[R.ceiling || 'coffer'], mtx(cx, h, cz, Math.PI / 2, 0, 0));
+  const wallMat = m[R.wall];
+  const tile = R.wallTile || 3;
+  const ops = openingsFor(id, R);
+  const t = WALL_T;
+
+  const sides = {
+    n: { u0: R.x0, u1: R.x1, alongX: true, fixed: R.z0 + t / 2, inner: R.z0 + t, ry: 0, nx: 0, nz: 1 },
+    s: { u0: R.x0, u1: R.x1, alongX: true, fixed: R.z1 - t / 2, inner: R.z1 - t, ry: Math.PI, nx: 0, nz: -1 },
+    w: { u0: R.z0 + t, u1: R.z1 - t, alongX: false, fixed: R.x0 + t / 2, inner: R.x0 + t, ry: Math.PI / 2, nx: 1, nz: 0 },
+    e: { u0: R.z0 + t, u1: R.z1 - t, alongX: false, fixed: R.x1 - t / 2, inner: R.x1 - t, ry: -Math.PI / 2, nx: -1, nz: 0 },
+  };
+
+  for (const key of ['n', 's', 'w', 'e']) {
+    const S = sides[key];
+    // Place a slab running along the wall from ua..ub, height ya..yb, protruding `depth` from `offset`.
+    const slab = (ua, ub, ya, yb, mat, depth = t, offset = null, collide = false, uvTile = tile) => {
+      if (ub - ua < 0.01 || yb - ya < 0.01) return;
+      const len = ub - ua;
+      const mid = (ua + ub) / 2;
+      const across = offset === null ? S.fixed : S.inner + (S.alongX ? S.nz : S.nx) * offset;
+      const geo = S.alongX ? worldBox(len, yb - ya, depth, uvTile) : worldBox(depth, yb - ya, len, uvTile);
+      const x = S.alongX ? mid : across;
+      const z = S.alongX ? across : mid;
+      b.add(geo, mat, mtx(x, (ya + yb) / 2, z));
+      const hx = S.alongX ? len / 2 : depth / 2;
+      const hz = S.alongX ? depth / 2 : len / 2;
+      if (collide) addCollider(x - hx, z - hz, x + hx, z + hz);
+      if (offset === null) addOccluder(x - hx, ya, z - hz, x + hx, yb, z + hz);
+    };
+
+    const list = ops[key].slice().sort((a, b2) => a.c - b2.c);
+    let cursor = S.u0;
+    const solids = [];
+    for (const o of list) {
+      const a = o.c - o.w / 2, e = o.c + o.w / 2;
+      if (a > cursor) solids.push([cursor, a]);
+      slab(a, e, o.h, h, wallMat);
+      cursor = e;
+    }
+    if (S.u1 > cursor) solids.push([cursor, S.u1]);
+    for (const [ua, ub] of solids) slab(ua, ub, 0, h, wallMat, t, null, true);
+
+    // Wainscot, rail, skirting, crown.
+    const trimSolids = solids.map(([ua, ub]) => [ua + (S.alongX ? 0 : 0), ub]);
+    for (const [ua, ub] of trimSolids) {
+      if (R.wainscot) {
+        slab(ua, ub, 0, 1.25, m.panel, 0.05, 0.025, false, 1.6);
+        slab(ua, ub, 1.22, 1.32, m.darkWood, 0.1, 0.05, false, 1);
+      }
+      slab(ua, ub, 0, 0.2, m.blackWood, 0.08, 0.04, false, 1);
+    }
+    slab(S.u0, S.u1, h - 0.3, h, R.wall === 'stoneWall' ? m.stoneWall : m.darkWood, 0.2, 0.1, false, 1);
+    slab(S.u0, S.u1, h - 0.42, h - 0.3, m.oldGold, 0.1, 0.05, false, 1);
+
+    // Door frames on this room's side.
+    for (const o of list) {
+      const frameMat = R.wall === 'stoneWall' ? m.stoneWall : R.wall === 'vaultSteel' ? m.vaultSteel : m.darkWood;
+      slab(o.c - o.w / 2 - 0.2, o.c - o.w / 2, 0, o.h + 0.2, frameMat, 0.14, 0.07, false, 1);
+      slab(o.c + o.w / 2, o.c + o.w / 2 + 0.2, 0, o.h + 0.2, frameMat, 0.14, 0.07, false, 1);
+      slab(o.c - o.w / 2 - 0.2, o.c + o.w / 2 + 0.2, o.h, o.h + 0.22, frameMat, 0.16, 0.08, false, 1);
+      if (o.w >= 3) {
+        slab(o.c - o.w / 2 - 0.5, o.c + o.w / 2 + 0.5, o.h + 0.22, o.h + 0.36, m.oldGold, 0.3, 0.15, false, 1);
+      }
+      if (o.niche) {
+        // A black void behind the opening and a collider across it.
+        const depth = o.depth || t + 0.02;
+        const x = S.alongX ? o.c : S.inner - S.nx * depth;
+        const z = S.alongX ? S.inner - S.nz * depth : o.c;
+        const geo = new THREE.PlaneGeometry(o.w, o.h);
+        b.add(geo, m.void, mtx(x, o.h / 2, z, 0, S.ry, 0));
+        const half = o.w / 2;
+        if (S.alongX) addCollider(o.c - half, S.inner - S.nz * t - 0.05, o.c + half, S.inner + S.nz * 0.15);
+        else addCollider(S.inner - S.nx * t - 0.05, o.c - half, S.inner + S.nx * 0.15, o.c + half);
+      }
+    }
+  }
+}
+
+// Helpers for placing things flush against a wall.
+function wallPoint(R, side, u, inset = 0) {
+  const t = WALL_T + inset;
+  switch (side) {
+    case 'n': return { x: u, z: R.z0 + t, ry: 0 };
+    case 's': return { x: u, z: R.z1 - t, ry: Math.PI };
+    case 'w': return { x: R.x0 + t, z: u, ry: Math.PI / 2 };
+    case 'e': return { x: R.x1 - t, z: u, ry: -Math.PI / 2 };
+  }
+}
+
+function shelfOnWall(ctx, R, side, u, w, h = R.h - 1.2, opts = {}) {
+  const p = wallPoint(R, side, u, 0.27);
+  F.bookshelf(ctx, p.x, p.z, p.ry, { w, h, d: 0.5, ...opts });
+}
+
+function mirror(ctx, R, side, u, y, w, h) {
+  const m = materials();
+  const p = wallPoint(R, side, u, 0);
+  const fx = Math.sin(p.ry), fz = Math.cos(p.ry);
+  ctx.b.add(worldBox(w + 0.3, h + 0.3, 0.08, 1), m.gold, mtx(p.x + fx * 0.04, y, p.z + fz * 0.04, 0, p.ry, 0));
+  ctx.b.add(new THREE.PlaneGeometry(w, h), m.mirror, mtx(p.x + fx * 0.085, y, p.z + fz * 0.085, 0, p.ry, 0));
+}
+
+// --------------------------------------------------------- furnishing
+
+function furnishFoyer(ctx) {
+  const R = ROOMS.foyer;
+  const m = materials();
+  const b = ctx.b;
+  // eye mosaic and carpet runners
+  b.add(new THREE.PlaneGeometry(5.2, 5.2), m.mosaic, mtx(0, 0.006, 0, -Math.PI / 2, 0, 0));
+  F.rug(ctx, 0, 5.0, 2.4, 3.8);
+  F.rug(ctx, 0, -5.0, 2.4, 3.8);
+  F.chandelier(ctx, 0, 0, R.h, { radius: 1.8, tiers: 3, drop: 3.6, intensity: 24, range: 16 });
+  // front doors (barred)
+  const door = worldBox(1.6, 4.6, 0.14, 1.2);
+  b.add(door, m.panel, mtx(-0.82, 2.3, R.z1 - WALL_T - 0.07));
+  b.add(door, m.panel, mtx(0.82, 2.3, R.z1 - WALL_T - 0.07));
+  b.add(worldBox(3.8, 5.2, 0.1, 1), m.blackWood, mtx(0, 2.6, R.z1 - WALL_T - 0.02));
+  b.add(worldBox(3.6, 0.18, 0.3, 1), m.iron, mtx(0, 2.2, R.z1 - WALL_T - 0.2));
+  for (const sx of [-1, 1]) b.put(P('handle', () => new THREE.TorusGeometry(0.12, 0.02, 6, 16)), m.brass, sx * 0.25, 2.0, R.z1 - WALL_T - 0.16);
+  b.add(new THREE.PlaneGeometry(3.2, 1.3), m.windowGlass, mtx(0, 6.0, R.z1 - WALL_T - 0.02, 0, Math.PI, 0));
+  // twin staircases rising to a closed upper floor
+  F.stairsDecor(ctx, 2.6, 6.1, Math.PI / 2, { steps: 12, w: 1.5, rise: 0.36, run: 0.4 });
+  F.stairsDecor(ctx, -2.6, 6.1, -Math.PI / 2, { steps: 12, w: 1.5, rise: 0.36, run: 0.4 });
+  F.velvetRope(ctx, 2.35, 5.3, 2.35, 6.9);
+  F.velvetRope(ctx, -2.35, 5.3, -2.35, 6.9);
+  for (const sx of [-1, 1]) {
+    const x = sx * (R.x1 - WALL_T - 0.01);
+    b.add(new THREE.PlaneGeometry(1.4, 2.8), m.void, mtx(x, 4.32 + 1.4, 6.1, 0, -sx * Math.PI / 2, 0));
+    b.add(worldBox(0.12, 0.2, 1.8, 1), m.darkWood, mtx(x - sx * 0.05, 7.2, 6.1));
+  }
+  // armour flanking the ballroom doors
+  F.suitOfArmor(ctx, -3.2, -6.0, 0);
+  F.suitOfArmor(ctx, 3.2, -6.0, 0);
+  // eye above the ballroom door
+  b.add(new THREE.PlaneGeometry(2.6, 2.6), m.eyeGold, mtx(0, 7.2, R.z0 + WALL_T + 0.06));
+  b.add(new THREE.PlaneGeometry(3.4, 3.4), m.eyeGlow, mtx(0, 7.2, R.z0 + WALL_T + 0.08));
+  // banners, sconces, seating
+  for (const side of ['w', 'e']) {
+    for (const u of [-4.2, 3.6]) {
+      const p = wallPoint(R, side, u);
+      F.banner(ctx, p.x, 5.6, p.z, p.ry);
+    }
+    for (const u of [-2, 2]) {
+      const p = wallPoint(R, side, u);
+      F.sconce(ctx, p.x, 2.7, p.z, p.ry, { intensity: 2.5 });
+    }
+    const p = wallPoint(R, side, -4.6, 0.55);
+    F.sofa(ctx, p.x, p.z, p.ry, { w: 2.0 });
+  }
+  F.candelabra(ctx, -2.6, 4.6, { intensity: 2.5 });
+  F.candelabra(ctx, 2.6, 4.6, { intensity: 2.5 });
+  const pf = wallPoint(R, 'n', -5.2);
+  F.painting(ctx, pf.x, 3.6, pf.z, pf.ry, { seed: 101, coat: '#0f0f14', hair: '#ddd6c8', wig: true, sash: '#6a0a10' }, { w: 1.4, h: 1.9 });
+  const pf2 = wallPoint(R, 'n', 5.2);
+  F.painting(ctx, pf2.x, 3.6, pf2.z, pf2.ry, { seed: 102, coat: '#2a0a10', hair: '#2a1a10', long: true, collar: '#e8e0d0', bg: '#2a2014' }, { w: 1.4, h: 1.9 });
+}
+
+function furnishBallroom(ctx) {
+  const R = ROOMS.ballroom;
+  const m = materials();
+  const b = ctx.b;
+  F.chandelier(ctx, 0, -12.5, R.h, { radius: 2.2, tiers: 3, drop: 4.2, intensity: 28, range: 17 });
+  F.chandelier(ctx, 0, -23.5, R.h, { radius: 2.2, tiers: 3, drop: 4.2, intensity: 28, range: 17 });
+  for (const x of [-8.5, 8.5]) for (const z of [-11, -15, -21, -25]) F.column(ctx, x, z, R.h, { r: 0.38 });
+  // mirrors between columns
+  for (const side of ['w', 'e']) {
+    for (const u of [-13, -23]) mirror(ctx, R, side, u, 3.2, 1.5, 4.2);
+    for (const u of [-9, -27.2]) {
+      const p = wallPoint(R, side, u);
+      F.sconce(ctx, p.x, 2.8, p.z, p.ry, { intensity: 2.5 });
+    }
+  }
+  // the sanctum doors' dressing on the north wall
+  const n = wallPoint(R, 'n', 0);
+  for (const sx of [-1, 1]) {
+    b.add(worldBox(1.1, 7.2, 0.3, 1), m.velvet, mtx(sx * 2.3, 3.6, n.z + 0.2));
+    F.banner(ctx, sx * 5, 6.2, n.z, 0, { w: 1.6, h: 5 });
+    F.candelabra(ctx, sx * 2.6, n.z + 1.3, { intensity: 2.6, height: 1.8 });
+  }
+  b.add(worldBox(6, 0.6, 0.4, 1), m.velvet, mtx(0, 7.3, n.z + 0.22));
+  b.add(new THREE.PlaneGeometry(3.2, 3.2), m.eyeGold, mtx(0, 8.6, n.z + 0.08));
+  b.add(new THREE.PlaneGeometry(4.6, 4.6), m.eyeGlow, mtx(0, 8.6, n.z + 0.1));
+  // orchestra dais in the north-west corner
+  b.add(worldBox(4.6, 0.4, 3.0, 1), m.darkWood, mtx(-7.3, 0.2, -27.2));
+  b.add(worldBox(4.7, 0.06, 3.1, 1), m.oldGold, mtx(-7.3, 0.41, -27.2));
+  addCollider(-9.7, -28.7, -5.0, -25.7, { tall: false });
+  for (const [x, z] of [[-8.9, -26.3], [-7.6, -26.0], [-6.3, -26.0], [-5.6, -27.0]]) {
+    b.put(P('stand', () => new THREE.BoxGeometry(0.4, 0.3, 0.02)), m.iron, x + 0.3, 1.5, z + 0.5, -0.5, -0.5);
+    b.put(P('rod'), m.iron, x + 0.3, 0.95, z + 0.5);
+    ctx.lights.addFlame(ctx.room, V(x + 0.3, 1.78, z + 0.5), 0.035);
+  }
+  ctx.lights.addSource(ctx.room, V(-7.3, 2.4, -26.5), { intensity: 1.5, range: 6 });
+  // banquet tables along the south wall
+  for (const sx of [-1, 1]) {
+    const x = sx * 5.8;
+    F.table(ctx, x, -8.4, 0, { w: 3.4, d: 1.0, h: 0.9, cloth: true });
+    F.candelabra(ctx, x, -8.4, { y: 0.9, arms: 5, height: 0.6, floor: false, intensity: 3.5 });
+    for (let i = 0; i < 6; i++) {
+      const gx = x - 1.4 + i * 0.56;
+      if (Math.abs(gx - x) < 0.3) continue;
+      b.put(P('decanter', () => new THREE.CylinderGeometry(0.06, 0.09, 0.3, 10)), m.crystal, gx, 1.05, -8.3 + (i % 2) * 0.2);
+      b.put(P('fruit', () => new THREE.SphereGeometry(0.05, 8, 6)), m.redWax, gx + 0.15, 0.95, -8.6);
+    }
+  }
+  // seating between columns
+  for (const sx of [-1, 1]) {
+    for (const z of [-13, -23]) {
+      F.sofa(ctx, sx * 7.4, z, -sx * Math.PI / 2, { w: 2.0 });
+    }
+  }
+  for (const [x, z] of [[-4, -16], [4, -20], [-4, -20], [4, -16]]) void x, void z;
+}
+
+function furnishLibrary(ctx) {
+  const R = ROOMS.library;
+  const m = materials();
+  const b = ctx.b;
+  const sh = 5.4;
+  // west wall: windows and shelves
+  for (const u of [-12, -22]) {
+    const p = wallPoint(R, 'w', u);
+    F.tallWindow(ctx, p.x, p.z, p.ry, { w: 1.8, h: 4.2, y0: 1.2 });
+  }
+  shelfOnWall(ctx, R, 'w', -17, 3.4, sh, { ladder: true });
+  shelfOnWall(ctx, R, 'w', -8.8, 2.2, sh);
+  shelfOnWall(ctx, R, 'w', -25.4, 2.2, sh);
+  // north wall: fireplace between shelves
+  const fpN = wallPoint(R, 'n', -17);
+  F.fireplace(ctx, fpN.x, fpN.z, fpN.ry, { w: 2.8, h: 2.0 });
+  F.painting(ctx, fpN.x, 4.1, fpN.z, fpN.ry, { seed: 201, coat: '#111', hair: '#e0d8ca', wig: true, sash: '#1a2a6a', motif: true }, { w: 1.3, h: 1.6 });
+  shelfOnWall(ctx, R, 'n', -21.6, 3.6, sh);
+  shelfOnWall(ctx, R, 'n', -12.4, 3.6, sh);
+  // east wall
+  shelfOnWall(ctx, R, 'e', -11.6, 5, sh, { ladder: true });
+  shelfOnWall(ctx, R, 'e', -23.8, 4.6, sh);
+  // south wall
+  shelfOnWall(ctx, R, 's', -20.5, 5.4, sh);
+  shelfOnWall(ctx, R, 's', -12.1, 3.2, sh);
+  // reading table
+  F.table(ctx, -17, -14.5, 0, { w: 3.2, d: 1.2, mat: m.blackWood });
+  F.deskLamp(ctx, -18.1, 0.81, -14.5);
+  F.deskLamp(ctx, -15.9, 0.81, -14.5);
+  for (const x of [-18.2, -15.8]) {
+    F.chair(ctx, x, -13.4, Math.PI, { mat: m.leather });
+    F.chair(ctx, x, -15.6, 0, { mat: m.leather });
+  }
+  b.add(worldBox(0.4, 0.06, 0.3, 1), m.leather, mtx(-17.2, 0.84, -14.4, 0, 0.3, 0));
+  b.add(new THREE.PlaneGeometry(0.5, 0.35), m.paper, mtx(-16.6, 0.815, -14.7, -Math.PI / 2, -0.2, 0));
+  // lectern with the chained Codex
+  const lx = -17, lz = -21.5;
+  b.add(worldBox(0.5, 1.0, 0.5, 1), m.darkWood, mtx(lx, 0.5, lz));
+  b.add(worldBox(0.8, 0.06, 0.6, 1), m.darkWood, mtx(lx, 1.1, lz, -0.35, 0, 0));
+  b.add(worldBox(0.62, 0.1, 0.44, 1), m.leather, mtx(lx, 1.18, lz + 0.02, -0.35, 0, 0));
+  b.add(new THREE.PlaneGeometry(0.56, 0.4), m.paper, mtx(lx, 1.235, lz + 0.04, -Math.PI / 2 + 0.35, 0, 0));
+  for (let i = 0; i < 6; i++) b.put(P('link', () => new THREE.TorusGeometry(0.03, 0.008, 4, 8)), m.iron, lx + 0.3, 1.1 - i * 0.05, lz + 0.2, 0, 0, i % 2 ? Math.PI / 2 : 0);
+  addCollider(lx - 0.4, lz - 0.35, lx + 0.4, lz + 0.35, { tall: false });
+  for (const sx of [-1, 1]) {
+    F.candelabra(ctx, lx + sx * 1.1, lz - 0.2, { arms: 3, height: 1.4, intensity: 3.5 });
+  }
+  F.globe(ctx, -12.6, -15.5);
+  F.rug(ctx, -17, -17.5, 5.5, 9, 0, m.rug);
+  F.pedestalOwl(ctx, -21.6, -18);
+}
+
+function furnishStudy(ctx) {
+  const R = ROOMS.study;
+  const m = materials();
+  const b = ctx.b;
+  F.rug(ctx, -14.5, -0.5, 6, 6.5, 0, m.rug);
+  // the Baron's desk, facing the library door
+  const dx = -15, dz = 1.4;
+  b.add(worldBox(2.4, 0.08, 1.1, 1), m.blackWood, mtx(dx, 0.82, dz));
+  for (const sx of [-1, 1]) b.add(worldBox(0.6, 0.78, 1.0, 1), m.darkWood, mtx(dx + sx * 0.85, 0.39, dz));
+  b.add(worldBox(1.1, 0.5, 0.06, 1), m.darkWood, mtx(dx, 0.55, dz - 0.5));
+  b.add(worldBox(0.5, 0.12, 0.04, 1), m.darkWood, mtx(dx + 0.85, 0.62, dz + 0.51));
+  b.put(P('knob', () => new THREE.SphereGeometry(0.025, 8, 6)), m.brass, dx + 0.85, 0.62, dz + 0.54);
+  addCollider(dx - 1.2, dz - 0.55, dx + 1.2, dz + 0.55, { tall: false });
+  F.chair(ctx, dx, dz + 1.0, Math.PI, { mat: m.leather });
+  F.deskLamp(ctx, dx - 0.8, 0.86, dz - 0.15);
+  F.candelabra(ctx, dx + 0.7, dz - 0.2, { y: 0.86, arms: 3, height: 0.4, floor: false, intensity: 2.5 });
+  b.add(new THREE.PlaneGeometry(0.4, 0.3), m.paper, mtx(dx - 0.1, 0.865, dz, -Math.PI / 2, 0.4, 0));
+  b.put(P('inkwell', () => new THREE.CylinderGeometry(0.04, 0.05, 0.07, 8)), m.blackWood, dx + 0.2, 0.9, dz - 0.3);
+  // portrait of the Baron on the south wall
+  const ps = wallPoint(R, 's', -15);
+  F.painting(ctx, ps.x, 3.0, ps.z, ps.ry, { seed: 301, coat: '#0b0b0e', hair: '#5a5550', sash: '#7a0a10', collar: '#ddd', motif: true, bg: '#2a1a12' }, { w: 1.5, h: 2.0 });
+  shelfOnWall(ctx, R, 's', -18.6, 2.2, 3.8);
+  shelfOnWall(ctx, R, 's', -11.4, 2.2, 3.8);
+  // fireplace on the west wall
+  const fw = wallPoint(R, 'w', -1);
+  F.fireplace(ctx, fw.x, fw.z, fw.ry, { w: 2.4, h: 1.8 });
+  F.chair(ctx, -17.6, -2.6, -Math.PI / 2 - 0.4, { mat: m.leather });
+  F.chair(ctx, -17.6, 0.6, -Math.PI / 2 + 0.4, { mat: m.leather });
+  F.pedestalOwl(ctx, -9.0, -6.0, -Math.PI * 0.75);
+  F.globe(ctx, -9.2, 3.9);
+  const pn = wallPoint(R, 'n', -11.2);
+  F.painting(ctx, pn.x, 2.8, pn.z, pn.ry, { seed: 302, coat: '#1a0a0a', hair: '#1a1410', long: true, bg: '#14100a' }, { w: 1.0, h: 1.3 });
+  for (const u of [-5.0, 3.0]) {
+    const p = wallPoint(R, 'e', u);
+    F.sconce(ctx, p.x, 2.5, p.z, p.ry, { intensity: 2 });
+  }
+}
+
+function furnishGallery(ctx) {
+  const R = ROOMS.gallery;
+  const m = materials();
+  const b = ctx.b;
+  const runner = new THREE.PlaneGeometry(2.0, 21);
+  const uv = runner.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * 5);
+  b.add(runner, m.carpet, mtx(13.5, 0.012, -18, -Math.PI / 2, 0, 0));
+  const people = [
+    { seed: 401, coat: '#141018', hair: '#e2dccf', wig: true, sash: '#7a0a10' },
+    { seed: 402, coat: '#3a0a12', hair: '#2a1a10', long: true, collar: '#efe8da', bg: '#241a10' },
+    { seed: 403, coat: '#0d1a14', hair: '#d9d4c8', wig: true },
+    { seed: 404, coat: '#1a1a22', hair: '#4a3a2a', sash: '#0a2a5a', masked: '#d8b25a' },
+    { seed: 405, coat: '#2a1a30', hair: '#1a1210', long: true, collar: '#d8c0a0', motif: true },
+    { seed: 406, coat: '#101010', hair: '#6a6560', sash: '#7a0a10' },
+  ];
+  const zs = [-9.6, -12.6, -15.4, -20.6, -23.4, -26.4];
+  zs.forEach((z, i) => {
+    const p = wallPoint(R, 'w', z);
+    F.painting(ctx, p.x, 3.3, p.z, p.ry, people[i], { w: 1.4, h: 1.9 });
+    F.sconce(ctx, p.x, 5.0, p.z + 0.01, p.ry, { intensity: 1.6, range: 5, light: i % 2 === 0 });
+  });
+  for (const z of [-11, -18, -25]) {
+    const p = wallPoint(R, 'e', z);
+    F.tallWindow(ctx, p.x, p.z, p.ry, { w: 1.6, h: 4.0, y0: 1.4 });
+  }
+  F.bust(ctx, 16.1, -14.5);
+  F.bust(ctx, 16.1, -21.5);
+  // the Founder, at the end of the gallery
+  const pf = wallPoint(R, 'n', 13.5);
+  F.painting(ctx, pf.x, 3.6, pf.z, pf.ry, { seed: 400, coat: '#0b0b10', hair: '#e8e2d4', wig: true, sash: '#7a0a10', motif: true, bg: '#3a2410' }, { w: 1.9, h: 2.5 });
+  b.add(worldBox(1.6, 0.25, 0.06, 1), m.brass, mtx(pf.x, 2.05, pf.z + 0.05));
+  F.candelabra(ctx, 11.6, -27.9, { intensity: 4 });
+  F.candelabra(ctx, 15.4, -27.9, { intensity: 4 });
+  F.pedestalOwl(ctx, 13.5, -18, Math.PI / 2);
+}
+
+function furnishArchive(ctx) {
+  const R = ROOMS.archive;
+  const m = materials();
+  shelfOnWall(ctx, R, 's', 10.6, 3.6, 3.8);
+  shelfOnWall(ctx, R, 's', 14.2, 3.2, 3.8);
+  shelfOnWall(ctx, R, 's', 17.8, 3.6, 3.8);
+  shelfOnWall(ctx, R, 'n', 10.0, 2.8, 3.8);
+  shelfOnWall(ctx, R, 'n', 17.4, 4.2, 3.8);
+  // clerks' standing desks with open ledgers
+  for (const z of [-2.6, 1.6]) {
+    F.table(ctx, 11.6, z, Math.PI / 2, { w: 2.2, d: 0.8, h: 1.05, mat: m.darkWood });
+    ctx.b.add(new THREE.PlaneGeometry(0.7, 0.45), m.paper, mtx(11.6, 1.09, z, -Math.PI / 2, Math.PI / 2, 0));
+    F.candle(ctx, 11.4, 1.08, z + 0.7);
+    ctx.lights.addSource(ctx.room, V(11.5, 1.6, z + 0.6), { intensity: 2.2, range: 5, flicker: 0.12 });
+  }
+  F.table(ctx, 15.0, -0.5, 0, { w: 2.6, d: 1.4, mat: m.blackWood });
+  for (let i = 0; i < 5; i++) ctx.b.add(worldBox(0.35, 0.07, 0.5, 1), m.leather, mtx(14.2 + (i % 3) * 0.2, 0.84 + Math.floor(i / 3) * 0.08 + i * 0.01, -0.6, 0, i * 0.2, 0));
+  F.candelabra(ctx, 15.6, -0.5, { y: 0.81, arms: 3, height: 0.45, floor: false, intensity: 3 });
+  // vault door surround
+  const p = wallPoint(R, 'e', -1);
+  for (const z of [-2.35, 0.35]) ctx.b.add(worldBox(0.25, 3.0, 0.45, 1), m.vaultSteel, mtx(p.x - 0.12, 1.5, z));
+  ctx.b.add(worldBox(0.3, 0.4, 3.2, 1), m.iron, mtx(p.x - 0.15, 3.0, -1));
+  F.sconce(ctx, p.x, 2.6, -3.2, p.ry, { intensity: 2.2 });
+  F.sconce(ctx, p.x, 2.6, 1.2, p.ry, { intensity: 2.2, light: false });
+}
+
+function furnishVault(ctx) {
+  const R = ROOMS.vault;
+  const m = materials();
+  const b = ctx.b;
+  const bar = P('goldbar', () => new THREE.BoxGeometry(0.3, 0.09, 0.14));
+  for (const side of [-1, 1]) {
+    const z = side < 0 ? R.z0 + 0.6 : R.z1 - 0.6;
+    for (let lvl = 0; lvl < 3; lvl++) {
+      b.add(worldBox(3.2, 0.05, 0.6, 1), m.iron, mtx(22.2, 0.6 + lvl * 0.8, z));
+      for (let i = 0; i < 9; i++) for (let k = 0; k < 2; k++) {
+        b.put(bar, m.goldBar, 20.9 + i * 0.3, 0.67 + lvl * 0.8 + k * 0.09, z + (k ? 0.05 : -0.08));
+      }
+    }
+    addCollider(20.4, z - 0.35, 23.8, z + 0.35);
+  }
+  // pedestal for the Ledger and the key
+  b.add(worldBox(0.8, 1.0, 1.0, 1), m.marbleBlack, mtx(23.2, 0.5, -1));
+  b.add(worldBox(0.9, 0.06, 1.1, 1), m.oldGold, mtx(23.2, 1.03, -1));
+  addCollider(22.75, -1.55, 23.7, -0.45, { tall: false });
+  ctx.lights.addSource(ctx.room, V(22.2, 3.0, -1), { color: 0xffc27a, intensity: 4, range: 6, flicker: 0.02 });
+  F.candelabra(ctx, 23.3, 0.6, { arms: 3, height: 1.2, intensity: 1.5 });
+}
+
+function furnishSanctum(ctx) {
+  const R = ROOMS.sanctum;
+  const m = materials();
+  const b = ctx.b;
+  const cz = -37;
+  // circle inlay
+  b.put(P('circle', () => new THREE.RingGeometry(4.1, 4.35, 64)), m.gold, 0, 0.01, cz, 0, -Math.PI / 2);
+  b.put(P('circle2', () => new THREE.RingGeometry(2.0, 2.08, 64)), m.oldGold, 0, 0.01, cz, 0, -Math.PI / 2);
+  b.add(new THREE.PlaneGeometry(3.6, 3.6), m.mosaic, mtx(0, 0.012, cz, -Math.PI / 2, 0, 0));
+  for (let i = 0; i < 26; i++) {
+    const a = (i / 26) * Math.PI * 2;
+    const r = 4.6 + (i % 2) * 0.15;
+    F.candle(ctx, Math.cos(a) * r, 0, cz + Math.sin(a) * r, { tall: 0.25 + (i % 3) * 0.12, red: i % 2 === 0 });
+  }
+  ctx.lights.addSource(ctx.room, V(0, 3, cz), { color: 0xff3a2a, intensity: 18, range: 12, flicker: 0.12, bias: 6 });
+  // altar
+  b.add(worldBox(3.4, 1.1, 1.3, 1), m.stoneWall, mtx(0, 0.55, -43.2));
+  b.add(worldBox(3.6, 0.08, 1.5, 1), m.marbleBlack, mtx(0, 1.14, -43.2));
+  b.add(worldBox(1.4, 1.12, 1.52, 1), m.velvet, mtx(0, 0.58, -43.2));
+  addCollider(-1.8, -44.0, 1.8, -42.4);
+  b.put(P('chalice', () => new THREE.CylinderGeometry(0.12, 0.04, 0.2, 12)), m.gold, 0, 1.34, -43.1);
+  b.put(P('rod'), m.gold, 0, 1.22, -43.1, 0, 0, 0, 1, 0.12, 1);
+  for (const sx of [-1, 1]) F.candelabra(ctx, sx * 1.4, -43.2, { y: 1.18, arms: 5, height: 0.6, floor: false, intensity: 4 });
+  // the great eye
+  b.add(new THREE.PlaneGeometry(5, 5), m.eyeGold, mtx(0, 6.5, R.z0 + WALL_T + 0.06));
+  b.add(new THREE.PlaneGeometry(8, 8), m.eyeGlow, mtx(0, 6.5, R.z0 + WALL_T + 0.1));
+  ctx.lights.addSource(ctx.room, V(0, 6.5, R.z0 + 1.2), { color: 0xffb050, intensity: 10, range: 9, flicker: 0.04 });
+  // pillars and banners
+  for (const sx of [-1, 1]) {
+    for (const z of [-31.5, -35, -38.5]) F.column(ctx, sx * 5.7, z, R.h, { r: 0.42, mat: m.stoneWall });
+    for (const z of [-33.2, -36.8]) {
+      const p = wallPoint(R, sx < 0 ? 'w' : 'e', z);
+      F.banner(ctx, p.x, 6.5, p.z, p.ry, { w: 1.4, h: 5 });
+    }
+  }
+  for (const sx of [-1, 1]) {
+    const p = wallPoint(R, sx < 0 ? 'w' : 'e', -40.5);
+    F.sconce(ctx, p.x, 2.6, p.z, p.ry, { intensity: 2 });
+  }
+  // the stair to the crypt: iron gate in the east niche
+  const gx = R.x1 - WALL_T - 0.05;
+  for (let i = 0; i < 9; i++) {
+    b.put(P('rod'), m.iron, gx, 1.55, -43.3 + i * 0.2, 0, 0, 0, 1.4, 3.1, 1.4);
+  }
+  b.add(worldBox(0.08, 0.1, 1.9, 1), m.iron, mtx(gx, 3.05, -42.5));
+  b.add(worldBox(0.08, 0.1, 1.9, 1), m.iron, mtx(gx, 1.5, -42.5));
+  // a stair descending into darkness beyond the gate
+  for (let i = 0; i < 8; i++) {
+    const top = -0.2 * (i + 1);
+    b.add(worldBox(0.4, 2, 1.8, 1), m.stoneWall, mtx(R.x1 + 0.2 + i * 0.4, top - 1, -42.5));
+  }
+  for (const sz of [-1, 1]) b.add(worldBox(3.6, 6, 0.3, 2), m.stoneWall, mtx(R.x1 + 1.8, 0, -42.5 + sz * 1.05));
+  b.add(worldBox(3.6, 0.3, 2.4, 2), m.stoneWall, mtx(R.x1 + 1.8, 3.25, -42.5));
+}
+
+function furnishCrypt(ctx) {
+  const R = ROOMS.crypt;
+  const m = materials();
+  const b = ctx.b;
+  // stubby vault pillars
+  for (const x of [56, 60, 64]) for (const z of [-34, -38, -42]) {
+    if (x === 56 && z === -42) continue;
+    F.column(ctx, x, z, R.h, { r: 0.4, mat: m.stoneWall });
+  }
+  // sarcophagi
+  for (const [x, z, ry] of [[58, -32.4, Math.PI / 2], [62, -32.4, Math.PI / 2], [54.4, -36, 0], [66.2, -36, 0], [66.2, -40.5, 0], [62, -44.2, Math.PI / 2]]) {
+    F.sarcophagus(ctx, x, z, ry);
+  }
+  // ossuary shelves with skulls
+  const skull = P('skull', () => new THREE.SphereGeometry(0.11, 8, 6));
+  for (const [side, u] of [['w', -33], ['w', -39], ['e', -44]]) {
+    const p = wallPoint(R, side, u, 0.2);
+    const c = Math.cos(p.ry), s = Math.sin(p.ry);
+    for (let lvl = 0; lvl < 3; lvl++) {
+      b.add(worldBox(2.4, 0.06, 0.4, 1), m.stoneWall, mtx(p.x, 0.7 + lvl * 0.8, p.z, 0, p.ry, 0));
+      for (let i = 0; i < 8; i++) {
+        const o = -1.05 + i * 0.3;
+        b.put(skull, m.bone, p.x + c * o, 0.85 + lvl * 0.8, p.z - s * o, 0, 0, 0, 1, 0.9, 1.1);
+      }
+    }
+  }
+  // the bier where Élise lies
+  const bx = 56.4, bz = -42.6;
+  b.add(worldBox(2.4, 0.8, 1.1, 1), m.stoneWall, mtx(bx, 0.4, bz));
+  b.add(worldBox(2.2, 0.08, 0.95, 1), m.velvet, mtx(bx, 0.84, bz));
+  addCollider(bx - 1.25, bz - 0.6, bx + 1.25, bz + 0.6, { tall: false });
+  for (const [x, z] of [[-1.5, -0.8], [1.5, -0.8], [-1.5, 0.8], [1.5, 0.8], [0, -1.0], [0, 1.0]]) {
+    F.candle(ctx, bx + x, 0, bz + z, { tall: 0.5 + Math.random() * 0.3 });
+  }
+  ctx.lights.addSource(ctx.room, V(bx, 1.6, bz + 0.6), { intensity: 6, range: 7, flicker: 0.12, bias: 3 });
+  // chains on the wall
+  for (let i = 0; i < 10; i++) b.put(P('link'), m.iron, R.x0 + WALL_T + 0.05, 2.4 - i * 0.07, bz + 0.3, Math.PI / 2, 0, i % 2 ? Math.PI / 2 : 0, 2);
+  // torches
+  for (const [side, u] of [['e', -33], ['w', -36], ['n', 60], ['e', -38.4]]) {
+    const p = wallPoint(R, side, u);
+    F.sconce(ctx, p.x, 2.3, p.z, p.ry, { intensity: 2.6, range: 7 });
+  }
+  // the stair you came down, rising back toward the sanctum
+  for (let i = 0; i < 8; i++) {
+    const hgt = 0.2 * (i + 1);
+    b.add(worldBox(2.0, hgt, 0.4, 1), m.stoneWall, mtx(65.5, hgt / 2, R.z1 + 0.2 + i * 0.4));
+  }
+  for (const sx of [-1, 1]) b.add(worldBox(0.3, 6, 3.6, 2), m.stoneWall, mtx(65.5 + sx * 1.15, 1.5, R.z1 + 1.8));
+  b.add(worldBox(2.6, 0.3, 3.6, 2), m.stoneWall, mtx(65.5, 3.35, R.z1 + 1.8));
+}
+
+// ------------------------------------------------------------ doors
+
+function makeDoorLeaf(w, h, mat, trimMat) {
+  const g = new THREE.Group();
+  const leaf = new THREE.Mesh(worldBox(w, h, 0.14, 1.2), mat);
+  leaf.position.set(w / 2, h / 2, 0);
+  g.add(leaf);
+  const trim = new THREE.Mesh(worldBox(w * 0.7, h * 0.75, 0.16, 1), trimMat);
+  trim.position.set(w / 2, h / 2, 0);
+  g.add(trim);
+  return g;
+}
+
+export function buildWorld(scene, lights) {
+  const m = materials();
+  m.mirror = new THREE.MeshStandardMaterial({ color: 0x0c0d10, roughness: 0.32, metalness: 0.7, envMapIntensity: 0.3 });
+  const roomGroups = {};
+  const furnish = {
+    foyer: furnishFoyer, ballroom: furnishBallroom, library: furnishLibrary, study: furnishStudy,
+    gallery: furnishGallery, archive: furnishArchive, vault: furnishVault, sanctum: furnishSanctum, crypt: furnishCrypt,
+  };
+  for (const id in ROOMS) {
+    const g = new THREE.Group();
+    g.name = id;
+    scene.add(g);
+    roomGroups[id] = g;
+    const ctx = { b: new Batcher(), room: id, lights };
+    buildShell(id, ROOMS[id], ctx);
+    furnish[id](ctx);
+    ctx.b.finalize(g);
+  }
+  lights.buildFlames(roomGroups);
+
+  // --- Dynamic doors.
+  const sanctumDoor = { leaves: [], open: 0, target: 0, collider: null, door: DOORS.find((d) => d.id === 'ballroom-sanctum') };
+  {
+    const w = 1.5, h = 5;
+    for (const sx of [-1, 1]) {
+      const leaf = makeDoorLeaf(w, h, m.blackWood, m.velvet);
+      const pivot = new THREE.Group();
+      pivot.position.set(sx * 1.5, 0, -29 + 0.15);
+      if (sx > 0) leaf.scale.x = -1;
+      pivot.add(leaf);
+      pivot.userData.sx = sx;
+      roomGroups.ballroom.add(pivot);
+      sanctumDoor.leaves.push(pivot);
+    }
+    sanctumDoor.collider = addCollider(-1.5, -29.3, 1.5, -28.9);
+  }
+  const vaultDoor = { leaves: [], open: 0, target: 0, collider: null, door: DOORS.find((d) => d.id === 'archive-vault') };
+  {
+    const pivot = new THREE.Group();
+    pivot.position.set(19.55, 0, 0.1);
+    const slab = new THREE.Mesh(worldBox(0.3, 2.7, 2.2, 1), m.vaultSteel);
+    slab.position.set(0, 1.35, -1.1);
+    pivot.add(slab);
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 0.1, 32), m.vaultSteel);
+    disc.rotation.z = Math.PI / 2;
+    disc.position.set(-0.18, 1.35, -1.1);
+    pivot.add(disc);
+    const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.04, 8, 24), m.brass);
+    wheel.rotation.y = Math.PI / 2;
+    wheel.position.set(-0.3, 1.35, -1.1);
+    pivot.add(wheel);
+    for (let i = 0; i < 3; i++) {
+      const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.9, 6), m.brass);
+      spoke.position.copy(wheel.position);
+      spoke.rotation.x = (i / 3) * Math.PI;
+      pivot.add(spoke);
+    }
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const bolt = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 4), m.brass);
+      bolt.position.set(-0.24, 1.35 + Math.sin(a) * 0.8, -1.1 + Math.cos(a) * 0.8);
+      pivot.add(bolt);
+    }
+    pivot.userData.wheel = wheel;
+    roomGroups.archive.add(pivot);
+    vaultDoor.leaves.push(pivot);
+    vaultDoor.collider = addCollider(19.6, -2.1, 20.0, 0.1);
+  }
+
+  const animateDoors = (dt) => {
+    for (const D of [sanctumDoor, vaultDoor]) {
+      if (D.open === D.target) continue;
+      D.open += Math.sign(D.target - D.open) * dt * 0.45;
+      D.open = Math.max(0, Math.min(1, D.open));
+      const e = D.open * D.open * (3 - 2 * D.open);
+      if (D === sanctumDoor) {
+        for (const p of D.leaves) p.rotation.y = -p.userData.sx * e * 1.45;
+      } else {
+        D.leaves[0].rotation.y = e * 1.6;
+      }
+    }
+  };
+
+  const openDoor = (D) => {
+    D.target = 1;
+    D.collider.active = false;
+    D.door.open = true;
+    if (D === vaultDoor) addCollider(17.3, -0.05, 19.7, 0.3);
+  };
+
+  return {
+    roomGroups,
+    sanctumDoor,
+    vaultDoor,
+    openDoor,
+    animateDoors,
+  };
+}

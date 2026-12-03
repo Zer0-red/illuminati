@@ -1,0 +1,1222 @@
+import '@fontsource/cormorant-garamond/400.css';
+import '@fontsource/cormorant-garamond/400-italic.css';
+import '@fontsource/cormorant-garamond/600.css';
+import '@fontsource/cinzel/400.css';
+import './style.css';
+
+import * as THREE from 'three';
+import { buildWorld, ROOMS, neighbours, roomAt } from './world.js';
+import { LightManager } from './lights.js';
+import { Player, CameraRig, Input } from './player.js';
+import { NPCManager } from './npcs.js';
+import { AudioEngine } from './audio.js';
+import { createComposer } from './postfx.js';
+import { UI } from './ui.js';
+import { materials } from './materials.js';
+import { resolveCircle } from './collision.js';
+import { BACKGROUNDS, STAT_NAMES, LEVELS, ITEMS, CLUES, DIALOGUES, ENDINGS, EXAMINE, DOCS } from './story.js';
+import { clamp, damp, rollCheck } from './util.js';
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const $ = (id) => document.getElementById(id);
+
+const MURMURS = [
+  '"…the Minister came in a fox mask. A fox. One wonders whether he understood the joke."',
+  '"Darling, nobody here is anybody. That is the whole charm of it."',
+  '"They say the Baron has not set foot outside the château in eleven years."',
+  '"Did you see who arrived with the Cardinal? No — better that you didn\'t."',
+  '"Don\'t stare at the Sentinels. They take it as an invitation."',
+  '"My father came to the Masque. And his father. One does not decline."',
+  '"There was a girl here on Tuesday asking the most extraordinary questions. Pretty thing. Very… curious. I haven\'t seen her since."',
+  '"The music never changes, have you noticed? It is the same waltz every year."',
+  '(The guest watches you in silence until you look away.)',
+  '"Is that you, Henri? …No. No, of course not."',
+  '"After midnight they open the Sanctum. Only for those who know the word, naturally."',
+  '"I lost a ministry at cards in the Library once. Got it back the following year."',
+  '"Smile, darling. Oh — of course. The mask."',
+  '"The portraits in the Gallery. Have you noticed? The eyes are always a little too bright."',
+];
+
+function freshState() {
+  return {
+    background: null,
+    stats: { charm: 1, perception: 1, cunning: 1, nerve: 1 },
+    level: 1,
+    xp: 0,
+    points: 0,
+    suspicion: 0,
+    warnings: 1,
+    items: [],
+    clues: [],
+    flags: {},
+    objectives: [],
+    checks: {},
+  };
+}
+
+class Game {
+  constructor() {
+    this.state = freshState();
+    this.mode = 'title';
+    this.t = 0;
+    this.overlays = [];
+    this.docQueue = [];
+    this.laterQueue = [];
+    this.visibleRooms = new Set(['foyer']);
+    this.inScene = false;
+    this.ended = false;
+    this.paused = false;
+    this.suspSmooth = 0;
+    this.unseen = 0;
+    this.startTime = 0;
+    this.fadeAmt = 0;
+
+    this.initRenderer();
+    this.ui = new UI(this);
+    this.audio = new AudioEngine();
+    this.input = new Input(this.renderer.domElement);
+    this.initScene();
+    this.defineInteractables();
+    this.bindScreens();
+    this.resize();
+    addEventListener('resize', () => this.resize());
+    document.addEventListener('pointerlockchange', () => this.onLockChange());
+    this.clock = new THREE.Timer();
+    this.renderer.setAnimationLoop(() => this.frame());
+    requestAnimationFrame(() => $('loading').classList.add('done'));
+  }
+
+  // ---------------------------------------------------------------- setup
+
+  initRenderer() {
+    const r = (this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' }));
+    r.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+    r.toneMapping = THREE.ACESFilmicToneMapping;
+    r.toneMappingExposure = 1.3;
+    r.outputColorSpace = THREE.SRGBColorSpace;
+    $('stage').appendChild(r.domElement);
+  }
+
+  initScene() {
+    const scene = (this.scene = new THREE.Scene());
+    scene.background = new THREE.Color(0x020102);
+    scene.fog = new THREE.FogExp2(0x050304, 0.03);
+    this.fogColor = new THREE.Color(0x050304);
+    const camera = (this.camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.05, 140));
+
+    scene.add(new THREE.HemisphereLight(0x3a3250, 0x140a06, 0.9));
+    const moon = new THREE.DirectionalLight(0x7088c8, 0.35);
+    moon.position.set(-20, 30, 8);
+    scene.add(moon);
+    this.playerLight = new THREE.PointLight(0xffd2a0, 3.2, 6, 2);
+    scene.add(this.playerLight);
+
+    this.buildEnvironment();
+    this.lights = new LightManager(scene, 8);
+    this.world = buildWorld(scene, this.lights);
+    this.npcs = new NPCManager(scene, this.world.roomGroups);
+    this.player = new Player(scene);
+    this.player.stepCallback = (p) => this.audio.footstep(ROOMS[p.room]?.floor, p.mode);
+    this.rig = new CameraRig(camera);
+    this.post = createComposer(this.renderer, scene, camera);
+
+    // Loot on the vault pedestal.
+    const m = materials();
+    const ledger = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.1, 0.36), new THREE.MeshStandardMaterial({ color: 0x5a0a0c, roughness: 0.5 }));
+    ledger.position.set(23.2, 1.12, -1.2);
+    ledger.rotation.y = 0.2;
+    const key = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.015, 6, 12), new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.05, metalness: 0.3, envMapIntensity: 2 }));
+    key.position.set(23.1, 1.08, -0.6);
+    key.rotation.x = Math.PI / 2;
+    const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.015, 0.16), key.material);
+    shaft.position.set(0, -0.11, 0);
+    shaft.rotation.x = Math.PI / 2;
+    key.add(shaft);
+    this.world.roomGroups.vault.add(ledger, key);
+    this.loot = { ledger, key };
+    void m;
+
+    // Every guest has something to murmur.
+    let i = 0;
+    for (const n of this.npcs.all) {
+      if (n.kind === 'guest' && !n.id && !n.dancer) n.murmur = MURMURS[i++ % MURMURS.length];
+    }
+  }
+
+  buildEnvironment() {
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const env = new THREE.Scene();
+    env.add(new THREE.Mesh(new THREE.BoxGeometry(30, 12, 30), new THREE.MeshBasicMaterial({ color: 0x0c0708, side: THREE.BackSide })));
+    const warm = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 1.8, 0.8) });
+    for (let i = 0; i < 40; i++) {
+      const s = new THREE.Mesh(new THREE.SphereGeometry(0.12 + Math.random() * 0.15, 8, 6), warm);
+      const a = Math.random() * Math.PI * 2;
+      s.position.set(Math.cos(a) * (6 + Math.random() * 6), -2 + Math.random() * 8, Math.sin(a) * (6 + Math.random() * 6));
+      env.add(s);
+    }
+    const chand = new THREE.Mesh(new THREE.SphereGeometry(1.2, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 1.4, 0.7) }));
+    chand.position.set(0, 5, 0);
+    env.add(chand);
+    const win = new THREE.Mesh(new THREE.PlaneGeometry(3, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.25, 0.32, 0.55), side: THREE.DoubleSide }));
+    win.position.set(-14.5, 2, 0);
+    win.rotation.y = Math.PI / 2;
+    env.add(win);
+    this.scene.environment = pmrem.fromScene(env, 0.03).texture;
+    this.scene.environmentIntensity = 0.55;
+    pmrem.dispose();
+  }
+
+  resize() {
+    const w = innerWidth, h = innerHeight;
+    const pr = Math.min(devicePixelRatio, 1.5);
+    this.renderer.setPixelRatio(pr);
+    this.renderer.setSize(w, h);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.post.setSize(w, h, pr);
+    this.lights.setViewport(h * pr, this.camera.fov);
+  }
+
+  // ---------------------------------------------------------------- screens
+
+  bindScreens() {
+    $('btn-begin').addEventListener('click', () => {
+      this.audio.init();
+      this.audio.mix({ ambient: 0.5, waltz: 0, chant: 0, crypt: 0, tension: 0 });
+      this.audio.sfx('gong');
+      this.showCreate();
+    });
+    $('btn-create').addEventListener('click', () => this.finishCreate());
+    $('btn-enter').addEventListener('click', () => this.enterChateau());
+    $('btn-resume').addEventListener('click', () => this.setPaused(false));
+    $('btn-journal').addEventListener('click', () => { this.setPaused(false); this.openJournal(); });
+    $('btn-restart').addEventListener('click', () => location.reload());
+    $('btn-again').addEventListener('click', () => location.reload());
+    $('volume').addEventListener('input', (e) => { if (this.audio.master) this.audio.master.gain.value = Number(e.target.value); });
+  }
+
+  screen(id) {
+    for (const s of ['title', 'create', 'letter', 'ending']) this.ui.show(s, s === id);
+  }
+
+  showCreate() {
+    this.mode = 'create';
+    this.screen('create');
+    const cards = $('bg-cards');
+    cards.innerHTML = '';
+    this.bonus = { charm: 0, perception: 0, cunning: 0, nerve: 0 };
+    for (const [id, bg] of Object.entries(BACKGROUNDS)) {
+      const c = document.createElement('div');
+      c.className = 'card';
+      const stats = Object.entries(bg.stats).map(([k, v]) => `${STAT_NAMES[k][0]} ${v}`).join(' · ');
+      c.innerHTML = `<h4>${bg.name}</h4><p>${bg.blurb}</p><p class="perk">${bg.perk}</p><div class="stats">${stats}</div>`;
+      c.addEventListener('click', () => {
+        this.state.background = id;
+        this.bonus = { charm: 0, perception: 0, cunning: 0, nerve: 0 };
+        cards.querySelectorAll('.card').forEach((x) => x.classList.toggle('sel', x === c));
+        this.audio.sfx('select');
+        this.renderAlloc();
+      });
+      cards.appendChild(c);
+    }
+    this.renderAlloc();
+  }
+
+  renderAlloc() {
+    const box = $('stat-alloc');
+    const bg = BACKGROUNDS[this.state.background];
+    const spent = Object.values(this.bonus).reduce((a, b) => a + b, 0);
+    const left = bg ? 1 - spent : 0;
+    box.innerHTML = '';
+    for (const [k, [name, desc]] of Object.entries(STAT_NAMES)) {
+      const base = bg ? bg.stats[k] : 0;
+      const val = base + this.bonus[k];
+      let pips = '';
+      for (let i = 0; i < 5; i++) pips += `<span class="pip ${i < base ? 'on' : i < val ? 'bonus' : ''}"></span>`;
+      const d = document.createElement('div');
+      d.className = 'stat';
+      d.innerHTML = `<div class="name">${name}</div><div class="desc">${desc}</div><div class="val"><span class="pips">${pips}</span><button class="plus" ${!bg || (left <= 0 && !this.bonus[k]) ? 'disabled' : ''}>${this.bonus[k] ? '−' : '+'}</button></div>`;
+      d.querySelector('button').addEventListener('click', () => {
+        if (this.bonus[k]) this.bonus[k] = 0;
+        else if (left > 0) this.bonus[k] = 1;
+        this.audio.sfx('select');
+        this.renderAlloc();
+      });
+      box.appendChild(d);
+    }
+    $('points-left').textContent = bg ? (left > 0 ? 'One point left to place.' : '') : 'Choose who you are.';
+    $('btn-create').disabled = !bg || left > 0;
+  }
+
+  finishCreate() {
+    const bg = BACKGROUNDS[this.state.background];
+    for (const k of Object.keys(this.state.stats)) this.state.stats[k] = bg.stats[k] + this.bonus[k];
+    this.state.items.push('invitation', 'letter');
+    this.mode = 'letter';
+    this.screen('letter');
+    $('letter-title').textContent = DOCS.elise_letter.title;
+    $('letter-body').textContent = DOCS.elise_letter.body;
+    this.audio.sfx('page');
+  }
+
+  async enterChateau() {
+    this.screen(null);
+    this.ui.fade(true);
+    this.ui.card('<span class="big">Château de Vauclair</span>The longest night of the year. The Winter Masque.');
+    this.ui.show('hud');
+    this.mode = 'scene';
+    this.inScene = true;
+    this.startTime = performance.now();
+    this.setObjective('find_elise', 'Find out what became of Élise.', 'The Masque');
+    await sleep(3600);
+    this.ui.card(null);
+    await sleep(900);
+    this.ui.fade(false);
+    await sleep(1600);
+    this.inScene = false;
+    this.ui.showLocation(ROOMS.foyer.name);
+    this.startDialogue('majordomo', this.npcs.named.majordomo);
+  }
+
+  // ------------------------------------------------------------ state api
+
+  flag(k) { return !!this.state.flags[k]; }
+  setFlag(k, v = true) { this.state.flags[k] = v; }
+  hasItem(id) { return this.state.items.includes(id); }
+  hasClue(id) { return this.state.clues.includes(id); }
+
+  addItem(id) {
+    if (this.hasItem(id)) return;
+    this.state.items.push(id);
+    this.ui.toast('Acquired', ITEMS[id].name);
+    this.audio.sfx('item');
+    this.checkDecode();
+  }
+
+  addClue(id) {
+    if (this.hasClue(id)) return;
+    this.state.clues.push(id);
+    const c = CLUES[id];
+    const mult = this.state.background === 'journalist' ? 1.5 : 1;
+    const xp = Math.round((c.xp || 0) * mult);
+    this.ui.toast('Clue — ' + c.title, xp ? `+${xp} Insight` : '');
+    this.audio.sfx('clue');
+    this.gainXP(xp);
+    this.checkDecode();
+  }
+
+  clueText(id) {
+    if (id === 'founder_plaque' && !this.knowsYear()) return 'Anselm de Vauclair "opened the Eye" on the Kalends of May, MDCCLXXVI.';
+    return CLUES[id].text;
+  }
+
+  knowsYear() { return this.state.stats.perception >= 2 || this.hasClue('founding_date'); }
+
+  gainXP(n) {
+    const s = this.state;
+    s.xp += n;
+    while (s.level < LEVELS.length && s.xp >= LEVELS[s.level]) {
+      s.level++;
+      s.points++;
+      this.ui.toast('Your insight deepens', `Insight ${s.level}. A point to spend — open the Journal (J).`);
+      this.audio.sfx('level');
+    }
+  }
+
+  spendPoint(stat) {
+    const s = this.state;
+    if (s.points <= 0 || s.stats[stat] >= 6) return;
+    s.stats[stat]++;
+    s.points--;
+    this.audio.sfx('select');
+  }
+
+  addSuspicion(n, msg, silent = false) {
+    if (this.ended) return;
+    const s = this.state;
+    s.suspicion = clamp(s.suspicion + n, 0, 100);
+    if (n > 0) this.unseen = 0;
+    if (msg && !silent) {
+      this.ui.toast('Suspicion', msg, 'red');
+      this.audio.sfx('alarm');
+    }
+    if (s.suspicion >= 100) this.later(() => this.caught('You have been recognised.'));
+  }
+
+  perkDetect() { return this.state.background === 'aristocrat' ? 0.7 : 1; }
+
+  setObjective(id, text, title) {
+    const s = this.state;
+    let o = s.objectives.find((x) => x.id === id);
+    if (o) {
+      if (o.done) return;
+      o.text = text;
+    } else {
+      o = { id, text, title: title || 'Objective', done: false };
+      s.objectives.push(o);
+      if (id !== 'find_elise') this.ui.toast('New objective', text);
+    }
+    this.refreshObjective();
+  }
+
+  completeObjective(id) {
+    const o = this.state.objectives.find((x) => x.id === id);
+    if (o && !o.done) {
+      o.done = true;
+      this.refreshObjective();
+    }
+  }
+
+  refreshObjective() {
+    const open = this.state.objectives.filter((o) => !o.done);
+    const cur = open.length > 1 ? open[open.length - 1] : open[0];
+    this.ui.setObjective(cur ? cur.text : '');
+  }
+
+  later(fn) {
+    if (this.mode === 'dialogue') this.laterQueue.push(fn);
+    else setTimeout(fn, 0);
+  }
+
+  checkDecode() {
+    if (!this.hasItem('missive') || this.flag('knows_word')) return;
+    if (this.hasClue('codex') || this.hasClue('cipher_rule')) {
+      this.setFlag('knows_word');
+      this.completeObjective('decipher');
+      this.completeObjective('codex');
+      setTimeout(() => {
+        this.addClue('word');
+        this.ui.toast('Deciphered', 'V L O H Q W L X P — three letters back — S I L E N T I U M.');
+        this.audio.piano(62, 0.2);
+        this.audio.piano(69, 0.16, this.audio.ctx ? this.audio.ctx.currentTime + 0.4 : 0);
+        if (!this.flag('sanctum_admitted')) this.setObjective('sanctum', 'Speak tonight\'s word — SILENTIUM — to the Warden at the Sanctum doors, at the head of the ballroom.');
+      }, 600);
+    } else {
+      this.setObjective('decipher', "Decipher the Baron's missive. The Codex Oculi in the Library may hold the key.");
+    }
+  }
+
+  // ------------------------------------------------------------ dialogue
+
+  startDialogue(id, npc) {
+    const tree = DIALOGUES[id];
+    if (!tree) return;
+    this.dlg = { id, tree, npc };
+    this.mode = 'dialogue';
+    this.releaseLock();
+    this.ui.setPrompt(null);
+    if (npc) {
+      npc.talking = true;
+      npc.lookTarget = this.player.pos;
+      this.rig.focus = this.focusPoint(npc);
+      const p = this.player;
+      p.facing = Math.atan2(npc.pos.x - p.pos.x, npc.pos.z - p.pos.z);
+    }
+    this.ui.setRoll(null);
+    this.gotoNode(tree.start(this));
+  }
+
+  gotoNode(key) {
+    const node = this.dlg.tree.nodes[key];
+    if (!node) return this.closeDialogue();
+    if (node.onEnter) node.onEnter(this);
+    if (this.ended || this.mode !== 'dialogue') return;
+    const text = typeof node.text === 'function' ? node.text(this) : node.text;
+    const options = node.options.filter((o) => (!o.cond || o.cond(this)) && !(o.check && this.state.checks[o.check.id] !== undefined));
+    if (!options.length) options.push({ text: '(Leave.)', end: true });
+    this.ui.showDialogue(node.speaker, text, options, this.state.stats, (o) => this.pickOption(o));
+    this.audio.sfx('page');
+  }
+
+  pickOption(o) {
+    if (this.mode !== 'dialogue') return;
+    this.audio.sfx('select');
+    let next = o.next;
+    if (o.check) {
+      const stat = this.state.stats[o.check.stat];
+      const r = rollCheck(stat, o.check.dc);
+      this.state.checks[o.check.id] = r.success;
+      const name = STAT_NAMES[o.check.stat][0];
+      this.ui.setRoll(`${name} check — rolled ${r.dice[0]} + ${r.dice[1]} + ${stat} = ${r.total} against ${o.check.dc}: ${r.success ? 'Success' : 'Failure'}`, r.success);
+      this.audio.sfx(r.success ? 'success' : 'fail');
+      next = r.success ? o.pass : o.fail;
+    } else {
+      this.ui.setRoll(null);
+    }
+    if (o.effect) o.effect(this);
+    if (this.ended || this.mode !== 'dialogue') return;
+    if (o.end || !next) this.closeDialogue();
+    else this.gotoNode(next);
+  }
+
+  closeDialogue() {
+    if (!this.dlg) return;
+    const { npc, id } = this.dlg;
+    if (npc) {
+      npc.talking = false;
+      npc.lookTarget = null;
+    }
+    this.dlg = null;
+    this.rig.focus = null;
+    this.ui.show('dialogue', false);
+    this.ui.setRoll(null);
+    if (this.mode === 'dialogue') this.mode = 'play';
+    const q = this.laterQueue.splice(0);
+    for (const fn of q) fn();
+    this.afterDialogue(id);
+  }
+
+  afterDialogue(id) {
+    if (id === 'majordomo' && this.flag('admitted') && !this.flag('intro_done')) {
+      this.setFlag('intro_done');
+      this.setObjective('mingle', 'Mingle in the ballroom, through the great doors. Someone there may have seen Élise.');
+      setTimeout(() => this.ui.toast('The Masque', 'Speak with guests [E]. Hurrying draws attention. The family\'s private rooms are guarded.'), 1200);
+    }
+    if (id === 'warden' && this.flag('sanctum_admitted') && !this.flag('warden_moved')) {
+      this.setFlag('warden_moved');
+      const w = this.npcs.named.warden;
+      w.pos.set(-2.5, 0, -27.4);
+      w.facing = Math.PI / 2;
+      w.baseFacing = w.facing;
+      w.sync();
+    }
+    if (id === 'elise' && this.flag('elise_freed') && !this.flag('gm_coming')) {
+      this.setFlag('gm_coming');
+      this.gmArrival();
+    }
+    if (this.mode === 'play') this.input.wantLock = true;
+  }
+
+  // ------------------------------------------------------------ overlays
+
+  openOverlay(id) {
+    this.overlays.push(id);
+    this.ui.show(id);
+    if (this.mode === 'play') this.mode = 'overlay';
+    this.releaseLock();
+    this.ui.setPrompt(null);
+  }
+
+  closeOverlay() {
+    const id = this.overlays.pop();
+    if (!id) return;
+    this.ui.show(id, false);
+    if (id === 'doc' && this.docQueue.length) {
+      this.readDoc(this.docQueue.shift());
+      return;
+    }
+    if (!this.overlays.length && this.mode === 'overlay') {
+      this.mode = 'play';
+      this.input.wantLock = true;
+    }
+  }
+
+  readDoc(id, fromJournal = false) {
+    if (Array.isArray(id)) {
+      this.docQueue.push(...id.slice(1));
+      id = id[0];
+    }
+    this.ui.showDoc(id);
+    this.audio.sfx('page');
+    if (!this.overlays.includes('doc')) this.openOverlay('doc');
+    else this.ui.show('doc');
+    void fromJournal;
+  }
+
+  openJournal() {
+    this.ui.renderJournal();
+    this.openOverlay('journal');
+    this.audio.sfx('page');
+  }
+
+  setPaused(on) {
+    this.paused = on;
+    this.ui.show('pause', on);
+    if (on) this.releaseLock();
+    else if (this.mode === 'play') this.input.wantLock = true;
+  }
+
+  releaseLock() {
+    this.input.wantLock = false;
+    if (this.input.locked) {
+      this.expectUnlock = true;
+      this.input.releaseLock();
+    }
+  }
+
+  onLockChange() {
+    if (this.input.locked) {
+      this.expectUnlock = false;
+      return;
+    }
+    if (this.expectUnlock) {
+      this.expectUnlock = false;
+      return;
+    }
+    if (this.mode === 'play' && !this.paused) {
+      this.lockPauseAt = performance.now();
+      this.setPaused(true);
+    }
+  }
+
+  // ------------------------------------------------------------ interactables
+
+  defineInteractables() {
+    const I = (this.interactables = []);
+    const ex = (id, x, z, label, key, r = 1.4, extra = {}) => I.push({ id, x, z, r, label: () => label, action: () => this.examine(EXAMINE[key]), ...extra });
+
+    // foyer
+    ex('front_doors', 0, 6.4, 'Try the front doors', 'front_doors', 1.6);
+    ex('mosaic', 0, 0.4, 'Look at the floor', 'mosaic', 0.9);
+    ex('armour_l', -3.2, -5.4, 'Examine the armour', 'armour', 1.0);
+    ex('armour_r', 3.2, -5.4, 'Examine the armour', 'armour', 1.0);
+    ex('p101', -5.2, -5.8, 'Examine the portrait', 'portrait_101', 1.3);
+    ex('p102', 5.2, -5.8, 'Examine the portrait', 'portrait_102', 1.3);
+    // ballroom
+    for (const [x, z] of [[-8.9, -13], [-8.9, -23], [8.9, -13], [8.9, -23]]) ex('mirror' + x + z, x, z, 'Look into the mirror', 'mirror', 1.3);
+    ex('musicians', -6.8, -24.6, 'Watch the musicians', 'musicians', 1.8);
+    // library
+    I.push({
+      id: 'codex', x: -17, z: -20.7, r: 1.3,
+      label: () => 'Read the Codex Oculi',
+      action: () => {
+        this.readDoc('codex');
+        this.addClue('codex');
+        this.addClue('motto');
+        this.completeObjective('codex');
+      },
+    });
+    I.push({
+      id: 'annals', x: -22.9, z: -16.6, r: 1.4,
+      label: () => 'Browse the shelves',
+      action: () => { this.readDoc('annals'); this.addClue('annals'); this.addClue('founding_date'); },
+    });
+    ex('p201', -17, -25.6, 'Examine the portrait above the hearth', 'portrait_201', 1.8);
+    ex('globe_l', -12.6, -16.4, 'Examine the globe', 'globe', 1.1);
+    ex('owl_l', -21.6, -17.2, 'Examine the owl', 'owl', 1.1);
+    // study
+    I.push({
+      id: 'desk', x: -15, z: 2.35, r: 1.15,
+      visible: () => !this.flag('desk_open'),
+      label: () => (this.hasItem('hairpin') ? "Pick the drawer's lock with the hairpin" : 'Force the locked drawer [Cunning]'),
+      action: () => this.tryDesk(),
+    });
+    I.push({
+      id: 'p301', x: -15, z: 3.75, r: 1.0,
+      label: () => 'Examine the portrait of the Baron',
+      action: () => {
+        this.examine('BARON LUCIEN DE VAUCLAIR. The present head of the house, painted at his desk — this desk. The painter has given him the family\'s eyes: pale, patient, and slightly too bright.');
+        this.addClue('saw_baron');
+      },
+    });
+    ex('p302', -11.2, -5.9, 'Examine the small portrait', 'portrait_302', 1.2);
+    ex('owl_s', -9.6, -5.4, 'Examine the owl', 'owl', 1.0);
+    ex('globe_s', -9.8, 3.2, 'Examine the globe', 'globe', 1.0);
+    // gallery
+    const gz = [-9.6, -12.6, -15.4, -20.6, -23.4, -26.4];
+    gz.forEach((z, i) => ex('p40' + (i + 1), 11.0, z, 'Read the plaque', 'portrait_40' + (i + 1), 1.0));
+    ex('bust1', 15.4, -14.5, 'Examine the bust', 'bust', 1.0);
+    ex('bust2', 15.4, -21.5, 'Examine the bust', 'bust', 1.0);
+    ex('owl_g', 13.5, -17.2, 'Examine the owl', 'owl', 1.0);
+    I.push({
+      id: 'founder', x: 13.5, z: -27.5, r: 1.5,
+      label: () => (this.canSearchFrame() ? 'Look behind the frame' : "Examine the Founder's portrait"),
+      action: () => this.founderPortrait(),
+    });
+    // archive
+    for (const z of [-2.6, 1.6]) {
+      I.push({
+        id: 'ledgers' + z, x: 12.4, z, r: 1.0,
+        label: () => 'Read the open ledger',
+        action: () => {
+          this.examine('Accounts receivable. Columns of names and sums in a copperplate hand. You recognise more of the names than you would like. Several of the debtors are long dead; their debts have simply passed to their children.');
+          this.addClue('accounts');
+        },
+      });
+    }
+    I.push({
+      id: 'vault', x: 18.9, z: -1, r: 1.5,
+      visible: () => !this.flag('vault_open'),
+      label: () => 'Try the vault dials',
+      action: () => this.openKeypad(),
+    });
+    // vault
+    I.push({
+      id: 'pedestal', x: 22.4, z: -1, r: 1.2,
+      visible: () => !this.hasItem('ledger'),
+      label: () => 'Take the Ledger of Debts and the Obsidian Key',
+      action: () => this.takeLedger(),
+    });
+    ex('gold', 22.2, -2.9, 'Examine the gold', 'gold', 1.0);
+    ex('gold2', 22.2, 0.9, 'Examine the gold', 'gold', 1.0);
+    // sanctum
+    I.push({
+      id: 'gate', x: 6.1, z: -42.5, r: 1.4,
+      label: () => (this.hasItem('obsidian_key') ? 'Unlock the iron gate and descend' : 'Examine the iron gate'),
+      action: () => this.crypGate(),
+    });
+    ex('altar', 0, -42.1, 'Examine the altar', 'altar', 1.2);
+    // crypt
+    I.push({ id: 'stair_up', x: 65.5, z: -31.0, r: 1.4, label: () => 'Climb back to the Sanctum', action: () => this.ascend() });
+    I.push({
+      id: 'elise', x: 56.4, z: -41.7, r: 1.6,
+      visible: () => !this.flag('elise_freed'),
+      label: () => 'Wake Élise',
+      action: () => this.startDialogue('elise', this.npcs.named.elise),
+    });
+    for (const [x, z] of [[58, -31.5], [62, -31.5], [55.4, -36], [65.2, -36], [65.2, -40.5], [62, -43.3]]) ex('sarc' + x + z, x, z, 'Examine the sarcophagus', 'sarcophagus', 1.2);
+    ex('skulls1', 53.0, -33, 'Examine the ossuary', 'skulls', 1.2);
+    ex('skulls2', 53.0, -39, 'Examine the ossuary', 'skulls', 1.2);
+    ex('skulls3', 67.0, -44, 'Examine the ossuary', 'skulls', 1.2);
+
+    for (const it of I) it.room = roomAt(it.x, it.z);
+  }
+
+  focusPoint(npc) {
+    if (npc.lying) return new THREE.Vector3(56.6, 1.0, -42.6);
+    return npc.headWorld();
+  }
+
+  examine(text) {
+    this.ui.bark('', text, Math.max(4, text.length / 22));
+  }
+
+  canSearchFrame() {
+    return this.flag('founder_seen') && (this.flag('hint_notebook') || this.flag('frame_noticed')) && !this.hasItem('notebook');
+  }
+
+  founderPortrait() {
+    if (this.canSearchFrame()) {
+      this.audio.sfx('page');
+      this.addItem('notebook');
+      this.addClue('notebook');
+      this.readDoc('notebook');
+      return;
+    }
+    const first = !this.flag('founder_seen');
+    this.setFlag('founder_seen');
+    const year = this.knowsYear() ? ' — the year 1776, if you have your Roman numerals right.' : '.';
+    let text = `ANSELM DE VAUCLAIR, Founder. "Who opened the Eye." Kalends of May, MDCCLXXVI${year} His painted gaze is fixed on the doors, as if waiting for someone.`;
+    if (first && !this.flag('hint_notebook')) {
+      const r = rollCheck(this.state.stats.perception, 9);
+      if (r.success) {
+        this.setFlag('frame_noticed');
+        text += ' [Perception] The heavy frame sits a finger\'s width proud of the wall, as if something has been tucked behind it.';
+      }
+    } else if (this.flag('hint_notebook')) {
+      text += ' "Where the Founder keeps his eye on things…"';
+    }
+    this.examine(text);
+    this.addClue('founder_plaque');
+  }
+
+  tryDesk() {
+    if (this.hasItem('hairpin')) {
+      this.audio.sfx('unlock');
+      this.examine('The hairpin finds the old lever. A click, soft as a held breath. The drawer slides open.');
+      this.openDesk();
+      return;
+    }
+    const r = rollCheck(this.state.stats.cunning, 10);
+    if (r.success) {
+      this.audio.sfx('unlock');
+      this.examine(`[Cunning ${r.total} vs 10] You work the lock with a letter-opener until something gives.`);
+      this.openDesk();
+    } else {
+      this.audio.sfx('fail');
+      this.examine(`[Cunning ${r.total} vs 10] The lock rattles loudly and does not give. Perhaps someone in this house has a better tool.`);
+      this.addSuspicion(15, 'The rattle of the lock carries.');
+    }
+  }
+
+  openDesk() {
+    this.setFlag('desk_open');
+    this.completeObjective('study');
+    this.addItem('missive');
+    this.addItem('baron_note');
+    this.addClue('missive');
+    this.addClue('baron_note');
+    this.readDoc(['missive', 'baron_note']);
+  }
+
+  openKeypad() {
+    this.ui.openKeypad((code) => {
+      if (code === '1776') {
+        this.closeOverlay();
+        this.setFlag('vault_open');
+        this.world.openDoor(this.world.vaultDoor);
+        this.audio.sfx('unlock');
+        setTimeout(() => this.audio.sfx('door'), 400);
+        this.completeObjective('vault');
+        this.ui.toast('The vault', 'The wheel turns. Somewhere inside the door, heavy bolts withdraw.');
+      } else {
+        this.audio.sfx('fail');
+        this.addSuspicion(6, 'The dials clatter in the quiet room.');
+        const hints = [];
+        if (this.hasClue('vault_hint')) hints.push('"The vault remembers the year the Eye first opened."');
+        if (this.hasClue('founder_plaque') || this.hasClue('founding_date')) hints.push('The Founding…');
+        this.ui.keypadMsg('The wheel will not turn. ' + hints.join(' '));
+      }
+    });
+    this.openOverlay('keypad');
+    if (!this.hasClue('ledger_hint')) this.setObjective('vault', 'Open the vault in the Counting House.');
+  }
+
+  takeLedger() {
+    this.loot.ledger.visible = false;
+    this.loot.key.visible = false;
+    this.addItem('ledger');
+    this.addItem('obsidian_key');
+    this.readDoc('ledger');
+    this.completeObjective('vault');
+    this.completeObjective('key');
+    this.setObjective('elise', this.flag('sanctum_admitted')
+      ? 'The Obsidian Key opens the iron gate behind the Sanctum altar. Find Élise below.'
+      : 'The Obsidian Key opens the way below the Sanctum. First, get past the Warden.');
+  }
+
+  crypGate() {
+    if (!this.hasItem('obsidian_key')) {
+      this.examine('A stair behind the altar winds down into cold darkness. The iron gate is locked; the keyhole is cut in the shape of an eye. Somewhere far below, water drips.');
+      this.addClue('crypt_gate');
+      this.completeObjective('below');
+      if (!this.flag('vault_open')) this.setObjective('key', 'Find the key to the iron gate behind the Sanctum altar. Perhaps the vault in the Counting House holds it.');
+      return;
+    }
+    this.descend();
+  }
+
+  async descend() {
+    this.mode = 'scene';
+    this.inScene = true;
+    this.releaseLock();
+    this.audio.sfx('unlock');
+    this.ui.fade(true);
+    await sleep(1400);
+    this.player.teleport(65.5, -32.1, Math.PI);
+    this.rig.yaw = Math.PI;
+    this.rig.pitch = 0.2;
+    this.updateRoom(true);
+    this.completeObjective('below');
+    if (!this.flag('elise_freed')) this.setObjective('elise', 'Find Élise in the crypt. A Sentinel walks among the tombs.');
+    await sleep(600);
+    this.ui.fade(false);
+    await sleep(800);
+    this.inScene = false;
+    this.mode = 'play';
+    this.input.wantLock = true;
+  }
+
+  async ascend() {
+    this.mode = 'scene';
+    this.inScene = true;
+    this.releaseLock();
+    this.ui.fade(true);
+    await sleep(1300);
+    this.player.teleport(5.6, -42.5, -Math.PI / 2);
+    this.rig.yaw = -Math.PI / 2;
+    this.updateRoom(true);
+    await sleep(500);
+    this.ui.fade(false);
+    await sleep(700);
+    this.inScene = false;
+    this.mode = 'play';
+    this.input.wantLock = true;
+  }
+
+  admitToSanctum() {
+    this.setFlag('sanctum_admitted');
+    this.world.openDoor(this.world.sanctumDoor);
+    this.audio.sfx('door');
+    this.completeObjective('sanctum');
+    this.completeObjective('mingle');
+    this.setObjective('below', 'Find the way below the Sanctum. Whatever you do, do not cross the circle.');
+  }
+
+  gmArrival() {
+    this.mode = 'scene';
+    this.inScene = true;
+    this.releaseLock();
+    const gm = this.npcs.named.gm;
+    const p = this.player.pos;
+    gm.hidden = false;
+    gm.char.root.visible = true;
+    gm.pos.set(65.5, 0, -31.3);
+    gm.facing = Math.PI;
+    gm.sync();
+    const via = [{ x: 65.6, z: -33.4 }, { x: 62.1, z: -36.1 }, { x: 60.0, z: -39.8 }];
+    const last = via[via.length - 1];
+    const dx = last.x - p.x, dz = last.z - p.z;
+    const d = Math.hypot(dx, dz) || 1;
+    const final = { x: p.x + (dx / d) * 2.3, z: p.z + (dz / d) * 2.3 };
+    let started = false;
+    const begin = () => {
+      if (started) return;
+      started = true;
+      this.sceneFocus = null;
+      this.inScene = false;
+      this.mode = 'play';
+      this.startDialogue('grandmaster', gm);
+    };
+    gm.script = { path: d > 2.4 ? [...via, final] : via.slice(0, 2), done: begin };
+    this.npcs.escorts.forEach((e, i) => {
+      e.hidden = false;
+      e.char.root.visible = true;
+      e.pos.set(65.5 + (i ? 0.9 : -0.9), 0, -30.8);
+      e.sync();
+      e.script = { path: [{ x: 65.6 + (i ? 0.9 : -0.9), z: -33.6 }, { x: 62.1 + (i ? 1.0 : -1.0), z: -36.6 }] };
+    });
+    this.sceneFocus = gm;
+    this.audio.sfx('gong');
+    setTimeout(begin, 11000);
+  }
+
+  // ------------------------------------------------------------ failure & endings
+
+  async caught(reason) {
+    if (this.inScene || this.ended) return;
+    this.inScene = true;
+    if (this.dlg) this.closeDialogue();
+    while (this.overlays.length) this.closeOverlay();
+    this.mode = 'scene';
+    this.releaseLock();
+    this.audio.sfx('caught');
+    this.rig.shake = 0.5;
+    this.ui.fade(true, true);
+    if (this.state.warnings <= 0) {
+      this.ui.card(`<span class="big">Unmasked</span>${reason}`);
+      await sleep(2600);
+      this.inScene = false;
+      this.ending('unmasked');
+      return;
+    }
+    this.state.warnings--;
+    this.ui.card(`<span class="big">Seen</span>${reason} Gloved hands close on your arms.`);
+    await sleep(3200);
+    this.ui.card('The Majordomo appears at your side, unhurried. <br>"Our guest has lost their way. Allow me."<br><br>He walks you back to the foyer, his hand never once leaving your elbow.<br>"There will not be a second misunderstanding."');
+    this.player.teleport(0, 2.2, Math.PI);
+    this.rig.yaw = Math.PI;
+    this.npcs.resetSentinels();
+    const md = this.npcs.named.majordomo;
+    md.pos.set(1.2, 0, 2.6);
+    md.facing = -Math.PI / 2;
+    md.baseFacing = md.facing;
+    md.sync();
+    this.state.suspicion = 30;
+    this.updateRoom(true);
+    await sleep(5200);
+    this.ui.card(null);
+    await sleep(800);
+    this.ui.fade(false);
+    await sleep(700);
+    this.inScene = false;
+    this.mode = 'play';
+    this.input.wantLock = true;
+  }
+
+  async ending(id) {
+    if (this.ended) return;
+    this.ended = true;
+    if (this.dlg) {
+      this.dlg = null;
+      this.ui.show('dialogue', false);
+    }
+    this.mode = 'ending';
+    this.releaseLock();
+    this.ui.fade(true, id === 'unmasked');
+    if (id === 'unmasked' || id === 'initiate') this.audio.sfx('gong');
+    else this.audio.sfx('level');
+    await sleep(2200);
+    const e = ENDINGS[id];
+    $('ending-title').textContent = e.title;
+    $('ending-body').textContent = e.body;
+    const mins = Math.floor((performance.now() - this.startTime) / 60000);
+    $('ending-stats').textContent = `Clues uncovered: ${this.state.clues.length} of ${Object.keys(CLUES).length} · Insight ${this.state.level} · ${mins} minutes in the château`;
+    this.ui.show('hud', false);
+    this.screen('ending');
+    this.ui.card(null);
+    this.ui.fade(false);
+  }
+
+  // ------------------------------------------------------------ frame
+
+  frame() {
+    this.clock.update();
+    const dt = Math.min(this.clock.getDelta(), 0.05);
+    this.t += dt;
+    const input = this.input;
+    this.handleKeys(input);
+    const live = ['play', 'dialogue', 'scene', 'overlay'].includes(this.mode) && !this.paused;
+    if (live) this.update(dt);
+    else if (this.mode === 'title' || this.mode === 'create' || this.mode === 'letter') this.attract(dt);
+    this.ui.tick(dt);
+    const g = this.post.grade.uniforms;
+    g.time.value = this.t;
+    this.suspSmooth = damp(this.suspSmooth, this.state.suspicion / 100, 3, dt);
+    g.suspicion.value = this.mode === 'ending' ? 0 : this.suspSmooth;
+    this.post.composer.render(dt);
+    input.endFrame();
+  }
+
+  // Slow camera drift through the ballroom behind the title screens.
+  attract(dt) {
+    const a = this.t * 0.04;
+    this.camera.position.set(Math.sin(a) * 4, 2.4 + Math.sin(this.t * 0.2) * 0.3, -14 + Math.cos(a) * 3);
+    this.camera.lookAt(0, 3.2, -22);
+    this.visibleRooms = neighbours('ballroom');
+    this.applyVisibility();
+    this.npcs.update(dt, this.t, this);
+    this.lights.update(dt, this.t, this.camera.position, this.visibleRooms);
+    this.audio.mix({ ambient: 0.5, waltz: 0.6, waltzMuffle: true, chant: 0.05, crypt: 0, tension: 0 });
+  }
+
+  handleKeys(input) {
+    const mode = this.mode;
+    if (this.paused) {
+      if (input.hit('Escape') && performance.now() - (this.lockPauseAt || 0) > 300) this.setPaused(false);
+      return;
+    }
+    if (mode === 'play') {
+      if (input.hit('KeyE') || input.hit('Enter')) this.interact();
+      if (input.hit('KeyJ') || input.hit('Tab') || input.hit('KeyI')) this.openJournal();
+      if (input.hit('Escape')) this.setPaused(true);
+      this.ui.clickHint(!input.locked && !input.lockFailed && input.wantLock);
+    } else if (mode === 'dialogue') {
+      const n = this.ui.dlgOptions.length;
+      for (let i = 1; i <= 9; i++) if (input.hit('Digit' + i) || input.hit('Numpad' + i)) if (i <= n) return this.pickOption(this.ui.dlgOptions[i - 1]);
+      if (input.hit('ArrowDown') || input.hit('KeyS')) this.ui.highlight(((this.ui.hl ?? -1) + 1) % n);
+      if (input.hit('ArrowUp') || input.hit('KeyW')) this.ui.highlight(((this.ui.hl ?? 0) - 1 + n) % n);
+      if ((input.hit('Enter') || input.hit('KeyE') || input.hit('Space')) && this.ui.hl >= 0) this.pickOption(this.ui.dlgOptions[this.ui.hl]);
+      this.ui.clickHint(false);
+    } else if (mode === 'overlay') {
+      const top = this.overlays[this.overlays.length - 1];
+      if (input.hit('Escape')) this.closeOverlay();
+      else if (top === 'doc' && (input.hit('KeyE') || input.hit('Enter') || input.hit('Space'))) this.closeOverlay();
+      else if (top === 'journal' && (input.hit('KeyJ') || input.hit('Tab') || input.hit('KeyI'))) this.closeOverlay();
+      else if (top === 'keypad') {
+        for (let i = 0; i <= 9; i++) if (input.hit('Digit' + i) || input.hit('Numpad' + i)) this.ui.keypadDigit(i);
+        if (input.hit('Enter')) document.getElementById('btn-keypad-try').click();
+      }
+      this.ui.clickHint(false);
+    } else {
+      this.ui.clickHint(false);
+    }
+  }
+
+  interact() {
+    const it = this.currentInteractable;
+    if (!it) return;
+    this.audio.sfx('select');
+    it.action();
+  }
+
+  findInteractable() {
+    const p = this.player.pos;
+    const fx = Math.sin(this.player.facing), fz = Math.cos(this.player.facing);
+    let best = null, bestScore = Infinity;
+    const consider = (it, x, z, r) => {
+      const dx = x - p.x, dz = z - p.z;
+      const d = Math.hypot(dx, dz);
+      if (d > r) return;
+      const facing = d < 0.4 ? 1 : (dx * fx + dz * fz) / d;
+      if (facing < -0.2) return;
+      const score = d - facing * 0.6;
+      if (score < bestScore) { bestScore = score; best = it; }
+    };
+    for (const it of this.interactables) {
+      if (!this.visibleRooms.has(it.room)) continue;
+      if (it.visible && !it.visible()) continue;
+      consider(it, it.x, it.z, it.r);
+    }
+    for (const n of this.npcs.all) {
+      if (n.hidden || n.kind === 'sentinel' || n.lying || n.dancing || n.musician) continue;
+      if (!this.visibleRooms.has(n.room)) continue;
+      if (n.id && DIALOGUES[n.id]) {
+        consider({ npc: n, label: () => 'Speak with ' + n.name, action: () => this.startDialogue(n.id, n) }, n.pos.x, n.pos.z, 1.9);
+      } else if (n.murmur) {
+        consider({ npc: n, label: () => 'Listen to the guest', action: () => this.listen(n) }, n.pos.x, n.pos.z, 1.6);
+      }
+    }
+    return best;
+  }
+
+  listen(n) {
+    this.ui.bark('A masked guest', n.murmur, 5);
+    n.lookTarget = this.player.pos;
+    if (n.murmur.includes('girl here on Tuesday') && !this.flag('heard_girl')) {
+      this.setFlag('heard_girl');
+      this.gainXP(5);
+    }
+  }
+
+  updateRoom(force = false) {
+    const room = this.player.room;
+    if (room !== this.lastRoom || force) {
+      const changed = room !== this.lastRoom;
+      this.lastRoom = room;
+      const R = ROOMS[room];
+      if (changed) {
+        const restricted = R.restricted && !(room === 'sanctum' && this.flag('sanctum_admitted'));
+        this.ui.showLocation(R.name, restricted ? 'Private — guests are not permitted here' : '');
+        if (!this.visited) this.visited = new Set();
+        if (!this.visited.has(room)) {
+          this.visited.add(room);
+          if (room === 'sanctum') setTimeout(() => this.examine('Twelve robed figures kneel in a ring of candles about a man in scarlet and gold. Their chant rises and falls like breathing. No one turns to look at you. Yet.'), 1500);
+          if (room === 'crypt') setTimeout(() => this.examine('Cold. Water drips somewhere in the dark. Among the tombs, candles burn around a stone bier — and on it, a figure in a white mask.'), 1200);
+        }
+      }
+      this.visibleRooms = neighbours(room);
+      this.applyVisibility();
+    }
+  }
+
+  applyVisibility() {
+    const vis = this.visibleRooms;
+    for (const [id, g] of Object.entries(this.world.roomGroups)) g.visible = vis.has(id);
+    for (const s of this.npcs.sentinels) s.char.root.visible = vis.has(s.room);
+  }
+
+  isViolating() {
+    const r = this.player.room;
+    if (r === 'sanctum') return !this.flag('sanctum_admitted');
+    return !!ROOMS[r]?.restricted;
+  }
+
+  update(dt) {
+    const input = this.input;
+    const playing = this.mode === 'play';
+    this.rig.handleInput(input, dt, playing);
+    this.player.update(dt, input, this.rig.yaw, playing);
+
+    // keep the player out of other bodies
+    for (const n of this.npcs.all) {
+      if (n.hidden || n.lying || !this.visibleRooms.has(n.room)) continue;
+      const dx = this.player.pos.x - n.pos.x, dz = this.player.pos.z - n.pos.z;
+      const d = Math.hypot(dx, dz);
+      const min = 0.62;
+      if (d < min && d > 1e-4) {
+        this.player.pos.x = n.pos.x + (dx / d) * min;
+        this.player.pos.z = n.pos.z + (dz / d) * min;
+        resolveCircle(this.player.pos, this.player.radius);
+      }
+    }
+    this.player.char.root.position.copy(this.player.pos);
+    this.player.room = roomAt(this.player.pos.x, this.player.pos.z) || this.player.room;
+    this.updateRoom();
+    for (const s of this.npcs.sentinels) s.char.root.visible = this.visibleRooms.has(s.room);
+
+    this.npcs.update(dt, this.t, this);
+    this.world.animateDoors(dt);
+    const focus = this.player.headPos();
+    this.lights.update(dt, this.t, focus, this.visibleRooms);
+    // a soft key light hovering behind the player's shoulder, toward the camera
+    const cx = this.camera.position.x - this.player.pos.x, cz = this.camera.position.z - this.player.pos.z;
+    const cl = Math.hypot(cx, cz) || 1;
+    this.playerLight.position.set(this.player.pos.x + (cx / cl) * 1.1, 2.3, this.player.pos.z + (cz / cl) * 1.1);
+
+    if (this.dlg && this.dlg.npc) this.rig.focus = this.focusPoint(this.dlg.npc);
+    if (this.sceneFocus) this.rig.focus = this.sceneFocus.headWorld();
+    this.rig.update(dt, this.player);
+
+    if (playing && !this.inScene) this.rules(dt);
+    this.updateHUD(dt);
+    this.updateAudio(dt);
+    this.updateFog(dt);
+  }
+
+  rules(dt) {
+    const s = this.state;
+    const p = this.player;
+    // IV. In the Sanctum, the circle is not crossed.
+    if (p.room === 'sanctum' && Math.hypot(p.pos.x, p.pos.z + 37) < 4.0) {
+      this.caught('You have crossed the circle. The chant stops. Every mask in the Sanctum turns toward you.');
+      return;
+    }
+    // II. No guest shall run within these halls.
+    let noticed = false;
+    if (p.mode === 'hurry' && p.moving && !ROOMS[p.room].restricted) {
+      for (const n of this.npcs.all) {
+        if (n.hidden || n.kind === 'sentinel' || n.lying || n.room !== p.room) continue;
+        if (n.pos.distanceTo(p.pos) < 7) { noticed = true; break; }
+      }
+      if (noticed) {
+        this.addSuspicion(4.5 * dt, null, true);
+        this.hurryBark = (this.hurryBark || 0) - dt;
+        if (this.hurryBark <= 0) {
+          this.hurryBark = 7;
+          const lines = ['"Running? At the Masque?"', '"How very… energetic."', '"Someone is in a hurry tonight."', '"One does not run in this house, darling."'];
+          this.ui.bark('A guest', lines[Math.floor(Math.random() * lines.length)], 2.5);
+        }
+      }
+    }
+    // Suspicion fades while nobody is watching.
+    if (!this.sentinelSeeing && !noticed) {
+      this.unseen += dt;
+      if (this.unseen > 2.5) {
+        const rate = this.state.background === 'physician' ? 6 : 3;
+        s.suspicion = Math.max(0, s.suspicion - rate * dt);
+      }
+    } else this.unseen = 0;
+    if (s.suspicion >= 100) this.caught('You have been recognised.');
+  }
+
+  updateHUD() {
+    const s = this.state;
+    this.ui.setSuspicion(s.suspicion, s.warnings);
+    if (this.mode === 'play') {
+      const it = this.findInteractable();
+      this.currentInteractable = it;
+      this.ui.setPrompt(it ? it.label() : null);
+    } else {
+      this.currentInteractable = null;
+      this.ui.setPrompt(null);
+    }
+    // sentinel awareness eyes
+    const list = [];
+    const v = new THREE.Vector3();
+    for (const n of this.npcs.sentinels) {
+      if ((n.eyeLevel || 0) < 0.04 || !n.char.root.visible) continue;
+      v.set(n.pos.x, 2.25 * 1.08, n.pos.z).project(this.camera);
+      if (v.z > 1) continue;
+      list.push({ x: (v.x * 0.5 + 0.5) * innerWidth, y: (-v.y * 0.5 + 0.5) * innerHeight, level: n.eyeLevel });
+    }
+    this.ui.updateEyes(list);
+  }
+
+  updateAudio(dt) {
+    const room = this.player.room;
+    let waltz = 0, muffle = true, chant = 0, crypt = 0, ambient = 0.55;
+    if (room === 'ballroom') {
+      const d = Math.hypot(this.player.pos.x + 7.3, this.player.pos.z + 26.5);
+      waltz = clamp(1.1 - d / 30, 0.45, 1);
+      muffle = false;
+      chant = this.flag('sanctum_admitted') ? 0.25 : 0.08;
+    } else if (room === 'crypt') {
+      crypt = 1;
+      chant = 0.12;
+      ambient = 0.35;
+    } else if (room === 'sanctum') {
+      chant = 1;
+      waltz = 0.15;
+    } else if (neighbours('ballroom').has(room)) {
+      waltz = 0.4;
+    } else {
+      waltz = 0.15;
+    }
+    if (this.mode === 'ending') { waltz = 0; chant = 0; crypt = 0; }
+    const tension = clamp(this.state.suspicion / 100 + (this.sentinelChasing ? 0.3 : 0), 0, 1);
+    this.audio.mix({ ambient, waltz, waltzMuffle: muffle, chant, crypt, tension, dt });
+  }
+
+  updateFog(dt) {
+    const R = ROOMS[this.player.room];
+    const fog = this.scene.fog;
+    fog.density = damp(fog.density, R.fog, 1.5, dt);
+    this.fogColor.set(R.fogColor || 0x050304);
+    fog.color.lerp(this.fogColor, 1 - Math.exp(-1.5 * dt));
+    this.scene.background.copy(fog.color);
+  }
+}
+
+const game = new Game();
+window.__game = game;

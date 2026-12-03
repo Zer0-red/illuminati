@@ -1,0 +1,237 @@
+// Input handling, the player's body and the third-person camera.
+import * as THREE from 'three';
+import { createCharacter } from './characters.js';
+import { moveCircle, raycastOccluders } from './collision.js';
+import { clamp, damp, dampAngle, wrapAngle } from './util.js';
+import { ROOMS, roomAt } from './world.js';
+
+export class Input {
+  constructor(canvas) {
+    this.keys = new Set();
+    this.pressed = new Set();
+    this.mdx = 0;
+    this.mdy = 0;
+    this.canvas = canvas;
+    this.locked = false;
+    this.dragging = false;
+    this.lockFailed = false;
+    addEventListener('keydown', (e) => {
+      if (e.repeat) return;
+      this.keys.add(e.code);
+      this.pressed.add(e.code);
+      if (['Tab', 'Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
+    });
+    addEventListener('keyup', (e) => this.keys.delete(e.code));
+    addEventListener('blur', () => this.keys.clear());
+    document.addEventListener('pointerlockchange', () => {
+      this.locked = document.pointerLockElement === canvas;
+    });
+    document.addEventListener('pointerlockerror', () => {
+      this.lockFailed = true;
+    });
+    addEventListener('mousemove', (e) => {
+      if (this.locked || this.dragging) {
+        this.mdx += e.movementX || 0;
+        this.mdy += e.movementY || 0;
+      }
+    });
+    canvas.addEventListener('mousedown', (e) => {
+      this.dragging = true;
+      if (this.wantLock && !this.locked && !this.lockFailed) this.requestLock();
+      e.preventDefault();
+    });
+    addEventListener('mouseup', () => (this.dragging = false));
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    this.wantLock = false;
+  }
+
+  requestLock() {
+    try {
+      const p = this.canvas.requestPointerLock();
+      if (p && p.catch) p.catch(() => (this.lockFailed = true));
+    } catch {
+      this.lockFailed = true;
+    }
+  }
+
+  releaseLock() {
+    if (document.pointerLockElement) document.exitPointerLock();
+  }
+
+  down(code) { return this.keys.has(code); }
+  hit(code) { return this.pressed.has(code); }
+
+  endFrame() {
+    this.pressed.clear();
+    this.mdx = 0;
+    this.mdy = 0;
+  }
+}
+
+export class Player {
+  constructor(scene) {
+    this.char = createCharacter({ build: 'coat', robe: 0x1c1a22, mask: 'player', headwear: 'tricorn', arms: true, hair: 0x2a1a12 });
+    scene.add(this.char.root);
+    this.pos = new THREE.Vector3(0, 0, 4.0);
+    this.facing = Math.PI; // facing -z (north)
+    this.speed = 0;
+    this.mode = 'walk';
+    this.phase = 0;
+    this.radius = 0.32;
+    this.moving = false;
+    this.stepCallback = null;
+    this.lastStep = 0;
+    this.room = 'foyer';
+  }
+
+  teleport(x, z, facing) {
+    this.pos.set(x, 0, z);
+    if (facing !== undefined) this.facing = facing;
+    this.room = roomAt(x, z) || this.room;
+  }
+
+  update(dt, input, camYaw, canMove) {
+    let fx = 0, fz = 0;
+    if (canMove) {
+      if (input.down('KeyW') || input.down('ArrowUp')) fz -= 1;
+      if (input.down('KeyS') || input.down('ArrowDown')) fz += 1;
+      if (input.down('KeyA')) fx -= 1;
+      if (input.down('KeyD')) fx += 1;
+    }
+    const sneaking = canMove && (input.down('KeyC') || input.down('ControlLeft') || input.down('ControlRight'));
+    const hurrying = canMove && !sneaking && (input.down('ShiftLeft') || input.down('ShiftRight'));
+    this.mode = sneaking ? 'sneak' : hurrying ? 'hurry' : 'walk';
+    const target = this.mode === 'sneak' ? 1.5 : this.mode === 'hurry' ? 4.9 : 2.5;
+    const len = Math.hypot(fx, fz);
+    this.moving = len > 0;
+    if (len > 0) {
+      fx /= len; fz /= len;
+      // rotate input by camera yaw: forward = (sin, cos), right = (-cos, sin)
+      const s = Math.sin(camYaw), c = Math.cos(camYaw);
+      const wx = s * -fz - c * fx;
+      const wz = c * -fz + s * fx;
+      this.speed = damp(this.speed, target, 8, dt);
+      this.facing = dampAngle(this.facing, Math.atan2(wx, wz), 10, dt);
+      moveCircle(this.pos, wx * this.speed * dt, wz * this.speed * dt, this.radius);
+    } else {
+      this.speed = damp(this.speed, 0, 10, dt);
+    }
+    this.room = roomAt(this.pos.x, this.pos.z) || this.room;
+    this.animate(dt);
+  }
+
+  animate(dt) {
+    const ch = this.char;
+    const sp = this.moving ? this.speed : 0;
+    this.phase += dt * (sp > 0.1 ? 2.2 + sp * 1.25 : 0);
+    const swing = this.moving ? Math.min(1, sp / 2.5) : 0;
+    this.swing = damp(this.swing || 0, swing, 10, dt);
+    const s = Math.sin(this.phase * 2);
+    const crouch = this.mode === 'sneak' ? 1 : 0;
+    this.crouch = damp(this.crouch || 0, crouch, 8, dt);
+    ch.root.position.copy(this.pos);
+    ch.root.rotation.y = this.facing;
+    ch.body.position.y = Math.abs(Math.cos(this.phase * 2)) * 0.035 * this.swing - this.crouch * 0.18;
+    ch.body.rotation.x = this.crouch * 0.22 + this.swing * 0.05 * (this.mode === 'hurry' ? 2 : 1);
+    ch.body.rotation.z = s * 0.02 * this.swing;
+    if (ch.legs.length) {
+      ch.legs[0].rotation.x = s * 0.55 * this.swing - this.crouch * 0.4;
+      ch.legs[1].rotation.x = -s * 0.55 * this.swing - this.crouch * 0.4;
+    }
+    if (ch.arms.length) {
+      ch.arms[0].rotation.x = -s * 0.45 * this.swing;
+      ch.arms[1].rotation.x = s * 0.45 * this.swing;
+    }
+    // footsteps
+    if (this.swing > 0.3) {
+      const stepIndex = Math.floor((this.phase * 2) / Math.PI);
+      if (stepIndex !== this.lastStep) {
+        this.lastStep = stepIndex;
+        if (this.stepCallback) this.stepCallback(this);
+      }
+    }
+  }
+
+  headPos(out = new THREE.Vector3()) {
+    return out.set(this.pos.x, 1.62 - (this.crouch || 0) * 0.2, this.pos.z);
+  }
+}
+
+export class CameraRig {
+  constructor(camera) {
+    this.camera = camera;
+    this.yaw = Math.PI; // camera behind player (looking -z)
+    this.pitch = 0.22;
+    this.dist = 3.3;
+    this.curDist = 3.3;
+    this.pivot = new THREE.Vector3();
+    this.pos = new THREE.Vector3();
+    this.look = new THREE.Vector3();
+    this.focus = null; // dialogue focus point
+    this.blend = 0;
+    this.shake = 0;
+    this.sensitivity = 0.0026;
+    this._a = new THREE.Vector3();
+    this._b = new THREE.Vector3();
+  }
+
+  handleInput(input, dt, enabled) {
+    if (!enabled) return;
+    this.yaw -= input.mdx * this.sensitivity;
+    this.pitch += input.mdy * this.sensitivity;
+    if (input.down('KeyQ') || input.down('ArrowLeft')) this.yaw += dt * 2.0;
+    if (input.down('ArrowRight')) this.yaw -= dt * 2.0;
+    this.pitch = clamp(this.pitch, -0.45, 1.1);
+    this.yaw = wrapAngle(this.yaw);
+  }
+
+  update(dt, player) {
+    const head = player.headPos(this._a);
+    this.blend = damp(this.blend, this.focus ? 1 : 0, 3.5, dt);
+    // free orbit: yaw/pitch describe the camera's forward vector
+    const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
+    const fwd = this._b.set(Math.sin(this.yaw) * cp, -sp, Math.cos(this.yaw) * cp);
+    const right = new THREE.Vector3(-Math.cos(this.yaw), 0, Math.sin(this.yaw));
+    const pivot = head.clone().addScaledVector(right, 0.42);
+    pivot.y += 0.1;
+    let desired = pivot.clone().addScaledVector(fwd, -this.dist);
+    let look = pivot.clone().addScaledVector(fwd, 4);
+
+    if (this.focus && this.blend > 0.001) {
+      // Over-the-shoulder shot framing whoever we're speaking with.
+      const toF = this.focus.clone().sub(head);
+      toF.y = 0;
+      const d = toF.length() || 1;
+      toF.divideScalar(d);
+      const side = new THREE.Vector3(toF.z, 0, -toF.x);
+      const shot = head.clone().addScaledVector(toF, -1.6).addScaledVector(side, 1.05);
+      shot.y = head.y + 0.05;
+      const shotLook = this.focus.clone().lerp(head, 0.12);
+      shotLook.y -= 0.12;
+      desired.lerp(shot, this.blend);
+      look.lerp(shotLook, this.blend);
+    }
+
+    // occlusion: pull the camera in front of walls
+    const from = head.clone();
+    from.y += 0.08;
+    const t = raycastOccluders(from, desired);
+    const full = from.distanceTo(desired);
+    const allowed = Math.max(0.35, full * t - 0.25);
+    const want = Math.min(full, allowed);
+    this.curDist = want < this.curDist ? want : damp(this.curDist, want, 4, dt);
+    const dir = desired.clone().sub(from).normalize();
+    this.pos.copy(from).addScaledVector(dir, this.curDist);
+    // keep beneath the ceiling
+    const room = ROOMS[player.room];
+    if (room) this.pos.y = clamp(this.pos.y, 0.3, room.h - 0.3);
+    this.look.copy(look);
+    this.camera.position.copy(this.pos);
+    if (this.shake > 0) {
+      this.shake = Math.max(0, this.shake - dt);
+      this.camera.position.x += (Math.random() - 0.5) * this.shake * 0.08;
+      this.camera.position.y += (Math.random() - 0.5) * this.shake * 0.08;
+    }
+    this.camera.lookAt(this.look);
+  }
+}

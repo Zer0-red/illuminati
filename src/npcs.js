@@ -1,0 +1,545 @@
+// Every inhabitant of the château and how they behave.
+import * as THREE from 'three';
+import { createCharacter } from './characters.js';
+import { moveCircle, sightBlocked } from './collision.js';
+import { findPath, roomAt, ROOMS } from './world.js';
+import { damp, dampAngle, wrapAngle, mulberry32 } from './util.js';
+
+const ROBES = [0x1a1820, 0x3a1018, 0x141c30, 0x261a30, 0x2a2219, 0x4a0a10, 0x1e1e1e, 0x16261c];
+const MASKS = ['volto', 'gold', 'bauta', 'colombina', 'silver', 'plague', 'volto', 'bauta', 'gold'];
+
+export class NPC {
+  constructor(char, opts) {
+    this.char = char;
+    this.pos = new THREE.Vector3(opts.x, 0, opts.z);
+    this.facing = opts.facing ?? 0;
+    this.baseFacing = this.facing;
+    this.kind = opts.kind || 'guest';
+    this.id = opts.id || null;
+    this.name = opts.name || null;
+    this.room = opts.room || roomAt(opts.x, opts.z);
+    this.watcher = opts.watcher ?? true;
+    this.phase = Math.random() * 10;
+    this.headYaw = 0;
+    this.talking = false;
+    this.lookTarget = null;
+    this.pose = opts.pose || 'stand';
+    this.speed = 0;
+    char.root.position.copy(this.pos);
+    char.root.rotation.y = this.facing;
+  }
+
+  headWorld(out = new THREE.Vector3()) {
+    return out.set(this.pos.x, 1.62 * this.char.opts.scale + (this.pose === 'kneel' ? -0.55 : this.pose === 'sit' ? -0.42 : 0), this.pos.z);
+  }
+
+  // Turn the head (and eventually the body) toward a point.
+  trackHead(dt, target, maxYaw = 1.2) {
+    let want = 0;
+    if (target) {
+      const a = Math.atan2(target.x - this.pos.x, target.z - this.pos.z);
+      want = wrapAngle(a - this.facing);
+      if (Math.abs(want) > maxYaw) want = Math.sign(want) * maxYaw;
+    }
+    this.headYaw = damp(this.headYaw, want, 4, dt);
+    this.char.head.rotation.y = this.headYaw;
+  }
+
+  sync() {
+    this.char.root.position.copy(this.pos);
+    this.char.root.rotation.y = this.facing;
+  }
+}
+
+export class NPCManager {
+  constructor(scene, roomGroups) {
+    this.scene = scene;
+    this.roomGroups = roomGroups;
+    this.all = [];
+    this.named = {};
+    this.sentinels = [];
+    this.dancers = [];
+    this.ritual = [];
+    this.strollers = [];
+    this.rand = mulberry32(1337);
+    this.populate();
+  }
+
+  add(charOpts, opts) {
+    const ch = createCharacter(charOpts);
+    const npc = new NPC(ch, opts);
+    const parent = opts.global ? this.scene : this.roomGroups[npc.room] || this.scene;
+    parent.add(ch.root);
+    this.all.push(npc);
+    if (opts.id) this.named[opts.id] = npc;
+    this.applyPose(npc);
+    return npc;
+  }
+
+  applyPose(npc) {
+    const b = npc.char.body;
+    if (npc.pose === 'kneel') {
+      b.position.y = -0.55;
+      b.rotation.x = 0.25;
+    } else if (npc.pose === 'sit') {
+      b.position.y = -0.42;
+    }
+  }
+
+  randomGuest(r, extra = {}) {
+    const gown = r() < 0.35;
+    const mask = MASKS[Math.floor(r() * MASKS.length)];
+    const headwear = gown ? (r() < 0.5 ? 'bun' : 'hood') : r() < 0.62 ? 'hood' : 'tricorn';
+    return {
+      build: gown ? 'gown' : 'robe',
+      robe: ROBES[Math.floor(r() * ROBES.length)],
+      mask: gown && r() < 0.5 ? (r() < 0.5 ? 'colombina' : 'feather') : mask,
+      headwear,
+      hair: [0x1a1210, 0x3a2414, 0x0a0806, 0x5a4030, 0xc8b89a][Math.floor(r() * 5)],
+      scale: 0.94 + r() * 0.12,
+      trim: r() < 0.2 ? 0x6a5020 : null,
+      ...extra,
+    };
+  }
+
+  populate() {
+    const r = this.rand;
+    const face = (x, z, tx, tz) => Math.atan2(tx - x, tz - z);
+
+    // ---------------- named characters
+    this.add({ build: 'robe', robe: 0x09090b, mask: 'bauta', headwear: 'tricorn', trim: 0x8a6a2a }, { id: 'majordomo', name: 'The Majordomo', x: 0, z: 2.0, facing: 0, room: 'foyer' });
+    this.add({ build: 'gown', robe: 0x1a1a1e, mask: 'feather', headwear: 'bun', hair: 0x2a1a10, skin: 0xe0c8b0 }, { id: 'lady', name: 'The Lady in Feathers', x: 5.6, z: -11.2, facing: face(5.6, -11.2, 3, -13), room: 'ballroom' });
+    this.add({ build: 'robe', robe: 0x5a0508, mask: 'bauta', headwear: 'hood', hoodColor: 0x5a0508, trim: 0x9a7a2a, trimMetal: true }, { id: 'cardinal', name: 'The Cardinal', x: -5.8, z: -12.4, facing: face(-5.8, -12.4, -3, -14), room: 'ballroom' });
+    this.add({ build: 'robe', robe: 0x0a0a0c, mask: 'gold', headwear: 'tricorn', trim: 0x8a6a2a, trimMetal: true }, { id: 'banker', name: 'The Banker', x: 6.2, z: -24.2, facing: face(6.2, -24.2, 3, -22), room: 'ballroom' });
+    this.add({ build: 'robe', robe: 0x1a140e, mask: 'scholar', headwear: 'none', hair: 0xcfc8b8 }, { id: 'librarian', name: 'The Librarian', x: -15.1, z: -16.3, facing: face(-15.1, -16.3, -17, -14.5), room: 'library' });
+    this.add({ build: 'robe', robe: 0x0a0506, mask: 'red', headwear: 'hood', staff: true }, { id: 'warden', name: 'The Warden', x: 0, z: -27.3, facing: 0, room: 'ballroom', watcher: false });
+
+    // ---------------- ballroom guests in conversation clusters
+    const clusters = [
+      [-4.5, -10.5, 3], [3.2, -9.8, 2], [-6.4, -16.8, 3], [6.4, -17.6, 2], [-3.6, -25.8, 3], [3.6, -26.4, 2], [-6.6, -21.5, 2],
+    ];
+    for (const [cx, cz, n] of clusters) {
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2 + r();
+        const x = cx + Math.cos(a) * 0.85, z = cz + Math.sin(a) * 0.85;
+        this.add(this.randomGuest(r), { x, z, facing: face(x, z, cx, cz), room: 'ballroom' });
+      }
+    }
+    // dancers
+    for (let i = 0; i < 5; i++) {
+      const a = this.add(this.randomGuest(r, { build: 'robe', headwear: r() < 0.5 ? 'tricorn' : 'hood' }), { x: 0, z: -18, room: 'ballroom', watcher: false });
+      const b = this.add(this.randomGuest(r, { build: 'gown', headwear: 'bun' }), { x: 0, z: -18, room: 'ballroom', watcher: false });
+      a.dancer = b.dancer = true;
+      this.dancers.push({ a, b, offset: (i / 5) * Math.PI * 2 });
+    }
+    // the quartet, seated on the dais
+    for (const [x, z] of [[-8.9, -26.3], [-7.6, -26.0], [-6.3, -26.0], [-5.6, -27.0]]) {
+      const n = this.add({ build: 'robe', robe: 0x0a0a0a, mask: 'sleeper', headwear: 'tricorn' }, { x, z: z - 0.1, facing: face(x, z, -2, -20), room: 'ballroom', pose: 'sit', watcher: false, kind: 'musician' });
+      n.musician = true;
+      n.char.root.position.y = 0.4;
+      n.baseY = 0.4;
+    }
+    // sentinels standing in the ballroom corners
+    this.addSentinel({ x: -9.2, z: -7.9, facing: face(-9.2, -7.9, 0, -18), room: 'ballroom', static: true });
+    this.addSentinel({ x: 9.2, z: -28.2, facing: face(9.2, -28.2, 0, -18), room: 'ballroom', static: true });
+
+    // ---------------- foyer
+    for (const [x, z, tx, tz] of [[-5.2, -2.8, -4.4, -3.6], [-4.4, -3.6, -5.2, -2.8], [5.4, 2.5, 4.6, 3.1], [4.6, 3.1, 5.4, 2.5]]) {
+      this.add(this.randomGuest(r), { x, z, facing: face(x, z, tx, tz), room: 'foyer' });
+    }
+
+    // ---------------- library & gallery visitors
+    this.add(this.randomGuest(r), { x: -21.2, z: -20.2, facing: -Math.PI / 2, room: 'library' });
+    this.add(this.randomGuest(r, { build: 'gown', headwear: 'bun' }), { x: -12.2, z: -22.6, facing: Math.PI / 2, room: 'library' });
+    this.add(this.randomGuest(r), { x: 11.6, z: -12.6, facing: -Math.PI / 2, room: 'gallery' });
+    const s1 = this.add(this.randomGuest(r, { build: 'gown', headwear: 'bun' }), { x: 12, z: -24, facing: 0, room: 'gallery' });
+    s1.stroll = { room: 'gallery', wait: 3 };
+    this.strollers.push(s1);
+    const s2 = this.add(this.randomGuest(r), { x: 2, z: -14, facing: 0, room: 'ballroom' });
+    s2.stroll = { room: 'ballroom', wait: 5 };
+    this.strollers.push(s2);
+    const s3 = this.add(this.randomGuest(r, { build: 'gown', headwear: 'hood' }), { x: -2, z: -22, facing: 0, room: 'ballroom' });
+    s3.stroll = { room: 'ballroom', wait: 4 };
+    this.strollers.push(s3);
+
+    // ---------------- patrolling sentinels
+    this.addSentinel({
+      x: -21, z: -10.5, room: 'library', global: true,
+      route: [
+        { x: -21, z: -10.5, wait: 2, look: Math.PI / 2 },
+        { x: -21, z: -24.2, wait: 3, look: Math.PI / 2 },
+        { x: -12.8, z: -24.2, wait: 2, look: 0 },
+        { x: -12.8, z: -10.2, wait: 1 },
+        { x: -14.5, z: -3.2, wait: 3.5, look: Math.PI },
+        { x: -12.8, z: -10.2, wait: 1 },
+      ],
+    });
+    this.addSentinel({
+      x: 13.5, z: -27, room: 'gallery', global: true,
+      route: [
+        { x: 13.5, z: -27, wait: 3, look: 0 },
+        { x: 13.5, z: -9.2, wait: 1 },
+        { x: 13.0, z: -4.2, wait: 3.5, look: 0 },
+        { x: 13.5, z: -9.2, wait: 1, look: 0 },
+      ],
+    });
+    this.addSentinel({
+      x: 62, z: -32, room: 'crypt',
+      route: [
+        { x: 62, z: -32, wait: 2.5, look: Math.PI },
+        { x: 62, z: -40, wait: 2.5, look: -Math.PI / 2 },
+        { x: 58, z: -40, wait: 2, look: Math.PI },
+        { x: 58, z: -32, wait: 2.5, look: Math.PI / 2 },
+      ],
+    });
+    // sanctum guards inside the doors
+    this.addSentinel({ x: -2.6, z: -30.6, facing: Math.PI, room: 'sanctum', static: true });
+    this.addSentinel({ x: 2.6, z: -30.6, facing: Math.PI, room: 'sanctum', static: true });
+
+    // ---------------- the rite
+    const cz = -37;
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 + Math.PI / 12;
+      const x = Math.cos(a) * 3.3, z = cz + Math.sin(a) * 3.3;
+      const n = this.add({ build: 'robe', robe: 0x0a0809, hoodColor: 0x0a0809, mask: i % 3 === 0 ? 'gold' : 'volto', headwear: 'hood' }, { x, z, facing: face(x, z, 0, cz), room: 'sanctum', pose: 'kneel', watcher: false, kind: 'ritual' });
+      this.ritual.push(n);
+    }
+    this.add({ build: 'robe', robe: 0x5c0408, mask: 'gm', headwear: 'hood', hoodColor: 0x5c0408, trim: 0xc59a42, trimMetal: true, halo: true, staff: 'gold', scale: 1.06 }, { id: 'gm_rite', name: 'The Grand Master', x: 0, z: cz, facing: 0, room: 'sanctum', watcher: false, kind: 'ritual' });
+
+    // ---------------- the crypt
+    const elise = this.add({ build: 'gown', robe: 0x1a2232, mask: 'sleeper', headwear: 'none', hair: 0x3a2214, skin: 0xe0c8b0 }, { id: 'elise', name: 'Élise', x: 55.55, z: -42.6, room: 'crypt', watcher: false, kind: 'elise' });
+    const basis = new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0));
+    elise.char.root.quaternion.setFromRotationMatrix(basis);
+    elise.char.root.position.set(55.55, 1.12, -42.6);
+    elise.char.root.children.forEach((c) => { if (c !== elise.char.body) c.visible = false; });
+    elise.lying = true;
+
+    const gm = this.add({ build: 'robe', robe: 0x5c0408, mask: 'gm', headwear: 'hood', hoodColor: 0x5c0408, trim: 0xc59a42, trimMetal: true, halo: true, staff: 'gold', scale: 1.06 }, { id: 'gm', name: 'The Grand Master', x: 65.5, z: -27.5, facing: Math.PI, room: 'crypt', watcher: false, kind: 'escort' });
+    gm.char.root.visible = false;
+    gm.hidden = true;
+    this.escorts = [];
+    for (const sx of [-1, 1]) {
+      const e = this.add(this.sentinelLook(), { x: 65.5 + sx * 0.8, z: -27, facing: Math.PI, room: 'crypt', watcher: false, kind: 'escort' });
+      e.char.root.visible = false;
+      e.hidden = true;
+      this.escorts.push(e);
+    }
+  }
+
+  sentinelLook() {
+    return { build: 'robe', robe: 0x050505, hoodColor: 0x050505, mask: 'sentinel', headwear: 'hood', staff: true, scale: 1.08 };
+  }
+
+  addSentinel(o) {
+    const n = this.add(this.sentinelLook(), { x: o.x, z: o.z, facing: o.facing ?? 0, room: o.room, global: o.global, kind: 'sentinel', watcher: false });
+    n.route = o.route || null;
+    n.static = !!o.static;
+    n.routeIndex = 0;
+    n.path = [];
+    n.wait = 0;
+    n.state = 'patrol';
+    n.awareness = 0;
+    n.lostTimer = 0;
+    n.lastSeen = null;
+    n.lookPhase = Math.random() * 6;
+    n.home = { x: o.x, z: o.z, facing: o.facing ?? 0 };
+    this.sentinels.push(n);
+    return n;
+  }
+
+  // ---------------------------------------------------------- behaviour
+
+  walkTo(n, target, speed, dt) {
+    const dx = target.x - n.pos.x, dz = target.z - n.pos.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 0.15) return true;
+    const step = Math.min(d, speed * dt);
+    const old = { x: n.pos.x, z: n.pos.z };
+    moveCircle(n.pos, (dx / d) * step, (dz / d) * step, 0.3);
+    n.facing = dampAngle(n.facing, Math.atan2(dx, dz), 6, dt);
+    n.speed = Math.hypot(n.pos.x - old.x, n.pos.z - old.z) / Math.max(dt, 1e-4);
+    n.stuck = n.speed < speed * 0.15 ? (n.stuck || 0) + dt : 0;
+    return false;
+  }
+
+  followPath(n, speed, dt) {
+    if (!n.path.length) return true;
+    if (this.walkTo(n, n.path[0], speed, dt)) n.path.shift();
+    if (n.stuck > 1.2) {
+      // nudge around obstacles
+      n.pos.x += (Math.random() - 0.5) * 0.4;
+      n.pos.z += (Math.random() - 0.5) * 0.4;
+      n.stuck = 0;
+    }
+    return n.path.length === 0;
+  }
+
+  canSee(n, target, range, fov) {
+    const dx = target.x - n.pos.x, dz = target.z - n.pos.z;
+    const d = Math.hypot(dx, dz);
+    if (d > range) return false;
+    const look = n.facing + n.headYaw;
+    const ang = Math.abs(wrapAngle(Math.atan2(dx, dz) - look));
+    if (ang > fov && d > 1.4) return false;
+    return !sightBlocked(n.pos.x, n.pos.z, target.x, target.z);
+  }
+
+  animateWalk(n, dt) {
+    const sp = Math.min(1, (n.speed || 0) / 1.5);
+    n.walkAmt = damp(n.walkAmt || 0, sp, 8, dt);
+    n.phase += dt * 6 * n.walkAmt;
+    const b = n.char.body;
+    b.position.y = Math.abs(Math.sin(n.phase)) * 0.03 * n.walkAmt;
+    b.rotation.z = Math.sin(n.phase) * 0.035 * n.walkAmt;
+  }
+
+  idleSway(n, t) {
+    const b = n.char.body;
+    b.rotation.z = Math.sin(t * 0.7 + n.phase) * 0.012;
+    b.rotation.x = (n.pose === 'kneel' ? 0.25 : 0) + Math.sin(t * 0.5 + n.phase * 1.3) * 0.01;
+  }
+
+  update(dt, t, game) {
+    const player = game.player;
+    const ppos = player.pos;
+    const pHead = player.headPos();
+    const visible = game.visibleRooms;
+
+    for (const n of this.all) {
+      if (n.hidden) continue;
+      if (n.kind === 'sentinel' || n.lying) continue;
+      if (!n.global && !visible.has(n.room)) continue;
+      if (n.dancing || n.stroll) continue;
+      // idle guests: sway, and turn their heads to watch you pass
+      this.idleSway(n, t);
+      if (n.musician) {
+        n.char.body.rotation.x = Math.sin(t * Math.PI * 2 * (72 / 60) / 3 + n.phase) * 0.06;
+      }
+      if (n.talking && n.lookTarget) {
+        n.facing = dampAngle(n.facing, Math.atan2(n.lookTarget.x - n.pos.x, n.lookTarget.z - n.pos.z), 3, dt);
+        n.sync();
+        n.trackHead(dt, null);
+      } else if (n.watcher) {
+        const d = n.pos.distanceTo(ppos);
+        const range = 3.5 + game.state.suspicion * 0.05;
+        n.trackHead(dt, d < range ? ppos : null, 1.3);
+        if (!n.talking && n.facing !== n.baseFacing) {
+          n.facing = dampAngle(n.facing, n.baseFacing, 1.2, dt);
+          n.sync();
+        }
+      }
+    }
+
+    // dancers: pairs spinning slowly about the ballroom floor
+    if (visible.has('ballroom')) {
+      const bar = 60 / 72 * 3;
+      for (const p of this.dancers) {
+        const orbit = t * (Math.PI * 2 / 70) + p.offset;
+        const cx = Math.cos(orbit) * 4.0, cz = -18 + Math.sin(orbit) * 3.6;
+        const spin = t * (Math.PI * 2 / (bar * 2)) + p.offset * 3;
+        const ox = Math.cos(spin) * 0.36, oz = Math.sin(spin) * 0.36;
+        p.a.pos.set(cx + ox, 0, cz + oz);
+        p.b.pos.set(cx - ox, 0, cz - oz);
+        p.a.facing = Math.atan2(-ox, -oz);
+        p.b.facing = Math.atan2(ox, oz);
+        p.a.sync();
+        p.b.sync();
+        const bob = Math.abs(Math.sin(t * Math.PI / (bar / 3))) * 0.025;
+        p.a.char.body.position.y = bob;
+        p.b.char.body.position.y = bob;
+        p.a.char.body.rotation.z = Math.sin(spin) * 0.05;
+        p.b.char.body.rotation.z = -Math.sin(spin) * 0.05;
+        p.a.dancing = p.b.dancing = true;
+      }
+    }
+
+    // strollers
+    for (const n of this.strollers) {
+      if (!visible.has(n.room)) continue;
+      const s = n.stroll;
+      if (s.wait > 0) {
+        s.wait -= dt;
+        n.speed = 0;
+        this.idleSway(n, t);
+        n.trackHead(dt, n.pos.distanceTo(ppos) < 4 ? ppos : null);
+        if (s.wait <= 0) {
+          const R = ROOMS[s.room];
+          s.target = { x: R.x0 + 2 + this.rand() * (R.x1 - R.x0 - 4), z: R.z0 + 2 + this.rand() * (R.z1 - R.z0 - 4) };
+          s.timeout = 14;
+        }
+      } else if (s.target) {
+        s.timeout -= dt;
+        if (this.walkTo(n, s.target, 1.0, dt) || s.timeout < 0) {
+          s.target = null;
+          s.wait = 4 + this.rand() * 6;
+        }
+        this.animateWalk(n, dt);
+        n.trackHead(dt, null);
+      }
+      n.sync();
+    }
+
+    // the rite: the circle bows in unison with the chant
+    if (visible.has('sanctum')) {
+      const bow = (Math.sin(t * Math.PI * 2 / 4.2) + 1) / 2;
+      for (const n of this.ritual) {
+        n.char.body.rotation.x = 0.2 + bow * 0.45;
+        n.char.head.rotation.x = bow * 0.3;
+      }
+      const gmr = this.named.gm_rite;
+      gmr.char.body.rotation.z = Math.sin(t * 0.6) * 0.02;
+      gmr.char.head.rotation.x = -0.15 + bow * 0.1;
+    }
+
+    // Élise breathes
+    const el = this.named.elise;
+    if (visible.has('crypt')) el.char.body.scale.z = 1 + Math.sin(t * 1.4) * 0.015;
+
+    // scripted walkers (GM arrival)
+    for (const n of [this.named.gm, ...this.escorts]) {
+      if (n.hidden || !n.script) continue;
+      if (n.script.path.length) {
+        n.path = n.script.path;
+        this.followPath(n, 1.1, dt);
+        n.script.path = n.path;
+        this.animateWalk(n, dt);
+      } else {
+        n.speed = 0;
+        this.animateWalk(n, dt);
+        n.facing = dampAngle(n.facing, Math.atan2(ppos.x - n.pos.x, ppos.z - n.pos.z), 3, dt);
+        if (n.script.done) n.script.done = (n.script.done(), null);
+      }
+      n.sync();
+    }
+
+    this.updateSentinels(dt, t, game, pHead);
+  }
+
+  updateSentinels(dt, t, game, pHead) {
+    const player = game.player;
+    const ppos = player.pos;
+    const sneaking = player.mode === 'sneak';
+    const violating = game.isViolating();
+    const hurrying = player.mode === 'hurry' && player.moving;
+    let anySeeing = false;
+    let anyChasing = false;
+
+    for (const n of this.sentinels) {
+      const sameArea = (n.room === 'crypt') === (player.room === 'crypt');
+      const range = sneaking ? 4.8 : 9.5;
+      const fov = sneaking ? 0.75 : 0.95;
+      const sees = !game.paused && sameArea && !game.inScene && this.canSee(n, ppos, range, fov);
+
+      if (sees && (violating || hurrying)) {
+        anySeeing = true;
+        const d = n.pos.distanceTo(ppos);
+        const prox = 1.6 - Math.min(1, d / range);
+        const rate = violating ? 22 : 5;
+        game.addSuspicion(rate * prox * game.perkDetect() * dt, null, true);
+        n.awareness = Math.min(1.2, n.awareness + dt * (violating ? 0.9 : 0.25) * prox * game.perkDetect());
+        n.lastSeen = { x: ppos.x, z: ppos.z };
+        n.lostTimer = 0;
+        if (violating && (n.awareness >= 1 || game.state.suspicion >= 65) && n.state !== 'chase' && !n.static) {
+          n.state = 'chase';
+          game.bark(n, ['"You there. Stop."', '"Halt!"', '"Who let you in here?"'][Math.floor(Math.random() * 3)]);
+        }
+        if (n.static && violating && n.awareness >= 1 && !game.inScene) {
+          n.awareness = 0;
+          game.caught('A Sentinel seizes you by the arm.');
+        }
+      } else {
+        n.awareness = Math.max(0, n.awareness - dt * 0.25);
+      }
+
+      n.eyeLevel = n.state === 'chase' ? 1 : Math.min(1, n.awareness);
+
+      if (n.static) {
+        n.facing = n.home.facing;
+        const look = Math.sin(t * 0.4 + n.lookPhase) * 0.6;
+        n.headYaw = damp(n.headYaw, sees && (violating || hurrying) ? wrapAngle(Math.atan2(ppos.x - n.pos.x, ppos.z - n.pos.z) - n.facing) : look, 3, dt);
+        n.char.head.rotation.y = n.headYaw;
+        n.sync();
+        continue;
+      }
+
+      if (n.state === 'chase') {
+        anyChasing = true;
+        if (game.inScene) { n.state = 'return'; n.path = []; continue; }
+        if (sees) {
+          n.path = [{ x: ppos.x, z: ppos.z }];
+        } else {
+          n.lostTimer += dt;
+          if (!n.path.length && n.lastSeen) n.path = findPath(n.pos, n.lastSeen);
+          if (n.lostTimer > 5) {
+            n.state = 'search';
+            n.searchTime = 3;
+            game.bark(n, '"…Gone."');
+          }
+        }
+        this.followPath(n, 3.4, dt);
+        if (n.pos.distanceTo(ppos) < 0.95 && sees) {
+          n.state = 'return';
+          n.path = [];
+          game.caught('A Sentinel catches you by the collar.');
+        }
+      } else if (n.state === 'search') {
+        n.searchTime -= dt;
+        n.speed = 0;
+        n.headYaw = Math.sin(t * 2) * 0.9;
+        n.char.head.rotation.y = n.headYaw;
+        if (n.searchTime <= 0) {
+          n.state = 'return';
+          n.path = [];
+        }
+      } else if (n.state === 'return') {
+        if (!n.path.length) {
+          const wp = n.route ? n.route[n.routeIndex] : n.home;
+          n.path = findPath(n.pos, wp);
+        }
+        if (this.followPath(n, 1.5, dt)) n.state = 'patrol';
+      } else if (n.route) {
+        // patrol
+        if (n.wait > 0) {
+          n.wait -= dt;
+          n.speed = 0;
+          const wp = n.route[n.routeIndex];
+          if (wp.look !== undefined) n.facing = dampAngle(n.facing, wp.look, 2, dt);
+          const sweep = Math.sin(t * 0.9 + n.lookPhase) * 0.8;
+          n.headYaw = damp(n.headYaw, sweep, 2, dt);
+          n.char.head.rotation.y = n.headYaw;
+          if (n.wait <= 0) {
+            n.routeIndex = (n.routeIndex + 1) % n.route.length;
+            n.path = findPath(n.pos, n.route[n.routeIndex]);
+          }
+        } else {
+          if (!n.path.length) n.path = findPath(n.pos, n.route[n.routeIndex]);
+          n.headYaw = damp(n.headYaw, 0, 3, dt);
+          n.char.head.rotation.y = n.headYaw;
+          if (this.followPath(n, 1.45, dt)) n.wait = n.route[n.routeIndex].wait || 1;
+        }
+      }
+      this.animateWalk(n, dt);
+      n.room = roomAt(n.pos.x, n.pos.z) || n.room;
+      n.sync();
+    }
+    game.sentinelSeeing = anySeeing;
+    game.sentinelChasing = anyChasing;
+  }
+
+  resetSentinels() {
+    for (const n of this.sentinels) {
+      n.state = n.route ? 'patrol' : 'idle';
+      n.awareness = 0;
+      n.path = [];
+      n.wait = 0;
+      if (n.route) {
+        n.routeIndex = 0;
+        n.pos.set(n.route[0].x, 0, n.route[0].z);
+      } else {
+        n.pos.set(n.home.x, 0, n.home.z);
+      }
+      n.room = roomAt(n.pos.x, n.pos.z) || n.room;
+      n.sync();
+    }
+  }
+}

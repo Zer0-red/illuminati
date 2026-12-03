@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Ordo Oculi — The Masque at Château de Vauclair</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M50 8 L94 88 L6 88 Z' fill='none' stroke='%23c9a24a' stroke-width='6'/%3E%3Cellipse cx='50' cy='60' rx='18' ry='10' fill='none' stroke='%23c9a24a' stroke-width='5'/%3E%3Ccircle cx='50' cy='60' r='5' fill='%23c9a24a'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <div id="stage"></div>
+
+    <!-- ===== Title ===== -->
+    <section id="title" class="screen active">
+      <div class="title-inner">
+        <svg class="sigil" viewBox="0 0 200 200" aria-hidden="true">
+          <g class="rays">
+            <line x1="100" y1="6" x2="100" y2="26" /><line x1="100" y1="174" x2="100" y2="194" />
+            <line x1="6" y1="112" x2="26" y2="112" /><line x1="174" y1="112" x2="194" y2="112" />
+            <line x1="34" y1="46" x2="48" y2="60" /><line x1="166" y1="46" x2="152" y2="60" />
+            <line x1="34" y1="178" x2="48" y2="164" /><line x1="166" y1="178" x2="152" y2="164" />
+          </g>
+          <path class="tri" d="M100 22 L182 162 L18 162 Z" />
+          <path class="lid" d="M58 116 Q100 80 142 116 Q100 152 58 116 Z" />
+          <circle class="iris" cx="100" cy="116" r="13" />
+          <circle class="pupil" cx="100" cy="116" r="5" />
+        </svg>
+        <h1>Ordo Oculi</h1>
+        <p class="subtitle">The Masque at Château de Vauclair</p>
+        <button id="btn-begin" class="btn">Accept the Invitation</button>
+        <p class="footnote">Headphones recommended · Best played in a dark room</p>
+      </div>
+    </section>
+
+    <!-- ===== Character creation ===== -->
+    <section id="create" class="screen">
+      <div class="panel create-panel">
+        <h2>Who wears the mask?</h2>
+        <p class="lede">Your sister Élise went to the Winter Masque of the House of Vauclair and did not come home. Tonight you go in her place.</p>
+        <div id="bg-cards" class="cards"></div>
+        <div id="stat-alloc" class="stat-alloc"></div>
+        <div class="row-end">
+          <span id="points-left" class="muted"></span>
+          <button id="btn-create" class="btn" disabled>Continue</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== Letter ===== -->
+    <section id="letter" class="screen">
+      <div class="parchment">
+        <h3 id="letter-title"></h3>
+        <pre id="letter-body"></pre>
+        <button id="btn-enter" class="btn dark">Go to the Château</button>
+      </div>
+    </section>
+
+    <!-- ===== HUD ===== -->
+    <section id="hud">
+      <div id="objective"><span class="label">Objective</span><span id="objective-text"></span></div>
+      <div id="location"><span id="location-name"></span><span id="location-sub"></span></div>
+      <div id="suspicion">
+        <svg viewBox="0 0 100 60" class="susp-eye" aria-hidden="true">
+          <path class="outline" d="M6 30 Q50 -6 94 30 Q50 66 6 30 Z" />
+          <clipPath id="eyeclip"><path d="M6 30 Q50 -6 94 30 Q50 66 6 30 Z" /></clipPath>
+          <g clip-path="url(#eyeclip)">
+            <circle class="iris" cx="50" cy="30" r="15" />
+            <circle class="pupil" cx="50" cy="30" r="6" />
+            <rect id="lid-top" class="lid" x="0" y="-60" width="100" height="90" />
+            <rect id="lid-bot" class="lid" x="0" y="30" width="100" height="90" />
+          </g>
+        </svg>
+        <div class="susp-info">
+          <span id="susp-label">Unnoticed</span>
+          <div class="bar"><div id="susp-fill"></div></div>
+          <span id="warnings" class="muted"></span>
+        </div>
+      </div>
+      <div id="prompt"></div>
+      <div id="toasts"></div>
+      <div id="bark"></div>
+      <div id="eyes"></div>
+      <div id="hint">
+        <b>WASD</b> move · <b>Mouse</b> look · <b>E</b> interact · <b>Shift</b> hurry · <b>C</b> sneak · <b>J</b> journal · <b>Esc</b> pause
+      </div>
+      <div id="click-hint">Click to look around</div>
+    </section>
+
+    <!-- ===== Dialogue ===== -->
+    <section id="dialogue">
+      <div class="dlg-inner">
+        <div id="dlg-speaker"></div>
+        <div id="dlg-text"></div>
+        <div id="dlg-roll"></div>
+        <ol id="dlg-options"></ol>
+      </div>
+    </section>
+
+    <!-- ===== Document reader ===== -->
+    <section id="doc" class="overlay">
+      <div class="parchment">
+        <h3 id="doc-title"></h3>
+        <pre id="doc-body"></pre>
+        <button id="btn-doc-close" class="btn dark">Close <kbd>E</kbd></button>
+      </div>
+    </section>
+
+    <!-- ===== Journal ===== -->
+    <section id="journal" class="overlay">
+      <div class="panel journal-panel">
+        <div class="tabs">
+          <button data-tab="objectives" class="tab active">Objectives</button>
+          <button data-tab="clues" class="tab">Clues</button>
+          <button data-tab="items" class="tab">Belongings</button>
+          <button data-tab="character" class="tab">Character</button>
+          <button id="btn-journal-close" class="tab close">✕</button>
+        </div>
+        <div id="journal-body"></div>
+      </div>
+    </section>
+
+    <!-- ===== Keypad ===== -->
+    <section id="keypad" class="overlay">
+      <div class="panel keypad-panel">
+        <h3>The Vault</h3>
+        <p class="muted">Four brass dials, each engraved 0–9. Above them, a small engraved eye.</p>
+        <div id="dials"></div>
+        <div id="keypad-msg" class="muted"></div>
+        <div class="row-end">
+          <button id="btn-keypad-cancel" class="btn ghost">Step back</button>
+          <button id="btn-keypad-try" class="btn">Turn the wheel</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== Pause ===== -->
+    <section id="pause" class="overlay">
+      <div class="panel pause-panel">
+        <h2>Paused</h2>
+        <button id="btn-resume" class="btn">Resume</button>
+        <button id="btn-journal" class="btn ghost">Journal</button>
+        <button id="btn-restart" class="btn ghost">Begin again</button>
+        <div class="controls">
+          <p><b>W A S D</b> — walk &nbsp; <b>Mouse / Q / ← →</b> — look</p>
+          <p><b>Shift</b> — hurry (guests notice) &nbsp; <b>C / Ctrl</b> — sneak</p>
+          <p><b>E</b> — speak / examine &nbsp; <b>1–5</b> — choose a reply</p>
+          <p><b>J</b> or <b>Tab</b> — journal &nbsp; <b>Esc</b> — pause</p>
+        </div>
+        <label class="vol">Volume <input id="volume" type="range" min="0" max="1" step="0.05" value="0.85" /></label>
+      </div>
+    </section>
+
+    <!-- ===== Fade & cards ===== -->
+    <div id="fade"><div id="card"></div></div>
+
+    <!-- ===== Ending ===== -->
+    <section id="ending" class="screen">
+      <div class="ending-inner">
+        <p class="kicker">Ending</p>
+        <h2 id="ending-title"></h2>
+        <pre id="ending-body"></pre>
+        <p id="ending-stats" class="muted"></p>
+        <button id="btn-again" class="btn">Begin again</button>
+      </div>
+    </section>
+
+    <div id="loading">Lighting the candles…</div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
