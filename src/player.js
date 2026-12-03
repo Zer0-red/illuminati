@@ -217,6 +217,14 @@ export class CameraRig {
       this.camera.position.x += (Math.random() - 0.5) * this.shake * 0.08;
       this.camera.position.y += (Math.random() - 0.5) * this.shake * 0.08;
     }
+    // conversations tighten to a longer lens: the speaker fills more of
+    // the frame and the background compresses into the depth-of-field blur
+    const fov = 60 - 16 * this.blend;
+    if (Math.abs(this.camera.fov - fov) > 0.02) {
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+      this.fovChanged = true;
+    }
     this.camera.lookAt(this.look);
   }
 }

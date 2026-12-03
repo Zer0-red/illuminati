@@ -205,8 +205,9 @@ class Game {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.post.setSize(w, h, pr);
-    this.lights.setViewport(h * pr, this.camera.fov);
-    this.dust.setViewport(h * pr, this.camera.fov);
+    this.viewH = h * pr;
+    this.lights.setViewport(this.viewH, this.camera.fov);
+    this.dust.setViewport(this.viewH, this.camera.fov);
   }
 
   // ---------------------------------------------------------------- screens
@@ -1251,6 +1252,11 @@ class Game {
     if (this.dlg && this.dlg.npc) this.rig.focus = this.focusPoint(this.dlg.npc);
     if (this.sceneFocus) this.rig.focus = this.sceneFocus.headWorld();
     this.rig.update(dt, this.player);
+    if (this.rig.fovChanged) {
+      this.rig.fovChanged = false;
+      this.lights.setViewport(this.viewH, this.camera.fov);
+      this.dust.setViewport(this.viewH, this.camera.fov);
+    }
 
     if (playing && !this.inScene) this.rules(dt);
     this.updateHUD(dt);
