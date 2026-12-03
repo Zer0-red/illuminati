@@ -82,7 +82,7 @@ export function materials() {
     globe: std({ color: 0x5a4a2a, roughness: 0.6 }),
     vaultSteel: pbr('metal_plate_02', { color: 0x8a847c, metalness: 0.85, envMapIntensity: 1.0 }, { color: 0x3a3632, roughness: 0.35, metalness: 0.9, envMapIntensity: 1.0 }),
     plasterCeil: pbr('white_plaster_02', { color: 0x3a302a, envMapIntensity: 0.3 }, { color: 0x2a2220, roughness: 0.9 }),
-    goldBar: std({ color: 0xd8a83a, roughness: 0.2, metalness: 1.0, envMapIntensity: 1.5 }),
+    goldBar: std({ color: 0xd0a03a, roughness: 0.32, metalness: 1.0, envMapIntensity: 1.3 }),
   };
   // Polished floors: keep their reflections of the room, but tame the
   // specular glint of nearby lamps, which otherwise blooms into orbs.
