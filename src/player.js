@@ -194,16 +194,16 @@ export class CameraRig {
       if (this.shotSide == null) {
         let best = 1, free = -1;
         for (const sd of [1, -1]) {
-          const c = head.clone().addScaledVector(toF, -1.6).addScaledVector(side, 1.05 * sd);
+          const c = head.clone().addScaledVector(toF, -1.3).addScaledVector(side, 1.05 * sd);
           c.y = head.y + 0.05;
           const f = raycastOccluders(head, c);
           if (f > free + 0.05) { free = f; best = sd; }
         }
         this.shotSide = best;
       }
-      const shot = head.clone().addScaledVector(toF, -1.6).addScaledVector(side, 1.05 * this.shotSide);
+      const shot = head.clone().addScaledVector(toF, -1.3).addScaledVector(side, 1.05 * this.shotSide);
       shot.y = head.y + 0.05;
-      const shotLook = this.focus.clone().lerp(head, 0.12);
+      const shotLook = this.focus.clone().lerp(head, 0.04);
       shotLook.y -= 0.12;
       desired.lerp(shot, this.blend);
       look.lerp(shotLook, this.blend);
@@ -235,7 +235,7 @@ export class CameraRig {
     }
     // conversations tighten to a longer lens: the speaker fills more of
     // the frame and the background compresses into the depth-of-field blur
-    const fov = 60 - 16 * this.blend;
+    const fov = 60 - 26 * this.blend;
     if (Math.abs(this.camera.fov - fov) > 0.02) {
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();

@@ -478,6 +478,40 @@ export function windowGlass() {
 
 // --------------------------------------------------------------- symbols
 
+// A soft glory of light: a warm radial glow with faint rays, laid on the
+// wall behind a gilt emblem with additive blending.
+export function halo() {
+  return cached('halo', () => {
+    const S = 256;
+    const c = canvas(S), ctx = c.getContext('2d');
+    ctx.clearRect(0, 0, S, S);
+    const g = ctx.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+    g.addColorStop(0, 'rgba(255,230,180,0.85)');
+    g.addColorStop(0.18, 'rgba(255,200,130,0.45)');
+    g.addColorStop(0.45, 'rgba(220,150,80,0.14)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, S, S);
+    ctx.save();
+    ctx.translate(S / 2, S / 2);
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 36; i++) {
+      ctx.rotate((Math.PI * 2) / 36);
+      const r = ctx.createLinearGradient(0, 0, 0, -S * 0.5);
+      r.addColorStop(0, 'rgba(255,210,150,0.12)');
+      r.addColorStop(1, 'rgba(255,210,150,0)');
+      ctx.fillStyle = r;
+      ctx.beginPath();
+      ctx.moveTo(-S * 0.012, 0); ctx.lineTo(S * 0.012, 0); ctx.lineTo(0, -S * (i % 2 ? 0.36 : 0.5)); ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+    const t = finish(c);
+    t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+    return t;
+  });
+}
+
 export function eyeEmblem(color = '#d8b25a', key = 'eye-gold') {
   return cached(key, () => {
     const S = 512;

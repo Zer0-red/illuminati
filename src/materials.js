@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import * as T from './textures.js';
 import { texView } from './assets.js';
 import { parallax } from './pom.js';
+import { windowMaterial } from './window.js';
 
 let M = null;
 
@@ -68,8 +69,8 @@ export function materials() {
     rug: std({ color: 0x2e0a0c, roughness: 1.0 }),
     void: new THREE.MeshBasicMaterial({ color: 0x000000 }),
     ember: std({ color: 0x1a0500, emissive: 0xff4a10, emissiveIntensity: 1.6, roughness: 1 }),
-    windowGlass: new THREE.MeshBasicMaterial({ map: T.windowGlass(), color: 0x9aa8d0, fog: true }),
-    eyeGlow: new THREE.MeshBasicMaterial({ map: T.eyeEmblem(), transparent: true, color: 0xffd38a, blending: THREE.AdditiveBlending, depthWrite: false, fog: true }),
+    windowGlass: windowMaterial(),
+    eyeGlow: new THREE.MeshBasicMaterial({ map: T.halo(), transparent: true, color: 0xffd38a, blending: THREE.AdditiveBlending, depthWrite: false, fog: true }),
     eyeGold: std({ map: T.eyeEmblem(), transparent: true, alphaTest: 0.3, metalness: 1, roughness: 0.3, color: 0xffe0a0, emissive: 0x3a2400, emissiveMap: T.eyeEmblem() }),
     banner: std({ map: T.banner(), transparent: true, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.9 }),
     mosaic: std({ map: T.floorMosaic(), transparent: true, roughness: 0.3, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, envMapIntensity: 0.4 }),

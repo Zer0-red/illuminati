@@ -8,6 +8,7 @@ import { place as placeModel } from './models.js';
 import { skullGeometry, skullGeometryLow, boneMaterial } from './sculpt.js';
 import { sweep, sideToward, PROFILES } from './archi.js';
 import { buildCeiling } from './ceilings.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const WALL_T = 0.3;
@@ -412,12 +413,17 @@ function furnishFoyer(ctx) {
   F.rug(ctx, 0, -5.0, 2.4, 3.8);
   F.chandelier(ctx, 0, 0, R.h, { radius: 1.8, tiers: 3, drop: 3.6, intensity: 24, range: 16 });
   // front doors (barred)
-  const door = worldBox(1.6, 4.6, 0.14, 1.2);
-  b.add(door, m.panel, mtx(-0.82, 2.3, R.z1 - WALL_T - 0.07));
-  b.add(door, m.panel, mtx(0.82, 2.3, R.z1 - WALL_T - 0.07));
+  const leaf = doorLeafGeometry(1.6, 4.6, 0.14);
+  for (const sx of [-1, 1]) {
+    // hinged at the jambs, meeting in the middle
+    const M = mtx(sx * 1.62, 0, R.z1 - WALL_T - 0.09, 0, sx > 0 ? Math.PI : 0, 0);
+    b.add(leaf.frame, m.blackWood, M);
+    b.add(leaf.field, m.blackWood, M);
+    b.add(leaf.trim, m.oldGold, M);
+  }
   b.add(worldBox(3.8, 5.2, 0.1, 1), m.blackWood, mtx(0, 2.6, R.z1 - WALL_T - 0.02));
-  b.add(worldBox(3.6, 0.18, 0.3, 1), m.iron, mtx(0, 2.2, R.z1 - WALL_T - 0.2));
-  for (const sx of [-1, 1]) b.put(P('handle', () => new THREE.TorusGeometry(0.12, 0.02, 6, 16)), m.brass, sx * 0.25, 2.0, R.z1 - WALL_T - 0.16);
+  b.add(worldBox(3.6, 0.18, 0.2, 1), m.iron, mtx(0, 2.2, R.z1 - WALL_T - 0.3));
+  for (const sx of [-1, 1]) b.put(P('handle', () => new THREE.TorusGeometry(0.12, 0.02, 6, 16)), m.brass, sx * 0.25, 1.6, R.z1 - WALL_T - 0.22);
   b.add(new THREE.PlaneGeometry(3.2, 1.3), m.windowGlass, mtx(0, 6.0, R.z1 - WALL_T - 0.02, 0, Math.PI, 0));
   // twin staircases rising to a closed upper floor
   F.stairsDecor(ctx, 2.6, 6.1, Math.PI / 2, { steps: 12, w: 1.5, rise: 0.36, run: 0.4, rope: true });
@@ -431,8 +437,8 @@ function furnishFoyer(ctx) {
   F.suitOfArmor(ctx, -3.2, -6.0, 0);
   F.suitOfArmor(ctx, 3.2, -6.0, 0);
   // eye above the ballroom door
-  b.add(new THREE.PlaneGeometry(2.6, 2.6), m.eyeGold, mtx(0, 7.2, R.z0 + WALL_T + 0.06));
-  b.add(new THREE.PlaneGeometry(3.4, 3.4), m.eyeGlow, mtx(0, 7.2, R.z0 + WALL_T + 0.08));
+  F.gloire(ctx, 0, 7.2, R.z0 + WALL_T + 0.03, 0, 2.6);
+  b.add(new THREE.PlaneGeometry(3.4, 3.4), m.eyeGlow, mtx(0, 7.2, R.z0 + WALL_T + 0.012));
   // banners, sconces, seating
   for (const side of ['w', 'e']) {
     for (const u of [-4.2, 3.6]) {
@@ -486,13 +492,12 @@ function furnishBallroom(ctx) {
   // the sanctum doors' dressing on the north wall
   const n = wallPoint(R, 'n', 0);
   for (const sx of [-1, 1]) {
-    b.add(worldBox(1.1, 7.2, 0.3, 1), m.velvet, mtx(sx * 2.3, 3.6, n.z + 0.2));
     F.banner(ctx, sx * 5, 6.2, n.z, 0, { w: 1.6, h: 5 });
     F.candelabra(ctx, sx * 2.6, n.z + 1.3, { intensity: 2.6, height: 1.8 });
   }
-  b.add(worldBox(6, 0.6, 0.4, 1), m.velvet, mtx(0, 7.3, n.z + 0.22));
-  b.add(new THREE.PlaneGeometry(3.2, 3.2), m.eyeGold, mtx(0, 8.6, n.z + 0.08));
-  b.add(new THREE.PlaneGeometry(4.6, 4.6), m.eyeGlow, mtx(0, 8.6, n.z + 0.1));
+  F.drapes(ctx, 0, n.z, 0, { w: 3.5, top: 6.8 });
+  F.gloire(ctx, 0, 8.6, n.z + 0.05, 0, 3.2);
+  b.add(new THREE.PlaneGeometry(4.6, 4.6), m.eyeGlow, mtx(0, 8.6, n.z + 0.03));
   // orchestra dais in the north-west corner
   b.add(worldBox(4.6, 0.4, 3.0, 1), m.darkWood, mtx(-7.3, 0.2, -27.2));
   b.add(worldBox(4.7, 0.06, 3.1, 1), m.oldGold, mtx(-7.3, 0.41, -27.2));
@@ -573,10 +578,7 @@ function furnishLibrary(ctx) {
   b.add(new THREE.PlaneGeometry(0.5, 0.35), m.paper, mtx(-16.6, 0.815, -14.7, -Math.PI / 2, -0.2, 0));
   // lectern with the chained Codex
   const lx = -17, lz = -21.5;
-  b.add(worldBox(0.5, 1.0, 0.5, 1), m.darkWood, mtx(lx, 0.5, lz));
-  b.add(worldBox(0.8, 0.06, 0.6, 1), m.darkWood, mtx(lx, 1.1, lz, -0.35, 0, 0));
-  b.add(worldBox(0.62, 0.1, 0.44, 1), m.leather, mtx(lx, 1.18, lz + 0.02, -0.35, 0, 0));
-  b.add(new THREE.PlaneGeometry(0.56, 0.4), m.paper, mtx(lx, 1.235, lz + 0.04, -Math.PI / 2 + 0.35, 0, 0));
+  F.lectern(ctx, lx, lz, 0);
   for (let i = 0; i < 6; i++) b.put(P('link', () => new THREE.TorusGeometry(0.03, 0.008, 4, 8)), m.iron, lx + 0.3, 1.1 - i * 0.05, lz + 0.2, 0, 0, i % 2 ? Math.PI / 2 : 0);
   addCollider(lx - 0.4, lz - 0.35, lx + 0.4, lz + 0.35, { tall: false });
   for (const sx of [-1, 1]) {
@@ -601,12 +603,7 @@ function furnishStudy(ctx) {
   F.rug(ctx, -14.5, -0.5, 6, 6.5, 0, m.rug);
   // the Baron's desk, facing the library door
   const dx = -15, dz = 1.4;
-  b.add(worldBox(2.4, 0.08, 1.1, 1), m.blackWood, mtx(dx, 0.82, dz));
-  for (const sx of [-1, 1]) b.add(worldBox(0.6, 0.78, 1.0, 1), m.darkWood, mtx(dx + sx * 0.85, 0.39, dz));
-  b.add(worldBox(1.1, 0.5, 0.06, 1), m.darkWood, mtx(dx, 0.55, dz - 0.5));
-  b.add(worldBox(0.5, 0.12, 0.04, 1), m.darkWood, mtx(dx + 0.85, 0.62, dz + 0.51));
-  b.put(P('knob', () => new THREE.SphereGeometry(0.025, 8, 6)), m.brass, dx + 0.85, 0.62, dz + 0.54);
-  addCollider(dx - 1.2, dz - 0.55, dx + 1.2, dz + 0.55, { tall: false });
+  F.bureauPlat(ctx, dx, dz, 0, { w: 2.3, d: 1.05, h: 0.82 });
   F.chair(ctx, dx, dz + 1.0, Math.PI, { mat: m.leather });
   F.deskLamp(ctx, dx - 0.8, 0.86, dz - 0.15);
   F.candelabra(ctx, dx + 0.7, dz - 0.2, { y: 0.86, arms: 3, height: 0.4, floor: false, intensity: 2.5 });
@@ -802,8 +799,8 @@ function furnishSanctum(ctx) {
   b.put(P('chaliceLathe', () => new THREE.LatheGeometry([[0, 0], [0.07, 0], [0.07, 0.01], [0.03, 0.03], [0.012, 0.06], [0.02, 0.1], [0.012, 0.13], [0.03, 0.15], [0.075, 0.2], [0.085, 0.27], [0.08, 0.27], [0.07, 0.21], [0.028, 0.16], [0, 0.155]].map(([r, y]) => new THREE.Vector2(r, y)), 24)), m.gold, 0, 1.14, -43.1);
   for (const sx of [-1, 1]) F.candelabra(ctx, sx * 1.4, -43.2, { y: 1.14, arms: 5, height: 0.6, floor: false, intensity: 4 });
   // the great eye
-  b.add(new THREE.PlaneGeometry(5, 5), m.eyeGold, mtx(0, 6.5, R.z0 + WALL_T + 0.06));
-  b.add(new THREE.PlaneGeometry(8, 8), m.eyeGlow, mtx(0, 6.5, R.z0 + WALL_T + 0.1));
+  F.gloire(ctx, 0, 6.5, R.z0 + WALL_T + 0.03, 0, 5);
+  b.add(new THREE.PlaneGeometry(8, 8), m.eyeGlow, mtx(0, 6.5, R.z0 + WALL_T + 0.012));
   ctx.lights.addSource(ctx.room, V(0, 6.5, R.z0 + 1.2), { color: 0xffb050, intensity: 10, range: 9, flicker: 0.04 });
   // pillars and banners
   for (const sx of [-1, 1]) {
@@ -923,14 +920,49 @@ function furnishCrypt(ctx) {
 
 // ------------------------------------------------------------ doors
 
-function makeDoorLeaf(w, h, mat, trimMat) {
+// A panelled door leaf, hinged at x = 0 and `w` wide: stiles and rails
+// framing three raised, fielded panels on each face (a short one at the top,
+// a tall one in the middle, one at the foot), each held by a bolection
+// moulding. Returns geometries for the frame, the fields and the mouldings.
+function doorLeafGeometry(w, h, d = 0.12) {
+  return P(`leaf-${w}-${h}-${d}`, () => {
+    const frame = [], field = [], trim = [];
+    const slab = new THREE.BoxGeometry(w, h, d);
+    slab.translate(w / 2, h / 2, 0);
+    frame.push(slab);
+    const st = Math.min(0.2, w * 0.13);
+    const rows = [[0.32, 1.25], [1.52, h - 1.25], [h - 1.0, h - 0.22]];
+    for (const [y0, y1] of rows) {
+      const x0 = st, x1 = w - st;
+      const pw = x1 - x0, ph = y1 - y0;
+      for (const face of [1, -1]) {
+        // the field: a slab chamfered up from the frame
+        const sh = new THREE.Shape();
+        sh.moveTo(-pw / 2 + 0.11, -ph / 2 + 0.11); sh.lineTo(pw / 2 - 0.11, -ph / 2 + 0.11); sh.lineTo(pw / 2 - 0.11, ph / 2 - 0.11); sh.lineTo(-pw / 2 + 0.11, ph / 2 - 0.11); sh.closePath();
+        const g = new THREE.ExtrudeGeometry(sh, { depth: 0.004, bevelEnabled: true, bevelThickness: 0.014, bevelSize: 0.06, bevelSegments: 1 });
+        if (face < 0) g.rotateY(Math.PI);
+        g.translate(x0 + pw / 2, y0 + ph / 2, face * d / 2);
+        field.push(g);
+        // the bolection moulding round it, standing proud of the frame
+        const z = face * d / 2;
+        const path = [new THREE.Vector3(x0, y0, z), new THREE.Vector3(x1, y0, z), new THREE.Vector3(x1, y1, z), new THREE.Vector3(x0, y1, z)];
+        const up = new THREE.Vector3(0, 0, face);
+        trim.push(sweep(PROFILES.bolection.map(([a, b]) => [a * 0.8, b * 0.8]), path, { up, closed: true, side: sideToward(path, up, new THREE.Vector3(x0 + pw / 2, y0 + ph / 2, z)) }));
+      }
+    }
+    const strip = (list) => mergeGeometries(list.map((g) => {
+      const n = g.index ? g.toNonIndexed() : g;
+      for (const name of Object.keys(n.attributes)) if (!['position', 'normal', 'uv'].includes(name)) n.deleteAttribute(name);
+      return n;
+    }));
+    return { frame: strip(frame), field: strip(field), trim: strip(trim) };
+  });
+}
+
+function makeDoorLeaf(w, h, mat, fieldMat, trimMat) {
   const g = new THREE.Group();
-  const leaf = new THREE.Mesh(worldBox(w, h, 0.14, 1.2), mat);
-  leaf.position.set(w / 2, h / 2, 0);
-  g.add(leaf);
-  const trim = new THREE.Mesh(worldBox(w * 0.7, h * 0.75, 0.16, 1), trimMat);
-  trim.position.set(w / 2, h / 2, 0);
-  g.add(trim);
+  const geo = doorLeafGeometry(w, h);
+  g.add(new THREE.Mesh(geo.frame, mat), new THREE.Mesh(geo.field, fieldMat), new THREE.Mesh(geo.trim, trimMat));
   return g;
 }
 
@@ -960,7 +992,7 @@ export function buildWorld(scene, lights) {
   {
     const w = 1.5, h = 5;
     for (const sx of [-1, 1]) {
-      const leaf = makeDoorLeaf(w, h, m.blackWood, m.velvet);
+      const leaf = makeDoorLeaf(w, h, m.blackWood, m.velvet, m.gold);
       const pivot = new THREE.Group();
       pivot.position.set(sx * 1.5, 0, -29 + 0.15);
       if (sx > 0) leaf.scale.x = -1;

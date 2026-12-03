@@ -233,19 +233,106 @@ export function bookshelf(ctx, x, z, ry, { w = 2.4, h = 4, d = 0.5, ladder = fal
   }
 }
 
+// A Louis XVI table: a top with a moulded thumbnail edge over a gilt-beaded
+// apron, on four turned, tapering legs. With `cloth`, a velvet cloth falls
+// over it to the floor in folds, cone-like at the corners, fringed in gold.
+function tableGeometry(w, d, h) {
+  return P(`table-${w}-${d}-${h}`, () => {
+    const wood = [], gilt = [];
+    const UP = V(0, 1, 0);
+    const rect = (hw, hd, y) => [V(-hw, y, -hd), V(hw, y, -hd), V(hw, y, hd), V(-hw, y, hd)];
+    const top = new THREE.BoxGeometry(w - 0.04, 0.03, d - 0.04);
+    top.translate(0, h - 0.015, 0);
+    wood.push(top);
+    const edge = [[0, -0.035], [0.012, -0.035], [0.018, -0.03], [0.022, -0.02], [0.024, -0.008], [0.022, 0.0], [0.014, 0.004], [0, 0.004]];
+    const ep = rect(w / 2 - 0.02, d / 2 - 0.02, h - 0.004);
+    wood.push(sweep(edge, ep, { up: UP, closed: true, side: sideToward(ep, UP, V(0, h, -9)) }));
+    const apron = new THREE.BoxGeometry(w - 0.16, 0.11, d - 0.16);
+    apron.translate(0, h - 0.035 - 0.055, 0);
+    wood.push(apron);
+    const bead = [[0, -0.008], [0.006, -0.006], [0.008, 0], [0.006, 0.006], [0, 0.008]];
+    const bp = rect(w / 2 - 0.08, d / 2 - 0.08, h - 0.15);
+    gilt.push(sweep(bead, bp, { up: UP, closed: true, side: sideToward(bp, UP, V(0, h, -9)) }));
+    const legH = h - 0.035;
+    const leg = new THREE.LatheGeometry([[0, 0], [0.026, 0], [0.03, 0.012], [0.024, 0.03], [0.034, 0.06], [0.042, 0.085], [0.034, 0.11], [0.026, 0.13],
+      [0.03, legH * 0.72], [0.038, legH * 0.74], [0.04, legH * 0.77], [0.034, legH * 0.79], [0.036, legH * 0.8], [0, legH * 0.8]].map(([r, y]) => new THREE.Vector2(r, y)), 16);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      const lx = sx * (w / 2 - 0.1), lz = sz * (d / 2 - 0.1);
+      const g = leg.clone();
+      g.translate(lx, 0, lz);
+      wood.push(g);
+      const blk = new THREE.BoxGeometry(0.075, legH * 0.2, 0.075);
+      blk.translate(lx, legH * 0.9, lz);
+      wood.push(blk);
+      const ros = new THREE.CylinderGeometry(0.022, 0.022, 0.006, 12).rotateX(Math.PI / 2);
+      ros.translate(lx, legH * 0.9, lz + sz * 0.04);
+      gilt.push(ros);
+    }
+    const strip = (list) => mergeGeometries(list.map((g) => {
+      const n = g.index ? g.toNonIndexed() : g;
+      for (const name of Object.keys(n.attributes)) if (!['position', 'normal', 'uv'].includes(name)) n.deleteAttribute(name);
+      return n;
+    }));
+    return { wood: strip(wood), gilt: strip(gilt) };
+  });
+}
+
+function clothGeometry(w, d, h) {
+  return P(`cloth-${w}-${d}-${h}`, () => {
+    const drop = h - 0.06;
+    const W = w / 2 + drop, D = d / 2 + drop;
+    const NU = 140, NV = Math.round(140 * D / W);
+    const pos = [], uv = [], idx = [];
+    for (let j = 0; j <= NV; j++) for (let i = 0; i <= NU; i++) {
+      const px = -W + (2 * W * i) / NU, pz = -D + (2 * D * j) / NV;
+      const qx = Math.max(-w / 2, Math.min(w / 2, px)), qz = Math.max(-d / 2, Math.min(d / 2, pz));
+      const ox = px - qx, oz = pz - qz;
+      const e = Math.hypot(ox, oz);
+      if (e < 1e-6) { pos.push(px, h + 0.004, pz); uv.push(px * 1.5, pz * 1.5); continue; }
+      const nx = ox / e, nz = oz / e;
+      // the cloth rolls over the table's edge, then falls in folds that
+      // deepen toward the hem and die away along the corner cones
+      const r = 0.02, arc = (r * Math.PI) / 2;
+      let out, y;
+      if (e < arc) {
+        out = r * Math.sin(e / r);
+        y = h + 0.004 - r * (1 - Math.cos(e / r));
+      } else {
+        const along = Math.abs(nx) > Math.abs(nz) ? pz : px;
+        const k = 1 - Math.min(1, (Math.min(Math.abs(ox), Math.abs(oz)) / e) * 1.414);
+        const hang = e - arc;
+        const fold = (0.008 + 0.05 * Math.min(1, hang / drop)) * k * (Math.sin(along * 11 + Math.sin(along * 2.3) * 2.0) * 0.75 + Math.sin(along * 27 + 1.3) * 0.25);
+        const ramp = Math.min(1, hang / 0.15);
+        out = r + ramp * (0.035 + fold + 0.02 * Math.min(1, hang / drop));
+        y = h + 0.004 - r - hang;
+      }
+      pos.push(qx + nx * out, Math.max(0.05, y), qz + nz * out);
+      uv.push(px * 1.5, pz * 1.5);
+    }
+    const row = NU + 1;
+    for (let j = 0; j < NV; j++) for (let i = 0; i < NU; i++) {
+      const a = j * row + i, b2 = a + 1, c2 = a + row, d2 = c2 + 1;
+      idx.push(a, c2, b2, b2, c2, d2);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  });
+}
+
 export function table(ctx, x, z, ry, { w = 2, d = 1, h = 0.78, mat, cloth = false } = {}) {
   const m = materials();
   const b = ctx.b;
-  const top = mat || m.darkWood;
-  b.add(worldBox(w, 0.06, d, 1), top, mtx(x, h, z, 0, ry, 0));
+  const M = mtx(x, 0, z, 0, ry, 0);
   if (cloth) {
-    b.add(worldBox(w + 0.04, h - 0.02, d + 0.04, 1), m.velvet, mtx(x, (h - 0.02) / 2, z, 0, ry, 0));
+    b.add(clothGeometry(w, d, h), m.linen, M);
   } else {
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-      const lx = sx * (w / 2 - 0.08), lz = sz * (d / 2 - 0.08);
-      const c = Math.cos(ry), s = Math.sin(ry);
-      b.put(G.cyl8(), m.darkWood, x + lx * c + lz * s, h / 2, z - lx * s + lz * c, 0, 0, 0, 0.04, h, 0.04);
-    }
+    const tg = tableGeometry(w, d, h);
+    b.add(tg.wood, mat || m.darkWood, M);
+    b.add(tg.gilt, m.oldGold, M);
   }
   const hw = Math.abs(Math.cos(ry)) * w / 2 + Math.abs(Math.sin(ry)) * d / 2;
   const hd = Math.abs(Math.sin(ry)) * w / 2 + Math.abs(Math.cos(ry)) * d / 2;
@@ -657,6 +744,7 @@ export function tallWindow(ctx, x, z, ry, { w = 2, h = 5, y0 = 1.2, shaft = true
   const b = ctx.b;
   const fx = Math.sin(ry), fz = Math.cos(ry);
   b.add(new THREE.PlaneGeometry(w, h), m.windowGlass, mtx(x + fx * 0.01, y0 + h / 2, z + fz * 0.01, 0, ry, 0));
+  if (!ctx.lights.flameMaterials.includes(m.windowGlass)) ctx.lights.flameMaterials.push(m.windowGlass);
   // frame
   b.add(worldBox(w + 0.3, 0.2, 0.25, 1), m.stoneWall, mtx(x, y0 - 0.1, z, 0, ry, 0));
   b.add(worldBox(w + 0.3, 0.2, 0.18, 1), m.stoneWall, mtx(x, y0 + h + 0.1, z, 0, ry, 0));
@@ -1260,4 +1348,234 @@ export function obsidianKey() {
     g.add(tooth);
   }
   return g;
+}
+
+// The Eye in its glory, in gilt relief: a triangle frame, the eye with its
+// lids, iris and pupil, and a burst of rays behind, after the emblem the
+// order paints on its banners. Laid out on a square of side `S` (the
+// emblem's canvas), in the wall's plane, standing out toward +z.
+function gloireGeometry(S) {
+  return P('gloire-' + S, () => {
+    const gold = [], dark = [];
+    const ext = (shape, depth, bevel, seg = 2) => new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel * 0.8, bevelSegments: seg, curveSegments: 16 });
+    const ey = -0.06 * S; // the eye's centre, where the rays come from
+    // rays: long and short in turn, each a slender gilt wedge
+    for (let i = 0; i < 48; i++) {
+      const a = (i / 48) * Math.PI * 2;
+      const long = i % 2 === 0;
+      const r0 = 0.27 * S, r1 = (long ? 0.48 : 0.4) * S * (1 + 0.03 * Math.sin(i * 2.7));
+      const w = (long ? 0.016 : 0.01) * S;
+      const sh = new THREE.Shape();
+      sh.moveTo(-w, 0); sh.lineTo(w, 0); sh.lineTo(0, r1 - r0); sh.closePath();
+      const g = ext(sh, 0.004 * S, 0.003 * S, 1);
+      g.translate(0, r0, 0);
+      g.rotateZ(a);
+      g.translate(0, ey, 0);
+      gold.push(g);
+    }
+    // the triangle: a moulded frame
+    const A = [0, 0.38 * S], B = [0.4 * S, -0.32 * S], C = [-0.4 * S, -0.32 * S];
+    const la = Math.hypot(B[0] - C[0], B[1] - C[1]), lb = Math.hypot(A[0] - C[0], A[1] - C[1]), lc = Math.hypot(A[0] - B[0], A[1] - B[1]);
+    const P0 = (la + lb + lc);
+    const I = [(la * A[0] + lb * B[0] + lc * C[0]) / P0, (la * A[1] + lb * B[1] + lc * C[1]) / P0];
+    const s2 = P0 / 2;
+    const rin = Math.sqrt((s2 - la) * (s2 - lb) * (s2 - lc) / s2);
+    const k = (rin - 0.04 * S) / rin;
+    const inner = [A, B, C].map(([x, y]) => [I[0] + (x - I[0]) * k, I[1] + (y - I[1]) * k]);
+    const tri = new THREE.Shape([A, B, C].map(([x, y]) => new THREE.Vector2(x, y)));
+    tri.holes.push(new THREE.Path(inner.slice().reverse().map(([x, y]) => new THREE.Vector2(x, y))));
+    const tg = ext(tri, 0.014 * S, 0.008 * S, 2);
+    tg.translate(0, 0, 0.008 * S);
+    gold.push(tg);
+    // the eye: lids round an almond, the ball swelling within
+    const almond = (sx, sy) => {
+      const p = new THREE.Shape();
+      p.moveTo(-0.2 * S * sx, ey);
+      p.quadraticCurveTo(0, ey + 0.17 * S * sy, 0.2 * S * sx, ey);
+      p.quadraticCurveTo(0, ey - 0.15 * S * sy, -0.2 * S * sx, ey);
+      return p;
+    };
+    const lids = almond(1, 1);
+    const hole = almond(0.84, 0.68);
+    lids.holes.push(new THREE.Path(hole.getPoints(24).reverse()));
+    const lg = ext(lids, 0.012 * S, 0.008 * S, 2);
+    lg.translate(0, 0, 0.012 * S);
+    gold.push(lg);
+    const ball = ext(almond(0.86, 0.7), 0.004 * S, 0.014 * S, 4);
+    ball.translate(0, 0, 0.008 * S);
+    gold.push(ball);
+    const iris = new THREE.CylinderGeometry(0.055 * S, 0.06 * S, 0.012 * S, 32).rotateX(Math.PI / 2);
+    iris.translate(0, ey, 0.03 * S);
+    gold.push(iris);
+    const pupil = new THREE.CircleGeometry(0.026 * S, 24);
+    pupil.translate(0, ey, 0.0365 * S);
+    dark.push(pupil);
+    const strip = (list) => mergeGeometries(list.map((g) => {
+      const n = g.index ? g.toNonIndexed() : g;
+      for (const name of Object.keys(n.attributes)) if (!['position', 'normal', 'uv'].includes(name)) n.deleteAttribute(name);
+      return n;
+    }));
+    return { gold: strip(gold), dark: strip(dark) };
+  });
+}
+
+export function gloire(ctx, x, y, z, ry, S) {
+  const m = materials();
+  const g = gloireGeometry(S);
+  const M = mtx(x, y, z, 0, ry, 0);
+  ctx.b.add(g.gold, m.gold, M);
+  ctx.b.add(g.dark, m.marbleBlack, M);
+}
+
+// A festooned pelmet `W` wide and `H` deep: the cloth gathered into swags
+// that billow out and dip between their tails, a gold fringe at the hem.
+function pelmetGeometry(W, H, swags) {
+  return P(`pelmet-${W}-${H}-${swags}`, () => {
+    const NU = 160, NV = 12;
+    const pos = [], uv = [], idx = [];
+    const hem = (u) => {
+      const f = (u * swags) % 1;
+      return H * (0.55 + 0.45 * Math.sin(Math.PI * f));
+    };
+    for (let j = 0; j <= NV; j++) for (let i = 0; i <= NU; i++) {
+      const u = i / NU, v = j / NV;
+      const f = (u * swags) % 1;
+      const x = -W / 2 + u * W;
+      const y = -v * hem(u);
+      // swags billow toward their low point; the cloth pleats where they meet
+      const billow = 0.11 * Math.sin(Math.PI * f) * Math.sin(Math.PI * Math.min(1, v * 1.1)) * v;
+      const pleat = 0.018 * Math.sin(u * W * 38 + v * 2) * (1 - Math.sin(Math.PI * f) * 0.7);
+      pos.push(x, y, 0.06 + billow + pleat);
+      uv.push(u * W * 2.5, v * H * 1.5);
+    }
+    const row = NU + 1;
+    for (let j = 0; j < NV; j++) for (let i = 0; i < NU; i++) {
+      const a = j * row + i, b2 = a + 1, c2 = a + row, d = c2 + 1;
+      idx.push(a, c2, b2, b2, c2, d);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    // the fringe: a row of short gold cords along the hem
+    const cords = [];
+    const n = Math.round(W * 26);
+    for (let i = 0; i <= n; i++) {
+      const u = i / n, f = (u * swags) % 1;
+      const x = -W / 2 + u * W;
+      const y = -hem(u);
+      const z = 0.06 + 0.11 * Math.sin(Math.PI * f) * Math.sin(Math.PI * Math.min(1, 1.1)) * 1 + 0.018 * Math.sin(u * W * 38 + 2) * (1 - Math.sin(Math.PI * f) * 0.7);
+      const c = new THREE.CylinderGeometry(0.006, 0.01, 0.12, 5);
+      c.translate(x, y - 0.06, z);
+      cords.push(c.toNonIndexed());
+    }
+    for (const c of cords) for (const name of Object.keys(c.attributes)) if (!['position', 'normal', 'uv'].includes(name)) c.deleteAttribute(name);
+    return { cloth: g, fringe: mergeGeometries(cords) };
+  });
+}
+
+// Velvet hangings framing a doorway `w` wide: two curtains tied back to the
+// sides, under a festooned pelmet with a gold fringe, on the wall plane at
+// (x, z) facing along `ry`.
+export function drapes(ctx, x, z, ry, { w = 3, top = 6, cw = 1.3, swags = 3 } = {}) {
+  const m = materials();
+  const b = ctx.b;
+  const c = Math.cos(ry), s = Math.sin(ry), fx = Math.sin(ry), fz = Math.cos(ry);
+  for (const sx of [-1, 1]) {
+    const M = mtx(x + c * sx * (w / 2) + fx * 0.12, 0, z - s * sx * (w / 2) + fz * 0.12, 0, ry, 0);
+    b.add(curtainGeometry(cw, top, sx), curtainMaterial(), M);
+    b.add(curtainCord(cw, top, sx), m.oldGold, M);
+    const off = w / 2 + cw / 2 - cw * curtainPinch(CURTAIN_TIE) / 2;
+    b.put(P('curtainTassel', () => new THREE.LatheGeometry([[0, 0], [0.03, 0.01], [0.045, 0.05], [0.04, 0.12], [0.02, 0.16], [0.012, 0.2], [0, 0.21]].map(([r, yy]) => new THREE.Vector2(r, yy)), 12)), m.oldGold,
+      x + c * sx * off + fx * 0.22, top * CURTAIN_TIE - 0.26, z - s * sx * off + fz * 0.22, ry);
+  }
+  const W = w + cw * 2 + 0.3;
+  const pg = pelmetGeometry(W, 0.9, swags);
+  const M = mtx(x + fx * 0.14, top + 0.25, z + fz * 0.14, 0, ry, 0);
+  b.add(pg.cloth, curtainMaterial(), M);
+  b.add(pg.fringe, m.gold, M);
+  // the gilt cornice board the pelmet hangs from
+  const UP = V(0, 1, 0);
+  const lp = [V(-W / 2 - 0.05, top + 0.25, 0), V(-W / 2 - 0.05, top + 0.25, 0.3), V(W / 2 + 0.05, top + 0.25, 0.3), V(W / 2 + 0.05, top + 0.25, 0)];
+  const board = sweep(PROFILES.cornice.map(([a, cc]) => [a * 0.28, cc * 0.28 + 0.19]), lp, { up: UP, side: sideToward(lp, UP, V(-W, top, 0.15)) });
+  b.add(board, m.oldGold, mtx(x, 0, z, 0, ry, 0));
+  b.add(worldBox(W + 0.1, 0.18, 0.3, 1), m.oldGold, mtx(x + fx * 0.15, top + 0.345, z + fz * 0.15, 0, ry, 0));
+}
+
+// A bureau plat: the Louis XVI table in ebony with gilt mounts, its top
+// inset with tooled leather.
+export function bureauPlat(ctx, x, z, ry, { w = 2.2, d = 1.05, h = 0.8 } = {}) {
+  const m = materials();
+  const M = mtx(x, 0, z, 0, ry, 0);
+  const tg = tableGeometry(w, d, h);
+  ctx.b.add(tg.wood, m.blackWood, M);
+  ctx.b.add(tg.gilt, m.gold, M);
+  const inset = new THREE.PlaneGeometry(w - 0.24, d - 0.24).rotateX(-Math.PI / 2);
+  inset.translate(0, h + 0.0015, 0);
+  ctx.b.add(inset, m.leather, M);
+  const hw = Math.abs(Math.cos(ry)) * w / 2 + Math.abs(Math.sin(ry)) * d / 2;
+  const hd = Math.abs(Math.sin(ry)) * w / 2 + Math.abs(Math.cos(ry)) * d / 2;
+  addCollider(x - hw, z - hd, x + hw, z + hd, { tall: false });
+}
+
+// A reading lectern: a turned baluster on a moulded plinth carrying a
+// sloped desk with a ledge, an open codex on it.
+function lecternGeometry() {
+  return P('lectern', () => {
+    const wood = [], leather = [], paper = [];
+    const plinth = new THREE.BoxGeometry(0.5, 0.08, 0.5);
+    plinth.translate(0, 0.04, 0);
+    wood.push(plinth);
+    const UP = V(0, 1, 0);
+    const pp = [V(-0.25, 0.08, -0.25), V(0.25, 0.08, -0.25), V(0.25, 0.08, 0.25), V(-0.25, 0.08, 0.25)];
+    wood.push(sweep([[0, 0], [0.02, 0], [0.02, 0.012], [0.012, 0.03], [0.004, 0.04], [0, 0.045]], pp, { up: UP, closed: true, side: sideToward(pp, UP, V(0, 0.08, -9)) }));
+    const bal = new THREE.LatheGeometry([[0, 0.08], [0.12, 0.08], [0.12, 0.11], [0.09, 0.13], [0.1, 0.2], [0.07, 0.3], [0.045, 0.4], [0.05, 0.55],
+      [0.04, 0.68], [0.06, 0.72], [0.045, 0.76], [0.045, 0.86], [0.09, 0.9], [0.09, 0.94], [0, 0.94]].map(([r, y]) => new THREE.Vector2(r, y)), 20);
+    wood.push(bal);
+    // the desk, tilted toward the reader
+    const desk = new THREE.Group();
+    const board = new THREE.BoxGeometry(0.72, 0.04, 0.54);
+    const ledge = new THREE.BoxGeometry(0.72, 0.05, 0.03);
+    ledge.translate(0, 0.035, 0.27);
+    const cover = new THREE.BoxGeometry(0.6, 0.012, 0.42);
+    cover.translate(0, 0.026, 0.0);
+    const pages = [];
+    for (const sx of [-1, 1]) {
+      const g = new THREE.PlaneGeometry(0.28, 0.4, 14, 1).rotateX(-Math.PI / 2);
+      const p = g.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const u = (p.getX(i) + 0.14) / 0.28; // 0 at the gutter side after the shift
+        const k = sx > 0 ? u : 1 - u;
+        p.setY(i, 0.012 * Math.sin(Math.PI * Math.min(1, k * 1.15)) + 0.022 * (1 - Math.exp(-k * 10)));
+      }
+      g.translate(sx * 0.145, 0.032, 0);
+      g.computeVertexNormals();
+      pages.push(g);
+      const block = new THREE.BoxGeometry(0.27, 0.014, 0.39);
+      block.translate(sx * 0.145, 0.026, 0);
+      paper.push(block);
+    }
+    const tilt = new THREE.Matrix4().makeRotationX(0.38).setPosition(0, 1.0, 0);
+    for (const g of [board, ledge]) { g.applyMatrix4(tilt); wood.push(g); }
+    cover.applyMatrix4(tilt); leather.push(cover);
+    for (const g of pages) { g.applyMatrix4(tilt); paper.push(g); }
+    paper[0].applyMatrix4(tilt);
+    paper[1].applyMatrix4(tilt);
+    const strip = (list) => mergeGeometries(list.map((g) => {
+      const n = g.index ? g.toNonIndexed() : g;
+      for (const name of Object.keys(n.attributes)) if (!['position', 'normal', 'uv'].includes(name)) n.deleteAttribute(name);
+      return n;
+    }));
+    return { wood: strip(wood), leather: strip(leather), paper: strip(paper) };
+  });
+}
+
+export function lectern(ctx, x, z, ry = 0) {
+  const m = materials();
+  const g = lecternGeometry();
+  const M = mtx(x, 0, z, 0, ry, 0);
+  ctx.b.add(g.wood, m.darkWood, M);
+  ctx.b.add(g.leather, m.leather, M);
+  ctx.b.add(g.paper, m.paper, M);
 }

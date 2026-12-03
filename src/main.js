@@ -1092,7 +1092,7 @@ class Game {
       o.traverse((c) => {
         if (!c.isMesh) return;
         if (!mirror) {
-          mirror = boxProjected(c.material, P.env, P.min, P.max, P.at, 1.0);
+          mirror = boxProjected(c.material, P.env, P.min, P.max, P.at, 0.7);
           mirror.color.setRGB(0.82, 0.78, 0.72); // old silvering: a little dimmer and warmer
         }
         c.material = mirror;

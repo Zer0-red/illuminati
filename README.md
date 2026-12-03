@@ -69,6 +69,11 @@ What the shaders do:
   dressed in the fashion of the day (swept up into a chignon, or drawn back
   into a queue with rolled side curls), its strands running to where it is
   gathered, thinning strand by strand at the hairline.
+- **Windows onto the night.** Every pane follows the ray from your eye out
+  into a moonlit park: stars and a haloed moon at infinity, a tree line
+  forty metres off, a parterre of box hedges below, all shifting with
+  parallax as you pass. Each pane of old crown glass tilts and swells the
+  view a little differently, and the warm room glances off it at a slant.
 - **Film grade.** Bloom with warm halation, filmic tone mapping, grain
   and vignette.
 
@@ -84,6 +89,14 @@ What the architecture is made of:
   gallery and counting house have heavy beamed ceilings. The crypt and the
   sanctum are groin-vaulted in stone, with chamfered ribs springing from
   the pillars and from corbels along the walls.
+- **Hangings.** Window drapes are pleated velvet, hung from gilt poles,
+  gathered by a cord and tassel and pooling on the floor. The doors to the
+  Sanctum are framed in the same velvet under a festooned, fringed pelmet.
+- **Hearths** are black marble chimneypieces with console jambs, a moulded
+  shelf and ormolu mounts round the frieze, over brick fireboxes with
+  cast-iron firebacks, firedogs and logs.
+- **The Eye** over the great doors and in the Sanctum is a gilt relief
+  (triangle, lids, iris and a burst of rays), glowing on the wall behind.
 
 ## Animation
 
