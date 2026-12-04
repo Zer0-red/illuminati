@@ -1723,6 +1723,48 @@ export function setDissolve(ch, f) {
   });
 }
 
+// ---------------------------------------------------------------- reaching arms
+
+// Arms for a cloaked figure who has to do something with their hands (the
+// musicians): a sleeve from the shoulder to the elbow, another to the wrist,
+// and a gloved hand, posed each frame by reachArm. Added after the body is
+// baked, so they stay separate meshes. Index 0 is the right arm (-x).
+export function reachingArms(ch, { white = true } = {}) {
+  const cloth = fabric(ch.opts.robe, 'velvet');
+  const glove = gloveMaterial(white);
+  return [-1, 1].map((s) => {
+    const upper = new THREE.Mesh(sleeveGeometry('reachUpper', [[0, 0.03, 0], [0, -0.15, 0.004], [0, -0.3, 0]], 0.058, 0.06), cloth);
+    const fore = new THREE.Mesh(sleeveGeometry('reachFore', [[0, 0.02, 0], [0, -0.13, 0], [0, -0.25, 0]], 0.05, 0.07), cloth);
+    const hand = new THREE.Mesh(handGeometry(), glove);
+    hand.scale.setScalar(0.92);
+    ch.body.add(upper, fore, hand);
+    return { s, shoulder: new THREE.Vector3(s * 0.17, 1.32, 0.07), upper, fore, hand, L1: 0.3, L2: 0.27, wrist: new THREE.Vector3() };
+  });
+}
+
+const _ra = new THREE.Vector3(), _rb = new THREE.Vector3(), _rp = new THREE.Vector3(), _re = new THREE.Vector3();
+const DOWN = new THREE.Vector3(0, -1, 0);
+// Two-bone reach in body space: the elbow bends toward `pole`; the hand's
+// fingers run along `dir` with its back toward `up`. Returns the wrist,
+// which falls short of `target` when it is out of reach.
+export function reachArm(arm, target, pole, dir, up) {
+  const S = arm.shoulder, { L1, L2 } = arm;
+  _ra.subVectors(target, S);
+  const d = Math.min(L1 + L2 - 1e-3, Math.max(Math.abs(L1 - L2) + 1e-3, _ra.length()));
+  _ra.normalize();
+  const cosA = (L1 * L1 + d * d - L2 * L2) / (2 * L1 * d);
+  const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
+  _rp.copy(pole).addScaledVector(_ra, -pole.dot(_ra)).normalize();
+  _re.copy(S).addScaledVector(_ra, L1 * cosA).addScaledVector(_rp, L1 * sinA);
+  arm.wrist.copy(S).addScaledVector(_ra, d);
+  arm.upper.position.copy(S);
+  arm.upper.quaternion.setFromUnitVectors(DOWN, _rb.subVectors(_re, S).normalize());
+  arm.fore.position.copy(_re);
+  arm.fore.quaternion.setFromUnitVectors(DOWN, _rb.subVectors(arm.wrist, _re).normalize());
+  orientHand(arm.hand, arm.wrist, dir, up);
+  return arm.wrist;
+}
+
 // ---------------------------------------------------------------- assembly
 
 const bakeCache = new Map();
@@ -1795,6 +1837,7 @@ export function createCharacter(opts = {}) {
     skin: 0xd8b8a0,
     scale: 1,
     arms: false,
+    fold: true,
     staff: false,
     halo: false,
     ...opts,
@@ -2196,7 +2239,7 @@ export function createCharacter(opts = {}) {
       hand.scale.setScalar(0.88);
       body.add(hand);
     }
-  } else {
+  } else if (o.fold) {
     // forearms emerging from the cloak, gloved hands folded at the waist
     for (const s of [-1, 1]) {
       const sl = new THREE.Mesh(sleeveGeometry('fold' + s, [[s * 0.2, 1.3, 0.0], [s * 0.2, 1.13, 0.11], [s * 0.075, 1.035, 0.235]], 0.048, 0.07), cloth);

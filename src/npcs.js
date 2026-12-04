@@ -6,6 +6,7 @@ import { moveCircle, sightBlocked } from './collision.js';
 import { findPath, roomAt, ROOMS, BIER } from './world.js';
 import { shroud, strap } from './shroud.js';
 import { lilies } from './flora.js';
+import { seatMusician } from './quartet.js';
 import { damp, dampAngle, wrapAngle, mulberry32 } from './util.js';
 
 const clampAbs = (x, m) => Math.max(-m, Math.min(m, x));
@@ -158,11 +159,12 @@ export class NPCManager {
     // the quartet, seated on the dais
     // (the harpsichordist at the keyboard, three behind the music stands;
     // see F.orchestra)
-    for (const [x, z, facing] of [[-9.32, -27.55, Math.PI / 2], [-8.45, -26.62, 0.35], [-6.87, -26.72, 0.1], [-5.85, -27.23, 0.5]]) {
-      const n = this.add({ build: 'robe', robe: 0x0a0a0a, mask: 'sleeper', headwear: 'tricorn' }, { x, z, facing, room: 'ballroom', pose: 'sit', watcher: false, kind: 'musician' });
+    for (const [x, z, facing, kind] of [[-9.32, -27.55, Math.PI / 2, 'harpsichord'], [-8.45, -26.62, 0.35, 'violin'], [-6.87, -26.72, 0.1, 'viola'], [-5.85, -27.23, 0.5, 'cello']]) {
+      const n = this.add({ build: 'robe', robe: 0x0a0a0a, mask: 'sleeper', headwear: 'tricorn', fold: !kind }, { x, z, facing, room: 'ballroom', pose: 'sit', watcher: false, kind: 'musician' });
       n.musician = true;
       n.char.root.position.y = 0.4;
       n.baseY = 0.4;
+      if (kind) n.play = seatMusician(n, kind, x * 0.37);
     }
     // sentinels standing in the ballroom corners
     this.addSentinel({ x: -9.2, z: -7.9, facing: face(-9.2, -7.9, 0, -18), room: 'ballroom', static: true });
@@ -464,7 +466,8 @@ export class NPCManager {
       // idle guests: sway, and turn their heads to watch you pass
       this.idleSway(n, t, dt);
       if (n.musician) {
-        n.char.body.rotation.x = Math.sin(t * Math.PI * 2 * (72 / 60) / 3 + n.phase) * 0.06;
+        n.char.body.rotation.x = Math.sin(t * Math.PI * 2 * (72 / 60) / 3 + n.phase) * (n.play ? n.play.sway : 0.06);
+        if (n.play) n.play.update(t);
       }
       if (n.talking && n.lookTarget) {
         n.facing = dampAngle(n.facing, Math.atan2(n.lookTarget.x - n.pos.x, n.lookTarget.z - n.pos.z), 3, dt);
