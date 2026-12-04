@@ -1666,7 +1666,7 @@ function laceMaterial() {
 
 function gloveMaterial(white) {
   return cached(matCache, 'glove-' + white, () => new THREE.MeshPhysicalMaterial({
-    color: white ? 0xe8e4da : 0x0b0a0b, roughness: white ? 0.7 : 0.38, sheen: 0.6, sheenColor: new THREE.Color(white ? 0xffffff : 0x3a3a40),
+    color: white ? 0xe8e4da : 0x0b0a0b, roughness: white ? 0.7 : 0.5, sheen: 0.6, sheenColor: new THREE.Color(white ? 0xffffff : 0x3a3a40),
   }));
 }
 
@@ -1781,6 +1781,23 @@ export function reachingArms(ch, { white = true, gripping = false } = {}) {
     } else {
       upper = new THREE.Mesh(sleeveGeometry('reachUpper', [[0, 0.03, 0], [0, -0.15, 0.004], [0, -0.3, 0]], 0.058, 0.06), cloth);
       fore = new THREE.Mesh(sleeveGeometry('reachFore', [[0, 0.02, 0], [0, -0.13, 0], [0, -0.25, 0]], 0.052, 0.062), cloth);
+      // the shirt's lace ruffles falling from the cuff over the glove
+      for (let k = 0; k < 2; k++) {
+        fore.add(new THREE.Mesh(geo('reachRuffle' + k, () => {
+          const h = 0.05 - k * 0.01;
+          const g = new THREE.CylinderGeometry(0.037 + k * 0.004, 0.046 + k * 0.009, h, 72, 3, true);
+          // fluted: gathered at the cuff, falling open in soft pleats
+          const p = g.attributes.position;
+          for (let i = 0; i < p.count; i++) {
+            const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+            const t = 0.5 - y / h, a = Math.atan2(z, x);
+            const f = 1 + 0.08 * t * Math.sin(a * 15 + k * 1.3);
+            p.setXYZ(i, x * f, y - t * 0.004 * Math.cos(a * 15 + k * 1.3), z * f);
+          }
+          g.computeVertexNormals();
+          return g.translate(0, -0.252 - k * 0.014, 0);
+        }), laceMaterial()));
+      }
     }
     // the bend of the elbow, closing the seam between the two sleeves
     const elbow = new THREE.Mesh(geo('reachElbow' + (gown ? 'G' : ''), () => new THREE.SphereGeometry(gown ? 0.044 : 0.056, 14, 10)), cloth);
