@@ -168,6 +168,44 @@ export function weaveRug(wm, hm, { style = 'crimson', runner = false, seed = 7, 
     mix(C.rose, cov(r - R * 0.25));
   }
 
+  // a lancet leaf from (0,0) along angle `ang`, `L` long and `Wd` wide,
+  // its tip curling over by `bend`
+  function leaf(dx, dy, ang, L, Wd, bend, fill) {
+    const ca = Math.cos(ang), sa3 = Math.sin(ang);
+    const a = dx * ca + dy * sa3;
+    if (a < -0.01 || a > L + 0.01) return;
+    const t = Math.min(1, Math.max(0, a / L));
+    const b = -dx * sa3 + dy * ca - bend * t * t * L;
+    const half = Wd * Math.pow(Math.sin(Math.PI * t), 0.8);
+    const d = Math.max(Math.abs(b) - half, -a, a - L);
+    mix(C.ink, cov(d - 0.0035 * k));
+    mix(fill, cov(d));
+    // the midrib
+    mix(C.ink, cov(Math.abs(b) - 0.0016 * k) * cov(d + 0.004 * k) * 0.7);
+  }
+
+  // Arabesque scrolls: a vine curling round on itself in every cell, the
+  // cells turning alternately, a bud at each heart and a floret where four
+  // cells meet. Fills the ground of medallions and spandrels.
+  function scrolls(sx, sy, S, vine, bud, amt) {
+    if (amt <= 0) return;
+    const cx = Math.floor(sx / S), cy = Math.floor(sy / S);
+    const ux = sx / S - cx - 0.5, uy = sy / S - cy - 0.5;
+    const flip = (cx + cy) & 1 ? 1 : -1;
+    const r = Math.hypot(ux, uy);
+    const th = Math.atan2(uy, ux) * flip + cx * 1.9 + cy * 2.7;
+    const a = 0.056, arm = Math.abs(fract((r / a - th) / (Math.PI * 2)) - 0.5) * Math.PI * 2 * a;
+    const reach = sstep(0.56, 0.48, r) * sstep(0.03, 0.08, r);
+    mix(C.ink, cov((arm - 0.05) * S) * reach * amt * 0.6);
+    mix(vine, cov((arm - 0.032) * S) * reach * amt);
+    mix(C.ink, cov((r - 0.11) * S) * amt);
+    mix(bud, cov((r - 0.085) * S) * amt);
+    mix(C.gold, cov((r - 0.035) * S) * amt);
+    const rc = Math.hypot(0.5 - Math.abs(ux), 0.5 - Math.abs(uy));
+    mix(C.ink, cov((rc - 0.075) * S) * amt);
+    mix((cx + cy) & 1 ? C.ivory : C.rose, cov((rc - 0.055) * S) * amt);
+  }
+
   function field(x, y) {
     set(C.field);
     const fx = x - B, fy = runner ? y : y - B;
@@ -181,7 +219,15 @@ export function weaveRug(wm, hm, { style = 'crimson', runner = false, seed = 7, 
     const cu = Math.floor(lu) + 0.5, cvv = Math.floor(lv) + 0.5;
     const ccx = (cu + cvv) / 2 * gx, ccy = (cu - cvv) / 2 * gy;
     const par = (Math.floor(lu) + Math.floor(lv)) & 1;
-    flower4(fx - ccx, fy - ccy, Math.min(gx, gy) * 0.2, par ? C.gold : C.ivory);
+    // herati: four lancet leaves about each flower, reaching for the corners
+    const ex = fx - ccx, ey = fy - ccy;
+    for (const [vx0, vy0] of [[gx / 2, 0], [-gx / 2, 0], [0, gy / 2], [0, -gy / 2]]) {
+      if (ex * vx0 + ey * vy0 < 0) continue;
+      const L = Math.hypot(vx0, vy0), ang = Math.atan2(vy0, vx0);
+      const ox = ex - vx0 / L * L * 0.3, oy = ey - vy0 / L * L * 0.3;
+      leaf(ox, oy, ang, L * 0.5, 0.011 * k, (vx0 + vy0 > 0 ? 0.25 : -0.25), par ? C.green : C.camel);
+    }
+    flower4(ex, ey, Math.min(gx, gy) * 0.16, par ? C.gold : C.ivory);
     // small knots where the trellis crosses
     const vu = Math.round(lu), vv = Math.round(lv);
     const vx = (vu + vv) / 2 * gx, vy = (vu - vv) / 2 * gy;
@@ -206,6 +252,7 @@ export function weaveRug(wm, hm, { style = 'crimson', runner = false, seed = 7, 
         mix(C.ink, cov(dm - 0.008 * k));
         mix(C.gold, cov(dm - 0.004 * k));
         mix(C.medal, cov(dm + 0.006 * k));
+        scrolls(Math.abs(x - ox), Math.abs(y - oy), 0.14 * k, C.camel, C.rose, cov(dm + 0.03 * k) * 0.8);
         for (let i = 0; i < 3; i++) {
           const a = (i + 0.5) / 3 * Math.PI / 2;
           const px3 = ox + Math.sign(mcx - ox) * Math.cos(a) * sa * 0.62, py3 = oy + Math.sign(mcy - oy) * Math.sin(a) * sb * 0.62;
@@ -248,6 +295,10 @@ export function weaveRug(wm, hm, { style = 'crimson', runner = false, seed = 7, 
     mix(C.gold, cov(dm - 0.004 * k));
     mix(fill, cov(dm + 0.016 * k));
     if (rho > R) return;
+    {
+      const ri0 = rho / 0.46, Ri0 = 0.86 + 0.14 * Math.pow(Math.abs(Math.cos(th * 4)), 3);
+      scrolls(Math.abs(dx), dy, 0.15 * k, C.gold, heart, sstep(0.985, 0.94, rho / R) * sstep(1.0, 1.12, ri0 / Ri0) * 0.85);
+    }
     // an echo of the scalloped edge, beaded, and a ring of flowers inside
     const echo = Math.abs(rho - R * 0.86) * m;
     mix(C.gold, cov(echo - 0.0028 * k) * 0.9);
@@ -268,6 +319,16 @@ export function weaveRug(wm, hm, { style = 'crimson', runner = false, seed = 7, 
     mix(C.ink, cov(di - 0.008 * k));
     mix(C.ivory, cov(di - 0.004 * k));
     mix(heart, cov(di + 0.012 * k));
+    if (di < -0.02 * k) {
+      const sp = 0.075 * k, qx2 = fract(dx / sp + 0.5) - 0.5, qy2 = fract(dy / sp + 0.5) - 0.5;
+      const odd = (Math.floor(dx / sp + 0.5) + Math.floor(dy / sp + 0.5)) & 1;
+      const fade = cov(di + 0.03 * k) * 0.85;
+      const dd = Math.abs(qx2) + Math.abs(qy2);
+      mix(C.shade, cov((Math.abs(dd - 0.5) - 0.06) * sp) * fade);
+      mix(C.ink, cov((Math.hypot(qx2, qy2) - 0.25) * sp) * fade);
+      mix(odd ? C.gold : C.rose, cov((Math.hypot(qx2, qy2) - 0.19) * sp) * fade);
+      mix(C.ivory, cov((Math.hypot(qx2, qy2) - 0.07) * sp) * fade);
+    }
     mix(C.gold, cov(Math.abs(di + 0.026 * k) - 0.0025 * k) * 0.9);
     if (ri < Ri) rosette(dx, dy, m * 0.2);
   }
@@ -275,9 +336,15 @@ export function weaveRug(wm, hm, { style = 'crimson', runner = false, seed = 7, 
   const rows = (p0, p1) => { for (let py = p0; py < p1; py++) {
     const y = (py + 0.5) / H * hm;
     // abrash: each band of knotted rows is from a slightly different dye lot
-    const ab = 1 + (abr(0.5, y / hm * Math.max(4, Math.round(hm / 0.22))) - 0.5) * 0.16;
+    const bands = Math.max(4, Math.round(hm / 0.22));
+    const ab = 1 + (abr(0.5, y / hm * bands) - 0.5) * 0.26;
+    const abHue = (abr(2.5, y / hm * bands + 1.7) - 0.5) * 0.12;
+    const y0 = y;
     for (let px = 0; px < W; px++) {
-      const x = (px + 0.5) / W * wm;
+      // the pile leans and spreads: each tuft shows the colour of a knot
+      // a little to one side, so no edge in the design is quite clean
+      const x = (px + 0.5 + (rnd() - 0.5) * 1.3) / W * wm;
+      const y = y0 + (rnd() - 0.5) * 1.3 / H * hm;
       const dX = Math.min(x, wm - x), dY = runner ? 1e9 : Math.min(y, hm - y);
       const d = Math.min(dX, dY);
       if (d < B + aa) {
@@ -301,7 +368,7 @@ export function weaveRug(wm, hm, { style = 'crimson', runner = false, seed = 7, 
       const grain = 0.94 + 0.12 * rnd() + (fineN(nx * Math.max(8, Math.round(wm / 0.05)), ny * Math.max(8, Math.round(hm / 0.05))) - 0.5) * 0.1;
       const o = (py * W + px) * 4;
       for (let c = 0; c < 3; c++) {
-        let v = col[c] * ab * grain;
+        let v = col[c] * ab * grain * (1 + (c === 0 ? abHue : c === 2 ? -abHue : 0));
         v += (C.wear[c] - v) * wear;
         D[o + c] = Math.max(0, Math.min(255, v * 255));
       }

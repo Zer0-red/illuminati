@@ -278,7 +278,7 @@ function buildStone(S, cols, rows, seed, palette, square) {
 // texture shows its ground colour until its pixels come back.
 let workers = typeof Worker !== 'undefined';
 export function rugTexture(wm, hm, opts = {}) {
-  const o = { style: 'crimson', runner: false, seed: 7, ppm: 300, maxPx: 1.1e6, ...opts };
+  const o = { style: 'crimson', runner: false, seed: 7, ppm: 300, maxPx: 2.6e6, ...opts };
   return cached(`rug-${o.style}-${wm}-${hm}-${o.runner}`, () => {
     const [W, H] = rugSize(wm, hm, o.ppm, o.maxPx);
     const cv = canvas(W, H), cx = cv.getContext('2d');
