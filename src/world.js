@@ -15,8 +15,8 @@ const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const WALL_T = 0.3;
 
 export const ROOMS = {
-  foyer: { name: 'The Grand Foyer', x0: -8, x1: 8, z0: -7, z1: 7, h: 9, floor: 'marble', floorTile: 4, wall: 'damaskBlack', wainscot: true, fog: 0.03 },
-  ballroom: { name: 'The Solstice Ballroom', x0: -10, x1: 10, z0: -29, z1: -7, h: 11, floor: 'marble', floorTile: 4, wall: 'damaskRed', wainscot: true, fog: 0.026 },
+  foyer: { name: 'The Grand Foyer', x0: -8, x1: 8, z0: -7, z1: 7, h: 9, floor: 'marble', floorTile: 8 / 3, wall: 'damaskBlack', wainscot: true, fog: 0.03 },
+  ballroom: { name: 'The Solstice Ballroom', x0: -10, x1: 10, z0: -29, z1: -7, h: 11, floor: 'marble', floorTile: 8 / 3, wall: 'damaskRed', wainscot: true, fog: 0.026 },
   library: { name: "The Founder's Library", x0: -24, x1: -10, z0: -27, z1: -7, h: 7, floor: 'parquet', floorTile: 3, wall: 'panel', wallTile: 1.6, fog: 0.034 },
   study: { name: "The Baron's Study", x0: -20, x1: -8, z0: -7, z1: 5, h: 5.5, floor: 'parquet', floorTile: 3, wall: 'damaskGreen', wainscot: true, restricted: true, fog: 0.04 },
   gallery: { name: 'The Gallery of Ancestors', x0: 10, x1: 17, z0: -29, z1: -7, h: 7, floor: 'parquet', floorTile: 3, wall: 'damaskRed', wainscot: true, fog: 0.034 },
@@ -719,6 +719,9 @@ function furnishArchive(ctx) {
   F.paperStack(ctx, 9.0, -2.0, 1.1, { n: 5, seed: 9 });
   F.paperStack(ctx, 18.3, -3.6, 0.2, { n: 3, seed: 12, sheets: 4 });
   F.paperStack(ctx, 9.1, 1.9, 0.7, { n: 2, seed: 15, sheets: 2 });
+  // a worn Ushak under the counting table, its pile flattened by the
+  // clerks' chairs
+  F.rug(ctx, 15.0, -0.5, 3.0, 4.4, Math.PI / 2, 'umber');
   F.table(ctx, 15.0, -0.5, 0, { w: 2.6, d: 1.4, mat: m.blackWood });
   // ledgers stacked on the counting table
   for (let i = 0; i < 5; i++) {

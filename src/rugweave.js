@@ -11,6 +11,7 @@ import { mulberry32 } from './util.js';
 export const RUG_PALETTES = {
   crimson: { field: '#5e0c14', shade: '#4a0910', border: '#121831', medal: '#141c36', ink: '#160a09', gold: '#a87c38', ivory: '#cdbd98', rose: '#8c2424', green: '#1f3a2a', wear: '#7a5a48', camel: '#8a6a42' },
   indigo: { field: '#121a30', shade: '#0d1324', border: '#4e0c14', medal: '#520e16', ink: '#080607', gold: '#9e7a3c', ivory: '#c4b494', rose: '#7e2222', green: '#22382c', wear: '#4a4448', camel: '#7e603c' },
+  umber: { field: '#3e2616', shade: '#301c10', border: '#141a1c', medal: '#1a2224', ink: '#0c0806', gold: '#96763e', ivory: '#b8a684', rose: '#642618', green: '#24302a', wear: '#5e4a3a', camel: '#70543a' },
   oxblood: { field: '#3a0b0e', shade: '#2c080b', border: '#1a2a22', medal: '#16261e', ink: '#0c0606', gold: '#94703a', ivory: '#bba98a', rose: '#6e1c1c', green: '#1c3226', wear: '#5a4038', camel: '#74583a' },
 };
 

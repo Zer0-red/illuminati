@@ -274,12 +274,14 @@ function gownPoint(theta, y, seed, plain = false) {
   // bust, collarbones, shoulder blades
   z += Math.max(0, c) * 0.026 * gauss((y - 1.25) / 0.05, (Math.abs(x) - 0.055) / 0.06);
   const ax = Math.abs(x), fr = Math.max(0, c);
-  z += fr * 0.008 * gauss((y - 1.418 - 0.1 * (ax - 0.03)) / 0.01, (ax - 0.075) / 0.05);
+  z += fr * 0.011 * gauss((y - 1.418 - 0.1 * (ax - 0.03)) / 0.01, (ax - 0.075) / 0.05);
+  // the stays lift the bust, so that it swells just above the neckline
+  z += fr * 0.018 * gauss((y - 1.36) / 0.03, (ax - 0.054) / 0.04);
   z -= Math.max(0, -c) * 0.008 * gauss((y - 1.33) / 0.05, (Math.abs(x) - 0.07) / 0.04);
   // the hollow at the base of the throat, the shade between the breasts and
   // the two cords of the neck running up from the notch to behind the ears
   z -= fr * 0.007 * gauss(x / 0.013, (y - 1.462) / 0.012);
-  z -= fr * 0.006 * gauss(x / 0.011, (y - 1.33) / 0.03) * (1 - smooth(1.36, 1.4, y));
+  z -= fr * 0.009 * gauss(x / 0.01, (y - 1.35) / 0.035) * (1 - smooth(1.38, 1.42, y));
   const cordY = smooth(1.465, 1.6, y);
   const cord = 0.0035 * gauss((ax - (0.012 + 0.034 * cordY)) / 0.008, 0) * smooth(1.45, 1.49, y) * (1 - smooth(1.57, 1.61, y));
   // the sack back: from the shoulders the back of the robe falls free of
@@ -337,7 +339,23 @@ function gownGeometry(seed) {
       const t = u * Math.PI * 2;
       const y0 = neckline(t);
       return gownPoint(t, y0 + v * (GOWN_TOP - y0), seed);
-    }, 96, 20, { uvScale: [1, 1] });
+    }, 160, 36, {
+      uvScale: [1, 1],
+      // baked occlusion: under the tucker's edge, in the cleft of the bust,
+      // the hollow of the throat and below the collarbones, under the jaw,
+      // and the neck turning away from the candles at its sides
+      shade: (u, v, p) => {
+        const t = u * Math.PI * 2, fr = Math.max(0, Math.cos(t));
+        const y = p.y, ax = Math.abs(p.x), y0 = neckline(t);
+        let a = 1 - 0.5 * Math.pow(1 - smooth(0.012, 0.06, y - y0), 2);
+        a *= 1 - 0.55 * fr * gauss(p.x / 0.011, (y - 1.36) / 0.03) * (1 - smooth(1.38, 1.41, y));
+        a *= 1 - 0.35 * fr * gauss(p.x / 0.016, (y - 1.458) / 0.014);
+        a *= 1 - 0.2 * fr * gauss((y - 1.401 - 0.1 * (ax - 0.03)) / 0.012, (ax - 0.08) / 0.045);
+        a *= 1 - 0.38 * fr * smooth(1.53, 1.6, y) * (1 - 0.6 * smooth(0.02, 0.05, ax));
+        a *= 1 - 0.2 * (1 - fr) * smooth(1.44, 1.56, y);
+        return a;
+      },
+    });
     const edge = [];
     for (let i = 0; i < 96; i++) {
       const t = (i / 96) * Math.PI * 2;
@@ -345,7 +363,7 @@ function gownGeometry(seed) {
       const k = 1.03;
       edge.push(new THREE.Vector3(p.x * k, p.y, p.z * k));
     }
-    const trim = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(edge, true), 192, 0.007, 6, true);
+    const trim = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(edge, true), 192, 0.0048, 6, true);
     // the robings: a ruched band of the trimming down each edge of the
     // opening, gathered into puffs every few centimetres
     const robings = [];
@@ -717,6 +735,14 @@ function faceGeometry() {
     }
     g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     g.computeVertexNormals();
+    // the underside of the jaw and chin, turned from every candle, sits in
+    // the shade the head casts on itself
+    const nrm = g.attributes.normal, col = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) {
+      const a = 1 - 0.55 * smooth(-0.1, -0.7, nrm.getY(i)) * smooth(-0.03, -0.075, p.getY(i));
+      col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = a;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     return g;
   });
 }
@@ -1316,9 +1342,9 @@ export function withSkinScatter(mat) {
   return mat;
 }
 
-function skinMaterial(color) {
-  return cached(matCache, 'skin-' + color, () => withSkinScatter(new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color(color).lerp(new THREE.Color(0xeee2dc), 0.3), roughness: 0.52, sheen: 0.3, sheenColor: new THREE.Color(0xff9a80), sheenRoughness: 0.6, envMapIntensity: 0.5,
+function skinMaterial(color, vertexColors = false) {
+  return cached(matCache, 'skin-' + color + (vertexColors ? '-vs' : ''), () => withSkinScatter(new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color(color).lerp(new THREE.Color(0xeee2dc), 0.3), roughness: 0.52, sheen: 0.3, sheenColor: new THREE.Color(0xff9a80), sheenRoughness: 0.6, envMapIntensity: 0.5, vertexColors,
   })));
 }
 
@@ -1569,7 +1595,7 @@ export function createCharacter(opts = {}) {
     const g = gownGeometry(Math.round(seed));
     garment = shaded(cloth);
     body.add(new THREE.Mesh(g.fab, garment));
-    body.add(new THREE.Mesh(g.skin, skin));
+    body.add(new THREE.Mesh(g.skin, skinMaterial(o.skin, true)));
     body.add(new THREE.Mesh(g.trim, o.trim ? fabric(o.trim, 'satin') : m.gold));
     // the petticoat in a paler silk brocade, and the robings in the trimming
     petticoat = shaded(fabric(o.petticoat || PETTICOATS[Math.floor(seed * 7) % PETTICOATS.length], 'brocade'));
@@ -2145,6 +2171,7 @@ export function createCharacter(opts = {}) {
     head.children[0].material = cached(matCache, 'face-' + o.skin, () => {
       const f = withSkinScatter(skin.clone());
       f.map = faceTexture();
+      f.vertexColors = true;
       return f;
     });
   } else if (HALF_MASKS.has(o.mask)) {
