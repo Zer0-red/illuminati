@@ -1463,7 +1463,8 @@ class Game {
     for (const n of this.npcs.all) {
       const dx = n.pos.x - cam.x, dz = n.pos.z - cam.z;
       let block = false;
-      if (!(this.dlg && n === this.dlg.npc) && n !== this.sceneFocus && cam.y < 2.4) {
+      // (one lying on a bier is below the lens, and never in the way)
+      if (!(this.dlg && n === this.dlg.npc) && n !== this.sceneFocus && !n.lying && cam.y < 2.4) {
         const t = (dx * sx + dz * sz) / sl;
         const ex = dx - sx * t, ez = dz - sz * t;
         if (talk) block = dx * dx + dz * dz < 0.5 || (foc && t > 0 && t < 0.9 && ex * ex + ez * ez < 0.42 * 0.42);

@@ -5,6 +5,7 @@ import { cloneModel } from './models.js';
 import { moveCircle, sightBlocked } from './collision.js';
 import { findPath, roomAt, ROOMS, BIER } from './world.js';
 import { shroud, strap } from './shroud.js';
+import { lilies } from './flora.js';
 import { damp, dampAngle, wrapAngle, mulberry32 } from './util.js';
 
 const clampAbs = (x, m) => Math.max(-m, Math.min(m, x));
@@ -296,6 +297,13 @@ export class NPCManager {
     this.eliseStraps = new THREE.Group();
     for (const x of straps) this.eliseStraps.add(strap(elise.char.body, sheet, { x, z0: BIER.z, w: BIER.wid / 2 + 0.095, top: BIER.top }));
     (this.roomGroups.crypt || this.scene).add(this.eliseStraps);
+    // white lilies laid over her lap, their stems gathered under her hands
+    const R = elise.char.root.position.x;
+    (this.roomGroups.crypt || this.scene).add(lilies(sheet.userData.height, [
+      { from: [R + 0.985, BIER.z - 0.012], to: [R + 0.775, BIER.z - 0.078], bend: -0.012 },
+      { from: [R + 0.99, BIER.z + 0.002], to: [R + 0.735, BIER.z + 0.008], bend: 0.008, bud: 1 },
+      { from: [R + 0.985, BIER.z + 0.015], to: [R + 0.79, BIER.z + 0.088], bend: 0.014 },
+    ]));
 
     const gm = this.add({ build: 'robe', robe: 0x5c0408, mask: 'gm', headwear: 'hood', hoodColor: 0x5c0408, trim: 0xc59a42, trimMetal: true, halo: true, staff: 'gold', scale: 1.06 }, { id: 'gm', name: 'The Grand Master', x: 65.5, z: -27.5, facing: Math.PI, room: 'crypt', watcher: false, kind: 'escort' });
     gm.char.root.visible = false;

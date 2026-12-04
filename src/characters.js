@@ -1681,13 +1681,23 @@ export function createCharacter(opts = {}) {
       bow.scale.set(0.75 - i * 0.1, 0.75 - i * 0.1, 0.5);
       body.add(bow);
     }
-    const choker = new THREE.Mesh(geo('choker', () => {
-      const t = new THREE.TorusGeometry(1, 0.007, 6, 40);
+    const choker = new THREE.Mesh(geo('choker2', () => {
+      // a velvet ribbon drawn close round the throat: it rides out over
+      // the cords of the neck either side of the front, and the neck
+      // narrows a little from its lower edge to its upper
+      const t = new THREE.TorusGeometry(1, 0.007, 6, 72);
       t.rotateX(Math.PI / 2);
-      t.scale(0.05, 1, 0.051);
+      const p = t.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+        const a = Math.abs(Math.atan2(x, z));
+        const r = 0.0522 + 0.0032 * Math.exp(-(((a - 0.6) / 0.28) ** 2)) - y * 0.13;
+        p.setXYZ(i, x * r, y, z * r);
+      }
+      t.computeVertexNormals();
       return t;
     }), fabric(0x050405, 'velvet'));
-    choker.position.set(0, 1.53, 0.002);
+    choker.position.set(0, 1.53, 0);
     body.add(choker);
     const cameo = new THREE.Mesh(geo('cameo', () => new THREE.SphereGeometry(0.011, 14, 10).scale(0.8, 1, 0.35)), cached(matCache, 'cameo', () => new THREE.MeshPhysicalMaterial({ color: 0xf0e4d6, roughness: 0.3, clearcoat: 1 })));
     cameo.position.set(0, 1.518, 0.052);

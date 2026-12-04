@@ -223,9 +223,9 @@ export class CameraRig {
         const across = new THREE.Vector3(-ax.z, 0, ax.x);
         if (across.dot(toF) > 0) across.negate(); // toward us
         // a medium shot: the face, the bound wrists and the sheet's edge
-        shot.copy(this.focus).addScaledVector(across, 1.15).addScaledVector(ax, -0.05);
+        shot.copy(this.focus).addScaledVector(across, 1.1).addScaledVector(ax, 0.08);
         shot.y = this.focus.y + 1.05;
-        shotLook.copy(this.focus).addScaledVector(ax, -0.3).addScaledVector(across, 0.06);
+        shotLook.copy(this.focus).addScaledVector(ax, -0.24).addScaledVector(across, 0.06);
         shotLook.y -= 0.16;
       }
       desired.lerp(shot, this.blend);
