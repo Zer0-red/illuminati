@@ -944,6 +944,8 @@ function furnishCrypt(ctx) {
   }
   for (const sx of [-1, 1]) b.add(worldBox(0.3, 6, 3.6, 2), m.stoneWall, mtx(65.5 + sx * 1.15, 1.5, R.z1 + 1.8));
   b.add(worldBox(2.6, 0.3, 3.6, 2), m.stoneWall, mtx(65.5, 3.35, R.z1 + 1.8));
+  // a little of the Sanctum's red light spills down the stair
+  ctx.lights.addSource(ctx.room, V(65.5, 2.6, R.z1 + 3.0), { color: 0xff6a3a, intensity: 1.6, range: 4.5, flicker: 0.08 });
 }
 
 // ------------------------------------------------------------ doors
