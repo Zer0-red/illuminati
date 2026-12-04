@@ -204,6 +204,120 @@ export function column(ctx, x, z, h, { r = 0.35, mat } = {}) {
   addOccluder(x - r, 0, z - r, x + r, h, z + r);
 }
 
+// ------------------------------------------------------------ stone piers
+
+// One repeat of the ashlar scan covers this many metres, so its coursing
+// keeps the true size of the stones on every part cut from it.
+const ASHLAR = 1.6;
+// A lathe whose u wraps a whole number of tiles round the circumference and
+// whose v follows the profile's length in metres (from `v0`), so drums,
+// tori and fillets all show stone of the same grain. A point repeated in the
+// profile makes a crisp arris there.
+function stoneLathe(prof, { segs = 48, v0 = 0, u0 = 0 } = {}) {
+  const rmax = Math.max(...prof.map((p) => p[0]));
+  const n = Math.max(1, Math.round((2 * Math.PI * rmax) / ASHLAR));
+  const L = [0];
+  for (let j = 1; j < prof.length; j++) L.push(L[j - 1] + Math.hypot(prof[j][0] - prof[j - 1][0], prof[j][1] - prof[j - 1][1]));
+  const pos = [], uv = [], idx = [];
+  const Pn = prof.length;
+  for (let i = 0; i <= segs; i++) {
+    const a = (i / segs) * Math.PI * 2, s = Math.sin(a), c = Math.cos(a);
+    for (let j = 0; j < Pn; j++) {
+      pos.push(prof[j][0] * s, prof[j][1], prof[j][0] * c);
+      uv.push(u0 + (i / segs) * n, (v0 + L[j]) / ASHLAR);
+    }
+  }
+  for (let i = 0; i < segs; i++) for (let j = 0; j < Pn - 1; j++) {
+    const a = i * Pn + j, b2 = a + Pn;
+    if (L[j + 1] - L[j] < 1e-6) continue;
+    idx.push(a, b2, a + 1, b2 + 1, a + 1, b2);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  // weld the seam's normals
+  const nr = g.attributes.normal;
+  for (let j = 0; j < Pn; j++) {
+    const a = j, b2 = segs * Pn + j;
+    const nx = nr.getX(a) + nr.getX(b2), ny = nr.getY(a) + nr.getY(b2), nz = nr.getZ(a) + nr.getZ(b2);
+    const l = Math.hypot(nx, ny, nz) || 1;
+    nr.setXYZ(a, nx / l, ny / l, nz / l);
+    nr.setXYZ(b2, nx / l, ny / l, nz / l);
+  }
+  return g;
+}
+
+// A cushion capital: a cube whose lower corners are pared away by a sphere
+// down to the round of the shaft, leaving a half-moon shield on each face.
+function cushionCapital(r, a) {
+  const H = Math.sqrt(Math.max(0.01, 2 * a * a - r * r));
+  const R = a * Math.SQRT2;
+  const K = 14, S = 64;
+  const pos = [], uv = [], idx = [];
+  const n = Math.max(1, Math.round((8 * a) / ASHLAR));
+  for (let k = 0; k <= K; k++) {
+    const y = H * (k / K);
+    const rho = Math.sqrt(Math.max(0, R * R - (H - y) ** 2));
+    for (let i = 0; i <= S; i++) {
+      const th = (i / S) * Math.PI * 2 + Math.PI / 4;
+      const c = Math.cos(th), s = Math.sin(th);
+      const sq = a / Math.max(Math.abs(c), Math.abs(s));
+      const rad = Math.min(rho, sq);
+      pos.push(rad * s, y, rad * c);
+      uv.push((i / S) * n, (y + 0.3) / ASHLAR);
+    }
+  }
+  for (let k = 0; k < K; k++) for (let i = 0; i < S; i++) {
+    const p = k * (S + 1) + i, q = p + S + 1;
+    idx.push(p, q, p + 1, q + 1, p + 1, q);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return { geo: g, H };
+}
+
+// A Romanesque pier for the vaults below ground: a drum shaft of dressed
+// limestone on a moulded base and square plinth, an astragal, the cushion
+// capital, and a chamfered abacus under the impost that takes the ribs.
+export function stonePier(ctx, x, z, h, { r = 0.4, seed = 0 } = {}) {
+  const m = materials();
+  const b = ctx.b;
+  const mat = m.ashlar || m.stoneWall;
+  const a = r * 1.16; // half-width of the capital's top
+  const ab = a + 0.035; // half-width of the abacus
+  const plinthH = 0.26;
+  const baseP = [[0, 0], [r * 1.34, 0], [r * 1.34, 0], [r * 1.34, 0.035], [r * 1.34, 0.035], [r * 1.3, 0.07], [r * 1.22, 0.1], [r * 1.13, 0.112],
+    [r * 1.1, 0.13], [r * 1.07, 0.155], [r * 1.08, 0.175], [r * 1.12, 0.19], [r * 1.14, 0.205], [r * 1.12, 0.225], [r * 1.07, 0.24], [r * 1.02, 0.25], [r, 0.26]];
+  const capH = Math.sqrt(2 * a * a - r * r);
+  const abH = 0.1, chamf = 0.045, impost = 0.26, astr = 0.075;
+  const shaft0 = plinthH + 0.26;
+  const shaft1 = h - impost - abH - chamf - capH - astr;
+  const k = `${r.toFixed(3)}`;
+  const u0 = (seed * 0.37) % 1;
+  b.add(worldBox(ab * 2 + 0.08, plinthH, ab * 2 + 0.08, ASHLAR), mat, mtx(x, plinthH / 2, z, 0, seed * 0.5 * Math.PI, 0));
+  b.add(P('pierBase-' + k, () => stoneLathe(baseP)), mat, mtx(x, plinthH, z, 0, seed, 0));
+  b.add(stoneLathe([[r, 0], [r, shaft1 - shaft0]], { v0: shaft0, u0 }), mat, mtx(x, shaft0, z));
+  b.add(P('pierAstr-' + k, () => stoneLathe([[r, 0], [r * 1.05, 0.012], [r * 1.08, 0.035], [r * 1.06, 0.058], [r * 1.0, 0.07], [r, astr]])), mat, mtx(x, shaft1, z, 0, seed, 0));
+  b.add(P('pierCap-' + k, () => cushionCapital(r, a).geo), mat, mtx(x, shaft1 + astr, z));
+  const y2 = shaft1 + astr + capH;
+  b.add(P('pierChamf-' + k, () => {
+    const g = new THREE.CylinderGeometry(ab * Math.SQRT2, a * Math.SQRT2, chamf, 4, 1);
+    g.rotateY(Math.PI / 4);
+    g.translate(0, chamf / 2, 0);
+    return g.toNonIndexed();
+  }), mat, mtx(x, y2, z));
+  b.add(worldBox(ab * 2, abH, ab * 2, ASHLAR), mat, mtx(x, y2 + chamf + abH / 2, z));
+  const yI = y2 + chamf + abH;
+  b.add(worldBox(ab * 2 - 0.06, h - yI + 0.02, ab * 2 - 0.06, ASHLAR), mat, mtx(x, (yI + h) / 2, z, 0, Math.PI / 2, 0));
+  addCollider(x - ab - 0.04, z - ab - 0.04, x + ab + 0.04, z + ab + 0.04);
+  addOccluder(x - r, 0, z - r, x + r, h, z + r);
+}
+
 export function bookshelf(ctx, x, z, ry, { w = 2.4, h = 4, d = 0.5, ladder = false, collide = true } = {}) {
   const m = materials();
   const b = ctx.b;
@@ -1215,9 +1329,9 @@ export function suitOfArmor(ctx, x, z, ry) {
   addCollider(x - 0.38, z - 0.38, x + 0.38, z + 0.38, { tall: false });
 }
 
-// A black-marble tomb chest on a plinth, panelled in gilt bronze, under a
-// moulded white lid; on it lies a carved effigy — or, for a bier, a velvet
-// pall with a gold fringe.
+// A tomb on a stepped plinth: a carved limestone chest under a moulded lid
+// with a recumbent effigy — or, for a bier, a black-marble chest panelled in
+// gilt bronze under a velvet pall with a gold fringe.
 // The chest of a tomb, wid across x and len along z: a moulded base and a
 // cornice run round it, pilasters stand at the corners, and the faces carry
 // gilt bolection-moulded panels (two on each long side, one at each end).
@@ -1265,15 +1379,240 @@ function tombChestGeometry(wid, len) {
   });
 }
 
+// A pleurant, one of the little hooded mourners who walk in procession round
+// the old ducal tombs: a robe falling in deep vertical folds, the hood drawn
+// forward over the face, the hands lost in the sleeves. One unit tall,
+// standing on y = 0 and facing +z. Variants bow, turn, or carry a book.
+function pleurantGeometry(variant) {
+  return P('pleurant-' + variant, () => {
+    const rnd = mulberry32(17 + variant * 31);
+    const bow = 0.06 + rnd() * 0.16; // how far the head is bowed
+    const turn = (rnd() - 0.5) * 0.5;
+    const ph = rnd() * 6.28, ph2 = rnd() * 6.28;
+    // radius of the figure (x) at height y; depth is a little less
+    const prof = [[0, 0.17], [0.03, 0.172], [0.12, 0.152], [0.3, 0.13], [0.5, 0.118], [0.62, 0.122], [0.72, 0.13], [0.78, 0.126],
+      [0.83, 0.1], [0.87, 0.094], [0.93, 0.088], [0.97, 0.066], [0.995, 0.03], [1, 0]];
+    const radAt = (y) => {
+      for (let i = 1; i < prof.length; i++) if (y <= prof[i][0]) {
+        const [y0, r0] = prof[i - 1], [y1, r1] = prof[i];
+        const t = (y - y0) / (y1 - y0);
+        return r0 + (r1 - r0) * (t * t * (3 - 2 * t));
+      }
+      return 0;
+    };
+    const K = 26, S = 32;
+    const pos = [], idx = [];
+    for (let k = 0; k <= K; k++) {
+      const y = k / K;
+      const base = radAt(y);
+      // folds: deep below the arms, fading up into the hood
+      const fw = y < 0.78 ? Math.min(1, (0.8 - y) / 0.25) * (0.6 + 0.4 * (1 - y)) : 0;
+      // the hood, and the head within it, lean forward as the figure bows
+      const lean = y > 0.7 ? (y - 0.7) / 0.3 : 0;
+      const fz = lean * lean * bow * 0.9 + (y > 0.8 ? 0.02 : 0);
+      for (let i = 0; i <= S; i++) {
+        const a = (i / S) * Math.PI * 2;
+        const s = Math.sin(a), c = Math.cos(a);
+        let r = base * (1 + fw * (0.085 * Math.cos(7 * a + ph + y * 0.6) + 0.04 * Math.cos(12 * a + ph2)));
+        // the hem breaks on the ground a little in front
+        if (y < 0.05) r *= 1 + 0.08 * Math.max(0, c);
+        // sleeves gathered over the belly
+        if (y > 0.5 && y < 0.68) r *= 1 + 0.16 * Math.max(0, c) ** 3 * Math.sin(((y - 0.5) / 0.18) * Math.PI);
+        // the hood's point folds down the back
+        if (y > 0.9) r *= 1 + 0.25 * Math.max(0, -c) * (y - 0.9) * 8;
+        const ax = a + turn * lean;
+        pos.push(r * Math.sin(ax), y, r * 0.86 * Math.cos(ax) + fz);
+      }
+    }
+    for (let k = 0; k < K; k++) for (let i = 0; i < S; i++) {
+      const p = k * (S + 1) + i, q = p + S + 1;
+      idx.push(p, q, p + 1, q + 1, p + 1, q);
+    }
+    const robe = new THREE.BufferGeometry();
+    robe.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    robe.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((pos.length / 3) * 2), 2));
+    robe.setIndex(idx);
+    robe.computeVertexNormals();
+    const parts = [robe];
+    // the shadow inside the hood
+    const shade = new THREE.SphereGeometry(0.05, 12, 8);
+    shade.scale(1, 1.25, 0.5);
+    shade.translate(Math.sin(turn) * 0.04, 0.9 - bow * 0.12, 0.072 + bow * 0.75);
+    if (variant % 3 === 2) {
+      // a book held to the breast
+      const bk = new THREE.BoxGeometry(0.13, 0.16, 0.035);
+      bk.rotateX(-0.35);
+      bk.translate(0, 0.62, 0.15);
+      parts.push(bk);
+    }
+    const strip = (g) => {
+      for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
+      return g;
+    };
+    return { robe: mergeGeometries(parts.map(strip)), shade: strip(shade) };
+  });
+}
+
+// A pointed arch from (x0, y) to (x1, y), struck from two centres `k` spans
+// apart, as a list of points in the xy plane.
+function pointedArch(x0, x1, y, k = 0.72, steps = 10) {
+  const span = x1 - x0, R = span * k;
+  const ta = Math.acos((span / 2 - R) / R);
+  const pts = [];
+  for (let i = 0; i <= steps; i++) {
+    const th = Math.PI - (Math.PI - ta) * (i / steps);
+    pts.push(new THREE.Vector3(x0 + R + R * Math.cos(th), y + R * Math.sin(th), 0));
+  }
+  for (let i = steps - 1; i >= 0; i--) {
+    const p = pts[i];
+    pts.push(new THREE.Vector3(x1 - (p.x - x0), p.y, 0));
+  }
+  return pts;
+}
+
+// The chest of a mediaeval tomb in carved limestone: a moulded plinth and
+// cornice, buttresses at the corners, and round the sides an open arcade of
+// pointed arches on slender colonnettes, a mourner standing in each bay. The
+// ends carry a quatrefoil with a blank shield.
+function carvedTombGeometry(wid, len) {
+  return P(`carvedTomb-${wid}-${len}`, () => {
+    const stone = [], deep = [], figs = [];
+    const UP = V(0, 1, 0);
+    const y0 = 0.185, y1 = 0.775;
+    const core = new THREE.BoxGeometry(wid, y1 - y0, len);
+    core.translate(0, (y0 + y1) / 2, 0);
+    stone.push(core);
+    const rect = (y, o = 0) => [V(-wid / 2 - o, y, -len / 2 - o), V(wid / 2 + o, y, -len / 2 - o), V(wid / 2 + o, y, len / 2 + o), V(-wid / 2 - o, y, len / 2 + o)];
+    const round = (prof, y, o = 0) => {
+      const path = rect(y, o);
+      stone.push(sweep(prof, path, { up: UP, closed: true, side: sideToward(path, UP, V(0, y, -40)) }));
+    };
+    const torus = [];
+    for (let i = 0; i <= 8; i++) { const a = -Math.PI / 2 + (i / 8) * Math.PI; torus.push([0.05 + Math.cos(a) * 0.024, 0.03 + Math.sin(a) * 0.024]); }
+    round([[0, 0], [0.05, 0], ...torus.slice(1), [0.05, 0.06], [0.05, 0.075], [0.03, 0.08], [0, 0.085]], y0);
+    round(PROFILES.cornice.map(([a, c]) => [a * 0.16, c * 0.16]), y1 - 0.02);
+    // corner buttresses, stepped
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      const bt = new THREE.BoxGeometry(0.11, y1 - y0 - 0.1, 0.11);
+      bt.translate(sx * (wid / 2 - 0.0), (y0 + y1) / 2 - 0.03, sz * (len / 2 - 0.0));
+      stone.push(bt);
+      const cap = new THREE.CylinderGeometry(0.0, 0.085, 0.07, 4, 1);
+      cap.rotateY(Math.PI / 4);
+      cap.translate(sx * (wid / 2), y1 - 0.085, sz * (len / 2));
+      stone.push(cap);
+    }
+    // one face of the arcade, built in a local frame (x along the face, y
+    // up, z out of it) then turned onto the chest
+    const sill = y0 + 0.08, P0 = 0.075; // P0: how far the arcade stands proud
+    const topY = y1 - 0.05; // underside of the frieze
+    const face = (span, bays, place, withFigures, seed) => {
+      const loc = { stone: [], deep: [] };
+      const x0 = -span / 2, bw = span / bays;
+      const K = 0.62, half = (bw - 0.032) / 2, R = (bw - 0.032) * K;
+      const rise = Math.sqrt(R * R - (R - half) ** 2);
+      const spring = withFigures ? topY - rise - 0.012 : y1 - 0.2;
+      // the sill they stand on, and the frieze over the arches
+      const sl = new THREE.BoxGeometry(span, 0.03, P0 + 0.01); sl.translate(0, sill + 0.015, P0 / 2); loc.stone.push(sl);
+      const top = new THREE.BoxGeometry(span, y1 - 0.02 - topY, 0.03); top.translate(0, (y1 - 0.02 + topY) / 2, P0 - 0.015); loc.stone.push(top);
+      for (let i = 0; i <= bays && withFigures; i++) {
+        const cx = x0 + i * bw;
+        const col = new THREE.CylinderGeometry(0.013, 0.013, spring - sill - 0.06, 8); col.translate(cx, (sill + spring) / 2, P0 - 0.02); loc.stone.push(col);
+        const cb = new THREE.BoxGeometry(0.036, 0.022, 0.036); cb.translate(cx, spring - 0.02, P0 - 0.02); loc.stone.push(cb);
+        const bb = new THREE.BoxGeometry(0.032, 0.026, 0.032); bb.translate(cx, sill + 0.043, P0 - 0.02); loc.stone.push(bb);
+      }
+      for (let i = 0; i < bays && withFigures; i++) {
+        const a = x0 + i * bw + 0.016, c = x0 + (i + 1) * bw - 0.016;
+        const arch = pointedArch(a, c, spring - 0.01, K, 8);
+        for (const p of arch) p.z = P0 - 0.02;
+        const up = V(0, 0, 1);
+        loc.stone.push(sweep([[0, -0.018], [0.012, -0.016], [0.02, -0.006], [0.022, 0.006], [0.014, 0.016], [0, 0.02]], arch, { up, side: sideToward(arch, up, V((a + c) / 2, spring - 0.3, P0)) }));
+        // the spandrel between this arch and the frieze, solid
+        const sh = new THREE.Shape();
+        const apexY = arch[Math.floor(arch.length / 2)].y;
+        sh.moveTo(a - 0.016, spring - 0.01);
+        for (const p of arch) sh.lineTo(p.x, p.y);
+        sh.lineTo(c + 0.016, spring - 0.01); sh.lineTo(c + 0.016, Math.max(topY, apexY + 0.02)); sh.lineTo(a - 0.016, Math.max(topY, apexY + 0.02)); sh.closePath();
+        const sp = new THREE.ShapeGeometry(sh); sp.translate(0, 0, P0 - 0.03); loc.stone.push(sp);
+        // the shadowed back of the niche
+        const nb = new THREE.Shape();
+        nb.moveTo(a, sill + 0.03);
+        nb.lineTo(c, sill + 0.03);
+        for (let j = arch.length - 1; j >= 0; j--) nb.lineTo(arch[j].x, arch[j].y);
+        nb.closePath();
+        const back = new THREE.ShapeGeometry(nb); back.translate(0, 0, 0.003); loc.deep.push(back);
+        {
+          const v = (seed + i * 5) % 6;
+          const fh = spring - sill - 0.045;
+          const mt = new THREE.Matrix4().makeTranslation((a + c) / 2, sill + 0.03, P0 * 0.42).multiply(new THREE.Matrix4().makeRotationY((((seed * 7 + i * 3) % 5) - 2) * 0.12)).multiply(new THREE.Matrix4().makeScale(fh * 1.2, fh, fh * 1.15));
+          // carry the placement onto the chest the same way the stone goes
+          const probe = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1], 3));
+          probe.applyMatrix4(mt);
+          place(probe);
+          const q = probe.attributes.position;
+          const o = V(q.getX(0), q.getY(0), q.getZ(0));
+          const ax = V(q.getX(1), q.getY(1), q.getZ(1)).sub(o), ay = V(q.getX(2), q.getY(2), q.getZ(2)).sub(o), az = V(q.getX(3), q.getY(3), q.getZ(3)).sub(o);
+          figs.push({ v, m: new THREE.Matrix4().makeBasis(ax, ay, az).setPosition(o) });
+        }
+      }
+      if (!withFigures) {
+        // a quatrefoil roundel carrying a plain shield
+        const cy = (sill + spring) / 2 + 0.02, rr = Math.min(span * 0.28, (spring - sill) * 0.42);
+        const loop = [];
+        for (let i = 0; i <= 64; i++) {
+          const t = (i / 64) * Math.PI * 2;
+          const rad = rr * (0.78 + 0.22 * Math.abs(Math.cos(2 * t)));
+          loop.push(V(Math.cos(t) * rad, cy + Math.sin(t) * rad, P0 - 0.02));
+        }
+        const up = V(0, 0, 1);
+        loc.stone.push(sweep([[0, -0.016], [0.012, -0.012], [0.018, 0], [0.012, 0.014], [0, 0.018]], loop, { up, closed: true, side: sideToward(loop, up, V(0, cy, P0)) }));
+        const shp = new THREE.Shape();
+        const sw = rr * 0.55, sh0 = rr * 0.7;
+        shp.moveTo(-sw, sh0 * 0.6); shp.lineTo(sw, sh0 * 0.6); shp.lineTo(sw, -sh0 * 0.05);
+        shp.quadraticCurveTo(sw * 0.9, -sh0 * 0.7, 0, -sh0); shp.quadraticCurveTo(-sw * 0.9, -sh0 * 0.7, -sw, -sh0 * 0.05); shp.closePath();
+        const shield = new THREE.ExtrudeGeometry(shp, { depth: 0.012, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.008, bevelSegments: 2 });
+        shield.translate(0, cy - 0.01, P0 - 0.045);
+        loc.stone.push(shield);
+        const disc = new THREE.CircleGeometry(rr * 1.02, 32); disc.translate(0, cy, 0.003); loc.deep.push(disc);
+      }
+      for (const key of ['stone', 'deep']) for (const g of loc[key]) { place(g); ({ stone, deep })[key].push(g); }
+    };
+    const inner = (n) => n - 0.11;
+    const bays = Math.max(3, Math.round(inner(len) / 0.26));
+    face(inner(len), bays, (g) => g.rotateY(Math.PI / 2).translate(wid / 2, 0, 0), true, 1);
+    face(inner(len), bays, (g) => g.rotateY(-Math.PI / 2).translate(-wid / 2, 0, 0), true, 4);
+    face(inner(wid), 1, (g) => g.translate(0, 0, len / 2), false, 0);
+    face(inner(wid), 1, (g) => g.rotateY(Math.PI).translate(0, 0, -len / 2), false, 0);
+    const strip = (list) => mergeGeometries(list.map((g) => {
+      const n = g.index ? g.toNonIndexed() : g;
+      if (!n.attributes.uv) n.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((n.attributes.position.count) * 2), 2));
+      if (!n.attributes.normal) n.computeVertexNormals();
+      for (const name of Object.keys(n.attributes)) if (!['position', 'normal', 'uv'].includes(name)) n.deleteAttribute(name);
+      return n;
+    }));
+    return { stone: strip(stone), deep: strip(deep), figs };
+  });
+}
+
 export function sarcophagus(ctx, x, z, ry, { pall = false, len = 2.2, wid = 1.0 } = {}) {
   const m = materials();
   const b = ctx.b;
   const at = (geo, mat, lx, ly, lz, rx = 0, rry = 0) => b.add(geo, mat, mtx(x, 0, z, 0, ry, 0).multiply(mtx(lx, ly, lz, rx, rry, 0)));
-  at(P(`tombBase-${wid}-${len}`, () => new RoundedBoxGeometry(wid + 0.18, 0.14, len + 0.18, 3, 0.02)), m.marbleBlack, 0, 0.07, 0);
-  at(P(`tombBase2-${wid}-${len}`, () => new RoundedBoxGeometry(wid + 0.08, 0.05, len + 0.08, 3, 0.018)), m.marbleBlack, 0, 0.16, 0);
-  const chest = tombChestGeometry(wid, len);
-  at(chest.stone, m.marbleBlack, 0, 0, 0);
-  at(chest.gilt, m.oldGold, 0, 0, 0);
+  const plinth = pall ? m.marbleBlack : m.limestone;
+  const o = pall ? 0 : 0.12; // the carved chest's arcade stands further out
+  at(P(`tombBase-${wid}-${len}-${o}`, () => new RoundedBoxGeometry(wid + 0.2 + o, 0.14, len + 0.2 + o, 3, 0.02)), plinth, 0, 0.07, 0);
+  at(P(`tombBase2-${wid}-${len}-${o}`, () => new RoundedBoxGeometry(wid + 0.1 + o, 0.05, len + 0.1 + o, 3, 0.018)), plinth, 0, 0.16, 0);
+  if (pall) {
+    const chest = tombChestGeometry(wid, len);
+    at(chest.stone, m.marbleBlack, 0, 0, 0);
+    at(chest.gilt, m.oldGold, 0, 0, 0);
+  } else {
+    const t = carvedTombGeometry(wid, len);
+    at(t.stone, m.limestone, 0, 0, 0);
+    at(t.deep, m.limestoneDeep, 0, 0, 0);
+    const base = mtx(x, 0, z, 0, ry, 0);
+    ctx.pleurants = ctx.pleurants || [];
+    for (const f of t.figs) ctx.pleurants.push({ v: f.v, m: base.clone().multiply(f.m) });
+  }
   if (pall) {
     // velvet pall over the top, falling in folds down each side
     at(worldBox(wid + 0.17, 0.05, len + 0.12, 1), m.velvet, 0, 0.805, 0);
@@ -1296,8 +1635,8 @@ export function sarcophagus(ctx, x, z, ry, { pall = false, len = 2.2, wid = 1.0 
     }
   } else {
     // the lid: a bevelled slab over a moulded plinth
-    at(P(`lidA-${wid}-${len}`, () => new RoundedBoxGeometry(wid + 0.12, 0.07, len + 0.12, 3, 0.022)), m.agedMarble, 0, 0.81, 0);
-    at(P(`lidB-${wid}-${len}`, () => new RoundedBoxGeometry(wid + 0.04, 0.06, len + 0.04, 3, 0.025)), m.agedMarble, 0, 0.865, 0);
+    at(P(`lidA-${wid}-${len}`, () => new RoundedBoxGeometry(wid + 0.16, 0.07, len + 0.16, 3, 0.022)), m.limestone, 0, 0.81, 0);
+    at(P(`lidB-${wid}-${len}`, () => new RoundedBoxGeometry(wid + 0.06, 0.06, len + 0.06, 3, 0.025)), m.limestone, 0, 0.865, 0);
     const eff = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(9, 3)), effigyMaterial());
     effigyGeometry().then((g) => { eff.geometry = g; });
     eff.matrixAutoUpdate = false;
@@ -1309,6 +1648,27 @@ export function sarcophagus(ctx, x, z, ry, { pall = false, len = 2.2, wid = 1.0 
   const hw = Math.abs(c) * (wid / 2 + 0.1) + Math.abs(s) * (len / 2 + 0.1);
   const hd = Math.abs(s) * (wid / 2 + 0.1) + Math.abs(c) * (len / 2 + 0.1);
   addCollider(x - hw, z - hd, x + hw, z + hd, { tall: false });
+}
+
+// The mourners of every tomb in the room, drawn as one instanced mesh per
+// carving (and one for the shadow in their hoods).
+export function flushPleurants(ctx) {
+  const list = ctx.pleurants || [];
+  ctx.pleurants = [];
+  const m = materials();
+  const by = new Map();
+  for (const f of list) { if (!by.has(f.v)) by.set(f.v, []); by.get(f.v).push(f.m); }
+  for (const [v, mats] of by) {
+    const g = pleurantGeometry(v);
+    for (const [geo, mat, shadow] of [[g.robe, m.limestone, true], [g.shade, m.void, false]]) {
+      const im = new THREE.InstancedMesh(geo, mat, mats.length);
+      mats.forEach((mt, i) => im.setMatrixAt(i, mt));
+      im.castShadow = shadow;
+      im.receiveShadow = true;
+      im.computeBoundingSphere();
+      (ctx.group || ctx).add(im);
+    }
+  }
 }
 
 // A library floor globe of the 1780s: three cabriole legs on brass toes, a

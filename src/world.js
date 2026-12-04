@@ -22,8 +22,8 @@ export const ROOMS = {
   gallery: { name: 'The Gallery of Ancestors', x0: 10, x1: 17, z0: -29, z1: -7, h: 7, floor: 'parquet', floorTile: 3, wall: 'damaskRed', wainscot: true, fog: 0.034 },
   archive: { name: 'The Counting House', x0: 8, x1: 20, z0: -7, z1: 5, h: 5.5, floor: 'stoneFloor', floorTile: 4, wall: 'panel', wallTile: 1.6, restricted: true, fog: 0.04 },
   vault: { name: 'The Vault', x0: 20, x1: 24, z0: -4, z1: 2, h: 3.6, floor: 'stoneFloor', floorTile: 3, wall: 'vaultSteel', restricted: true, fog: 0.03 },
-  sanctum: { name: 'The Sanctum of the Eye', x0: -7, x1: 7, z0: -45, z1: -29, h: 12, floor: 'stoneFloor', floorTile: 3, wall: 'stoneWall', wallTile: 4, ceiling: 'stoneWall', vault: 7.2, restricted: true, fog: 0.05, fogColor: 0x0c0204, haze: 1.6, mist: 0.6, mistHeight: 0.5, mistGlow: 0.35 },
-  crypt: { name: 'The Crypt', x0: 52, x1: 68, z0: -46, z1: -30, h: 4.6, floor: 'flagstone', floorTile: 3, wall: 'stoneWall', wallTile: 3, ceiling: 'stoneWall', vault: 2.8, restricted: true, fog: 0.07, fogColor: 0x020404, haze: 1.4, mist: 1.1, mistHeight: 0.6, mistGlow: 0.45 },
+  sanctum: { name: 'The Sanctum of the Eye', x0: -7, x1: 7, z0: -45, z1: -29, h: 12, floor: 'stoneFloor', floorTile: 3, wall: 'stoneWall', wallTile: 4, ceiling: 'stoneWall', vault: 7.2, restricted: true, fog: 0.05, fogColor: 0x0c0204, haze: 1.6, mist: 0.6, mistHeight: 0.5, mistGlow: 0.1 },
+  crypt: { name: 'The Crypt', x0: 52, x1: 68, z0: -46, z1: -30, h: 4.6, floor: 'flagstone', floorTile: 3, wall: 'stoneWall', wallTile: 3, ceiling: 'stoneWall', vault: 2.8, restricted: true, fog: 0.07, fogColor: 0x020404, haze: 1.4, mist: 0.9, mistHeight: 0.55, mistGlow: 0.1 },
 };
 
 // axis 'z': wall perpendicular to z at z=at, door centred on x=pos.
@@ -113,7 +113,7 @@ function openingsFor(id, R) {
     else side = Math.abs(d.at - R.x0) < 0.01 ? 'w' : 'e';
     res[side].push({ c: d.pos, w: d.w, h: d.h, door: d });
   }
-  for (const n of NICHES) if (n.room === id) res[n.side].push({ c: n.pos, w: n.w, h: n.h, niche: true });
+  for (const n of NICHES) if (n.room === id) res[n.side].push({ c: n.pos, w: n.w, h: n.h, depth: n.depth, niche: true });
   return res;
 }
 
@@ -177,8 +177,9 @@ function buildShell(id, R, ctx) {
         const depth = o.depth || t + 0.02;
         const x = S.alongX ? o.c : S.inner - S.nx * depth;
         const z = S.alongX ? S.inner - S.nz * depth : o.c;
-        const geo = new THREE.PlaneGeometry(o.w, o.h);
-        b.add(geo, m.void, mtx(x, o.h / 2, z, 0, S.ry, 0));
+        // it reaches below the floor too, for a stair that goes down
+        const geo = new THREE.PlaneGeometry(o.w + 0.4, o.h + 3);
+        b.add(geo, m.void, mtx(x, (o.h - 3) / 2, z, 0, S.ry, 0));
         const half = o.w / 2;
         if (S.alongX) addCollider(o.c - half, S.inner - S.nz * t - 0.05, o.c + half, S.inner + S.nz * 0.15);
         else addCollider(S.inner - S.nx * t - 0.05, o.c - half, S.inner + S.nx * 0.15, o.c + half);
@@ -847,7 +848,7 @@ function furnishSanctum(ctx) {
   for (const sx of [-1, 1]) {
     for (const z of [-31.5, -35, -38.5]) {
       // the piers carry the vault's transverse arches, tied back to the wall
-      F.column(ctx, sx * 5.7, z, R.vault, { r: 0.42, mat: m.stoneWall });
+      F.stonePier(ctx, sx * 5.7, z, R.vault, { r: 0.42, seed: z * sx });
       b.add(F.corbelGeometry(1.15, 0.36, 1.05, 0.62), m.stoneWall, mtx(sx * 5.55, R.vault - 0.05, z, 0, sx < 0 ? Math.PI : 0, 0));
     }
     for (const z of [-33.2, -36.8]) {
@@ -871,8 +872,10 @@ function furnishSanctum(ctx) {
   // a stair descending into darkness beyond the gate
   for (let i = 0; i < 8; i++) {
     const top = -0.2 * (i + 1);
-    b.add(worldBox(0.4, 2, 1.8, 1), m.stoneWall, mtx(R.x1 + 0.2 + i * 0.4, top - 1, -42.5));
+    b.add(worldBox(0.4, 2, 1.8, 1.6), m.ashlar || m.stoneWall, mtx(R.x1 + 0.2 + i * 0.4, top - 1, -42.5));
   }
+  // and the glow of the crypt's torches coming up it
+  ctx.lights.addSource(ctx.room, V(R.x1 + 3.0, -0.6, -42.5), { intensity: 1.0, range: 4, flicker: 0.1 });
   for (const sz of [-1, 1]) b.add(worldBox(3.6, 6, 0.3, 2), m.stoneWall, mtx(R.x1 + 1.8, 0, -42.5 + sz * 1.05));
   b.add(worldBox(3.6, 0.3, 2.4, 2), m.stoneWall, mtx(R.x1 + 1.8, 3.25, -42.5));
 }
@@ -884,12 +887,13 @@ function furnishCrypt(ctx) {
   // stubby vault pillars
   for (const x of [56, 60, 64]) for (const z of [-34, -38, -42]) {
     if (x === 56 && z === -42) continue;
-    F.column(ctx, x, z, R.vault, { r: 0.4, mat: m.stoneWall });
+    F.stonePier(ctx, x, z, R.vault, { r: 0.4, seed: x + z });
   }
   // sarcophagi
   for (const [x, z, ry] of [[58, -32.4, Math.PI / 2], [62, -32.4, Math.PI / 2], [54.4, -36, 0], [66.2, -36, 0], [66.2, -40.5, 0], [62, -44.2, Math.PI / 2]]) {
     F.sarcophagus(ctx, x, z, ry);
   }
+  F.flushPleurants(ctx);
   // ossuary shelves: rows of skulls, and between them the long bones stacked
   // ends outward, as in the old charnel houses
   const skulls = [];
@@ -953,8 +957,10 @@ function furnishCrypt(ctx) {
   // the stair you came down, rising back toward the sanctum
   for (let i = 0; i < 8; i++) {
     const hgt = 0.2 * (i + 1);
-    b.add(worldBox(2.0, hgt, 0.4, 1), m.stoneWall, mtx(65.5, hgt / 2, R.z1 + 0.2 + i * 0.4));
+    b.add(worldBox(2.0, hgt, 0.4, 1.6), m.ashlar || m.stoneWall, mtx(65.5, hgt / 2, R.z1 + 0.2 + i * 0.4));
   }
+  // a candle on the stair wall, so the steps show out of the dark
+  F.sconce(ctx, 64.52, 2.3, R.z1 + 1.1, Math.PI / 2, { intensity: 1.8, range: 4.5 });
   for (const sx of [-1, 1]) b.add(worldBox(0.3, 6, 3.6, 2), m.stoneWall, mtx(65.5 + sx * 1.15, 1.5, R.z1 + 1.8));
   b.add(worldBox(2.6, 0.3, 3.6, 2), m.stoneWall, mtx(65.5, 3.35, R.z1 + 1.8));
   // a little of the Sanctum's red light spills down the stair

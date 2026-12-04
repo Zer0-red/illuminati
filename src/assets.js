@@ -21,6 +21,7 @@ const TEXTURES = {
   castle_brick_07: ['grey', 'nor', 'rough'],
   stone_tiles_02: ['diff', 'nor', 'rough'],
   monastery_stone_floor: ['diff', 'nor', 'rough'],
+  large_sandstone_blocks_01: ['diff', 'nor', 'rough'],
   leather_red_02: ['diff', 'nor', 'rough'],
   walnut_veneer: ['diff', 'nor', 'rough'],
   white_plaster_02: ['diff', 'nor'],

@@ -73,6 +73,7 @@ TEXTURES = {
     'castle_wall_slates': '1k',
     'stone_tiles_02': '1k',
     'monastery_stone_floor': '1k',
+    'large_sandstone_blocks_01': '1k',
     'leather_red_02': '1k',
     'walnut_veneer': '1k',
     'white_plaster_02': '1k',

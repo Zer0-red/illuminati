@@ -216,7 +216,7 @@ function vaulted(ctx, xs, zs, s, H, { mat, ribMat, pendant = () => false, bosses
       for (const [p, q] of [[V(xa, 0, za), V(xb, 0, zb)], [V(xb, 0, za), V(xa, 0, zb)]]) {
         const path = arcPath(p, q, (u) => s + rise * Math.sqrt(Math.max(0, 1 - (1 - 2 * u) ** 2)));
         const up = V(-(q.z - p.z), 0, q.x - p.x).normalize();
-        b.add(sweep(ribProfile, path, { up, side: sideToward(path, up, V(v.cx, s, v.cz)), caps: true, uv: 0.5 }), ribMat);
+        b.add(sweep(ribProfile, path, { up, side: sideToward(path, up, V(v.cx, s, v.cz)), caps: true, uv: 0.62 }), ribMat);
       }
       // transverse and wall arches on the four sides
       addEdge(V(xa, 0, za), V(xb, 0, za), rise);
@@ -235,7 +235,7 @@ function vaulted(ctx, xs, zs, s, H, { mat, ribMat, pendant = () => false, bosses
     const path = arcPath(p, q, (u) => s + h * Math.sqrt(Math.max(0, 1 - (1 - 2 * u) ** 2)));
     const up = V(-(q.z - p.z), 0, q.x - p.x).normalize();
     const mid = p.clone().lerp(q, 0.5).setY(s);
-    b.add(sweep(archProfile, path, { up, side: sideToward(path, up, mid), caps: true, uv: 0.5 }), ribMat);
+    b.add(sweep(archProfile, path, { up, side: sideToward(path, up, mid), caps: true, uv: 0.62 }), ribMat);
   }
   for (const g of geos) b.add(g, mat);
   // springers: a capital-like corbel wherever ribs land on a wall, a
@@ -316,14 +316,14 @@ export function buildCeiling(id, R, ctx, t) {
   }
   if (id === 'crypt') {
     vaulted(ctx, [x0, 56, 60, 64, x1], [z0, -42, -38, -34, z1], R.vault, R.h - 0.05, {
-      mat: m.stoneWall, ribMat: m.stoneWall,
+      mat: m.stoneWall, ribMat: m.ashlar || m.stoneWall,
       pendant: (x, z) => x === 56 && z === -42,
     });
     return true;
   }
   if (id === 'sanctum') {
     vaulted(ctx, [x0, x1], [z0, -38.5, -35, -31.5, z1], R.vault, R.h - 0.1, {
-      mat: m.stoneWall, ribMat: m.stoneWall, eyeBoss: (i, j) => j === 1,
+      mat: m.stoneWall, ribMat: m.ashlar || m.stoneWall, eyeBoss: (i, j) => j === 1,
     });
     return true;
   }

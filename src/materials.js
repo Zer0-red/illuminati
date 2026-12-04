@@ -49,6 +49,8 @@ export function materials() {
     parquet: pbr('herringbone_parquet', { color: 0x7a5440, roughness: 2.1, envMapIntensity: 0.6, rep: 1.4 }, { map: T.parquet(), roughness: 0.45, envMapIntensity: 0.5 }),
     stoneFloor: pbr('stone_tiles_02', { color: 0x9a9088, envMapIntensity: 0.4, normalScale: 1.2 }, { map: stoneF.map, normalMap: stoneF.normal, roughness: 0.85 }),
     flagstone: pbr('monastery_stone_floor', { color: 0x8a8078, envMapIntensity: 0.4, normalScale: 1.4 }, { map: stoneF.map, normalMap: stoneF.normal, roughness: 0.85 }),
+    // dressed limestone for the piers, ribs and arches below ground
+    ashlar: pbr('large_sandstone_blocks_01', { color: 0x9a9184, envMapIntensity: 0.3, normalScale: 1.3 }, { color: 0x7a7068, roughness: 0.9 }),
     stoneWall: pbr('castle_wall_slates', { color: 0x9a928c, roughness: 2.4, envMapIntensity: 0.3, normalScale: 1.5 }, { map: stoneW.map, normalMap: stoneW.normal, roughness: 0.9 }),
     damaskRed: damask('#3c0a10', '#4e1019', 'red'),
     damaskGreen: damask('#0f2217', '#173022', 'green'),
@@ -70,7 +72,10 @@ export function materials() {
     leather: pbr('leather_red_02', { color: 0x7a4a3a, envMapIntensity: 0.6 }, { color: 0x2a0e08, roughness: 0.55 }),
     linen: fabric('rough_linen', 'grey', 0xd8d0bf, new THREE.Color(0xffffff), { rep: 3 }, { color: 0xd8d0bf, roughness: 0.9 }),
     marbleWhite: std({ map: T.marbleVeins(), color: 0xe4ddd2, roughness: 0.25, envMapIntensity: 0.7 }),
-    agedMarble: std({ map: T.marbleVeins([176, 166, 150], [74, 64, 56], 'veins-aged', 23), color: 0xa49c90, roughness: 0.5, envMapIntensity: 0.5 }),
+    agedMarble: std({ map: T.marbleVeins([176, 166, 150], [104, 94, 82], 'veins-aged', 23), color: 0xbab2a6, roughness: 0.5, envMapIntensity: 0.5 }),
+    // carved limestone for the tombs below, and the shadow at the back of a niche
+    limestone: std({ map: T.marbleVeins([168, 158, 140], [146, 136, 120], 'veins-lime', 31), color: 0xb2aa9c, roughness: 0.72, envMapIntensity: 0.35 }),
+    limestoneDeep: std({ map: T.marbleVeins([168, 158, 140], [146, 136, 120], 'veins-lime', 31), color: 0x5e554c, roughness: 0.95, envMapIntensity: 0.08 }),
     marbleBlack: std({ map: T.marbleVeins([16, 14, 15], [120, 104, 90], 'veins-black', 5), roughness: 0.2, envMapIntensity: 0.9 }),
     // honed, for tall architecture lit at grazing angles by nearby candles
     marbleHoned: std({ map: T.marbleVeins([16, 14, 15], [120, 104, 90], 'veins-black', 5), roughness: 0.5, envMapIntensity: 0.6 }),
@@ -120,6 +125,7 @@ export function materials() {
   // stone that has depth: the relief of the joints, marched per pixel
   parallax(M.stoneWall, { depth: 0.028 });
   parallax(M.flagstone, { depth: 0.02 });
+  parallax(M.ashlar, { depth: 0.014 });
   parallax(M.stoneFloor, { depth: 0.014 });
   parallax(M.brick, { depth: 0.022, lo: 0.01, hi: 0.12 });
   return M;

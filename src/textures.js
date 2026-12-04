@@ -71,11 +71,12 @@ export function marbleVeins(base = [201, 193, 179], vein = [92, 80, 70], key = '
   return cached(key, () => {
     const S = 512, P = 8;
     const r = mulberry32(seed);
-    const lat = new Float32Array(P * P * 4).map(() => r());
+    // one lattice wide enough for the finest octave's period (P * 16)
+    const lat = new Float32Array(P * 16 * P * 16).map(() => r());
     const noise = (x, y, per) => {
       const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi;
       const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
-      const L = (a, b) => lat[(((a % per) + per) % per) + (((b % per) + per) % per) * per * 2];
+      const L = (a, b) => lat[(((a % per) + per) % per) + (((b % per) + per) % per) * per];
       const a = L(xi, yi), b = L(xi + 1, yi), c = L(xi, yi + 1), d = L(xi + 1, yi + 1);
       return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
     };

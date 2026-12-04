@@ -156,7 +156,7 @@ const VolumeShader = /* glsl */ `
             vec4 bx = vBox[i];
             if (p.x < bx.x || p.x > bx.z || p.z < bx.y || p.z > bx.w) continue;
             vec3 dl = vPos[i].xyz - p;
-            Li += vCol[i] / (dot(dl, dl) + 1.0) * 0.05;
+            Li += vCol[i] / (dot(dl, dl) + 1.0) * 0.08;
           }
           float ext = dens * dt;
           ins += T * Li * ext;
