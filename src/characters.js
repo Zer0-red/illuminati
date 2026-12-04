@@ -1595,7 +1595,12 @@ function hairMaterial(color) {
         #ifdef USE_COLOR_ALPHA
           float strandA = texture2D( map, vMapUv * vec2( 1.7, 1.0 ) ).g;
           diffuseColor.a = clamp( vColor.a * 1.9 - 0.75 + ( strandA - 0.5 ) * 1.1, 0.0, 1.0 );
-        #endif`);
+        #endif`).replace('#include <opaque_fragment>', `
+        // where the strands gather at the nape their tangents fold to a
+        // point and the anisotropic highlight runs away into a spark: a
+        // lock of hair never shines brighter than this
+        outgoingLight = min( outgoingLight, totalDiffuse + 0.35 );
+        #include <opaque_fragment>`);
     };
     mat.customProgramCacheKey = () => 'hair-edge';
     return mat;
