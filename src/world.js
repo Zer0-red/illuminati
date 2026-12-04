@@ -569,7 +569,8 @@ function furnishLibrary(ctx) {
     F.chair(ctx, x, -13.4, Math.PI, { mat: m.leather });
     F.chair(ctx, x, -15.6, 0, { mat: m.leather });
   }
-  b.add(worldBox(0.4, 0.06, 0.3, 1), m.leather, mtx(-17.2, 0.84, -14.4, 0, 0.3, 0));
+  F.book(ctx, -17.2, 0.81, -14.4, 0.3, { w: 0.3, t: 0.06, d: 0.4 });
+  F.book(ctx, -17.25, 0.87, -14.38, 0.55, { w: 0.24, t: 0.045, d: 0.32, mat: m.blackWood });
   b.add(new THREE.PlaneGeometry(0.5, 0.35), m.paper, mtx(-16.6, 0.815, -14.7, -Math.PI / 2, -0.2, 0));
   // lectern with the chained Codex
   const lx = -17, lz = -21.5;
@@ -692,7 +693,11 @@ function furnishArchive(ctx) {
     ctx.lights.addSource(ctx.room, V(11.5, 1.6, z + 0.6), { intensity: 2.2, range: 5, flicker: 0.12 });
   }
   F.table(ctx, 15.0, -0.5, 0, { w: 2.6, d: 1.4, mat: m.blackWood });
-  for (let i = 0; i < 5; i++) ctx.b.add(worldBox(0.35, 0.07, 0.5, 1), m.leather, mtx(14.2 + (i % 3) * 0.2, 0.84 + Math.floor(i / 3) * 0.08 + i * 0.01, -0.6, 0, i * 0.2, 0));
+  // ledgers stacked on the counting table
+  for (let i = 0; i < 5; i++) {
+    const stack = i < 3 ? 0 : 1, k = i < 3 ? i : i - 3;
+    F.book(ctx, 14.0 + stack * 0.55, 0.81 + k * 0.07, -0.6 + (k % 2) * 0.03, (k - 1) * 0.12 + stack * 0.4, { w: 0.34, t: 0.07, d: 0.48, mat: k % 2 ? m.blackWood : m.leather });
+  }
   F.candelabra(ctx, 15.6, -0.5, { y: 0.81, arms: 3, height: 0.45, floor: false, intensity: 3 });
   // vault door surround
   const p = wallPoint(R, 'e', -1);

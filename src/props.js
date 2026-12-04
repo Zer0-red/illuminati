@@ -1689,6 +1689,42 @@ export function vaultDoorGeometry() {
   });
 }
 
+// A bound volume lying flat: two boards a little proud of the page block,
+// a rounded spine along one long edge. Spans w x t x d about its centre,
+// spine on the -x side.
+function bookGeometry(w, t, d) {
+  return P(`book-${w}-${t}-${d}`, () => {
+    const cover = [], pages = [];
+    const bt = Math.min(0.006, t * 0.12);
+    for (const y of [-t / 2 + bt / 2, t / 2 - bt / 2]) {
+      const g = new RoundedBoxGeometry(w, bt, d, 1, bt * 0.45);
+      g.translate(0, y, 0);
+      cover.push(g);
+    }
+    const block = new THREE.BoxGeometry(w - 0.012, t - 2 * bt, d - 0.012);
+    block.translate(0.004, 0, 0);
+    pages.push(block);
+    const spine = new THREE.CylinderGeometry(t / 2, t / 2, d, 12, 1, false, Math.PI, Math.PI);
+    spine.rotateX(Math.PI / 2).scale(0.45, 1, 1).translate(-w / 2 + 0.002, 0, 0);
+    cover.push(spine);
+    // raised bands across the spine
+    for (const k of [-0.3, -0.1, 0.1, 0.3]) {
+      const band = new THREE.CylinderGeometry(t / 2 + 0.002, t / 2 + 0.002, 0.008, 12, 1, false, Math.PI, Math.PI);
+      band.rotateX(Math.PI / 2).scale(0.5, 1, 1).translate(-w / 2 + 0.002, 0, k * d);
+      cover.push(band);
+    }
+    return { cover: stripAttrs(cover), pages: stripAttrs(pages) };
+  });
+}
+
+export function book(ctx, x, y, z, ry = 0, { w = 0.3, t = 0.06, d = 0.42, mat } = {}) {
+  const m = materials();
+  const g = bookGeometry(w, t, d);
+  const M = mtx(x, y + t / 2, z, 0, ry, 0);
+  ctx.b.add(g.cover, mat || m.leather, M);
+  ctx.b.add(g.pages, m.paper, M);
+}
+
 // An iron lantern hung on a chain: a hexagonal cage of bars round glass
 // panes, a pierced cap with a ring, a drip pan and a candle burning inside.
 function lanternGeometry() {

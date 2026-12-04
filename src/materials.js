@@ -85,7 +85,7 @@ export function materials() {
     mosaic: std({ map: T.floorMosaic(), transparent: true, roughness: 0.3, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, envMapIntensity: 0.4 }),
     shaft: shaftMaterial(T.lightShaft(), 0.26),
     blob: new THREE.MeshBasicMaterial({ map: T.blobShadow(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }),
-    paper: std({ color: 0xcfc1a0, roughness: 0.9, side: THREE.DoubleSide }),
+    paper: std({ color: 0xb9a888, roughness: 0.9, side: THREE.DoubleSide }),
     bone: std({ color: 0xb9ad94, roughness: 0.7 }),
     fabricDark: std({ color: 0x15101a, roughness: 0.9 }),
     green: std({ color: 0x0f3a24, roughness: 0.3, transparent: true, opacity: 0.85, emissive: 0x0a2a14, emissiveIntensity: 0.8 }),
