@@ -3,6 +3,19 @@ import { ITEMS, CLUES, DOCS, STAT_NAMES, BACKGROUNDS, LEVELS } from './story.js'
 import { checkChance } from './util.js';
 
 const $ = (id) => document.getElementById(id);
+// Line-engraved icons for the belongings, each in a thin gilt ring.
+const ICONS = {
+  invitation: '<rect x="11" y="15" width="26" height="18" rx="1"/><rect x="13.5" y="17.5" width="21" height="13" class="ring"/><path d="M17 24 Q24 18.5 31 24 Q24 29.5 17 24 Z"/><circle class="solid" cx="24" cy="24" r="1.8"/>',
+  letter: '<rect x="10" y="15" width="28" height="19" rx="1"/><path d="M10 15.5 L24 26 L38 15.5"/><circle class="seal" cx="24" cy="26" r="3.2"/>',
+  rules_card: '<rect x="14" y="10" width="20" height="28" rx="1"/><rect x="16" y="12" width="16" height="24" class="ring"/><path d="M19 18 h10 M19 22 h10 M19 26 h7 M19 30 h9"/>',
+  hairpin: '<path d="M15 34 L33 14"/><path d="M17 36 L35 16"/><path d="M33 14 C36 11 39 13 35 16"/><circle class="solid" cx="15.5" cy="35.5" r="1.6"/>',
+  missive: '<path d="M12 17 L30 13 L36 31 L18 35 Z"/><path d="M21 15 L27 33" class="ring"/><circle class="seal" cx="27" cy="23" r="2.6"/>',
+  baron_note: '<path d="M14 11 H29 L34 16 V37 H14 Z"/><path d="M29 11 V16 H34"/><path d="M18 21 h12 M18 25 h12 M18 29 h8"/>',
+  ledger: '<rect x="13" y="11" width="22" height="27" rx="1.5"/><path d="M16 11 V38"/><path d="M13 16 h3 M13 22 h3 M13 28 h3 M13 34 h3"/><path d="M21 18 L24 15 L27 18 L24 21 Z" class="ring"/>',
+  obsidian_key: '<path d="M14 24 Q19 18 24 24 Q19 30 14 24 Z"/><circle class="solid" cx="19" cy="24" r="1.4"/><path d="M24 24 H37 M33 24 V28 M37 24 V29"/>',
+  notebook: '<rect x="15" y="12" width="18" height="25" rx="1"/><path d="M15 12 l2 2 l-2 2 l2 2 l-2 2 l2 2 l-2 2 l2 2 l-2 2 l2 2 l-2 2 l2 2"/><path d="M21 19 h8 M21 23 h8 M21 27 h6"/>',
+};
+const itemIcon = (id) => `<svg class="icon" viewBox="0 0 48 48" aria-hidden="true"><circle class="ring" cx="24" cy="24" r="22.5"/>${ICONS[id] || '<circle cx="24" cy="24" r="6"/>'}</svg>`;
 const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
 
 export class UI {
@@ -206,9 +219,9 @@ export class UI {
     } else if (tab === 'items') {
       for (const id of s.items) {
         const it = ITEMS[id];
-        html += `<div class="entry"><div class="h">${esc(it.name)}</div>${esc(it.desc)}`;
+        html += `<div class="entry item">${itemIcon(id)}<div><div class="h">${esc(it.name)}</div>${esc(it.desc)}`;
         if (it.doc) html += `<br><button class="read" data-doc="${it.doc}">Read</button>`;
-        html += '</div>';
+        html += '</div></div>';
       }
     } else if (tab === 'character') {
       const bg = BACKGROUNDS[s.background];

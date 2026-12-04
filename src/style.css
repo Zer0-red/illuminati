@@ -98,6 +98,13 @@ kbd { font-family: var(--caps); font-size: 0.75em; border: 1px solid var(--gold-
   max-width: 1000px;
   width: 92vw;
 }
+.panel { position: relative; }
+/* gilt corner pieces */
+.panel::before {
+  content: ''; position: absolute; inset: 7px; pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='30' height='30' viewBox='0 0 30 30'%3E%3Cg transform='' fill='none' stroke='%23c9a24a'%3E%3Cpath d='M1 29V1h28' stroke-width='1.1'/%3E%3Cpath d='M5 22V5h17' stroke-width='.6' opacity='.55'/%3E%3Cpath d='M1 1l6.5 6.5' stroke-width='.8'/%3E%3Ccircle cx='9' cy='9' r='1.7' fill='%23c9a24a' stroke='none'/%3E%3C/g%3E%3C/svg%3E") top left no-repeat, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='30' height='30' viewBox='0 0 30 30'%3E%3Cg transform='translate(30 0) scale(-1 1)' fill='none' stroke='%23c9a24a'%3E%3Cpath d='M1 29V1h28' stroke-width='1.1'/%3E%3Cpath d='M5 22V5h17' stroke-width='.6' opacity='.55'/%3E%3Cpath d='M1 1l6.5 6.5' stroke-width='.8'/%3E%3Ccircle cx='9' cy='9' r='1.7' fill='%23c9a24a' stroke='none'/%3E%3C/g%3E%3C/svg%3E") top right no-repeat, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='30' height='30' viewBox='0 0 30 30'%3E%3Cg transform='translate(0 30) scale(1 -1)' fill='none' stroke='%23c9a24a'%3E%3Cpath d='M1 29V1h28' stroke-width='1.1'/%3E%3Cpath d='M5 22V5h17' stroke-width='.6' opacity='.55'/%3E%3Cpath d='M1 1l6.5 6.5' stroke-width='.8'/%3E%3Ccircle cx='9' cy='9' r='1.7' fill='%23c9a24a' stroke='none'/%3E%3C/g%3E%3C/svg%3E") bottom left no-repeat, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='30' height='30' viewBox='0 0 30 30'%3E%3Cg transform='translate(30 30) scale(-1 -1)' fill='none' stroke='%23c9a24a'%3E%3Cpath d='M1 29V1h28' stroke-width='1.1'/%3E%3Cpath d='M5 22V5h17' stroke-width='.6' opacity='.55'/%3E%3Cpath d='M1 1l6.5 6.5' stroke-width='.8'/%3E%3Ccircle cx='9' cy='9' r='1.7' fill='%23c9a24a' stroke='none'/%3E%3C/g%3E%3C/svg%3E") bottom right no-repeat;
+  opacity: 0.75;
+}
 .panel h2, .panel h3 { font-family: var(--caps); font-weight: 400; letter-spacing: 0.2em; color: var(--gold); margin: 0 0 0.6rem; }
 .lede { font-size: 1.2rem; font-style: italic; color: var(--ink-dim); margin: 0 0 1.4rem; }
 .row-end { display: flex; justify-content: flex-end; align-items: center; gap: 1.2rem; margin-top: 1.4rem; }
@@ -326,3 +333,22 @@ kbd { font-family: var(--caps); font-size: 0.75em; border: 1px solid var(--gold-
 @media (max-width: 760px) {
   .cards, .stat-alloc { grid-template-columns: 1fr; }
 }
+
+/* ---------- gilt range slider ---------- */
+input[type="range"] { -webkit-appearance: none; appearance: none; background: transparent; width: 160px; height: 18px; cursor: pointer; }
+input[type="range"]:focus { outline: none; }
+input[type="range"]::-webkit-slider-runnable-track { height: 1px; background: linear-gradient(90deg, var(--gold), var(--gold-dim)); }
+input[type="range"]::-moz-range-track { height: 1px; background: var(--gold-dim); }
+input[type="range"]::-moz-range-progress { height: 1px; background: var(--gold); }
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; width: 11px; height: 11px; margin-top: -5px;
+  background: #1a0d0f; border: 1px solid var(--gold); transform: rotate(45deg); box-shadow: 0 0 8px rgba(201, 162, 74, 0.4);
+}
+input[type="range"]::-moz-range-thumb { width: 9px; height: 9px; background: #1a0d0f; border: 1px solid var(--gold); border-radius: 0; transform: rotate(45deg); }
+
+/* ---------- belongings ---------- */
+.entry.item { display: grid; grid-template-columns: 52px 1fr; gap: 0 1rem; align-items: start; border-left: none; padding-left: 0; }
+.entry.item .icon { width: 52px; height: 52px; fill: none; stroke: var(--gold); stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
+.entry.item .icon .ring { stroke: var(--gold-dim); stroke-width: 0.8; }
+.entry.item .icon .solid { fill: var(--gold); stroke: none; }
+.entry.item .icon .seal { fill: #7a0e14; stroke: var(--gold-dim); stroke-width: 0.6; }
