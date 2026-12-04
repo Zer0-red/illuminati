@@ -3539,6 +3539,8 @@ export function statueFigure(ctx, x, y, z, ry, scale = 1.3) {
   c.root.position.set(x, y, z);
   c.root.rotation.y = ry;
   c.root.scale.setScalar(scale);
+  // carved in one piece with its plinth: no soft shadow pooled at its feet
+  c.blob.removeFromParent();
   c.root.traverse((o) => {
     if (o.isMesh) { o.material = m.limestone; o.castShadow = true; o.receiveShadow = true; }
   });

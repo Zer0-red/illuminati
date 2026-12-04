@@ -2317,5 +2317,5 @@ export function createCharacter(opts = {}) {
     if (c.isMesh && c !== blob) c.castShadow = true;
   });
   root.scale.setScalar(o.scale);
-  return { root, body, head, arms, legs, mask, sway, opts: o, dims: { thigh: THIGH, shin: SHIN, ankle: ANKLE } };
+  return { root, body, head, arms, legs, mask, sway, blob, opts: o, dims: { thigh: THIGH, shin: SHIN, ankle: ANKLE } };
 }
