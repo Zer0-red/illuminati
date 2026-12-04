@@ -1136,13 +1136,51 @@ export function velvetRope(ctx, x0, z0, x1, z1) {
   addCollider(Math.min(x0, x1) - pad, Math.min(z0, z1) - pad, Math.max(x0, x1) + pad, Math.max(z0, z1) + pad, { tall: false });
 }
 
+// A rectangular pedestal in black marble: a moulded base, a cornice under
+// the top, a gilt bead and gilt-framed panels on every face. Spans w along
+// x, d along z, h tall.
+function statueBaseGeometry(w, d, h) {
+  return P(`statueBase-${w}-${d}-${h}`, () => {
+    const stone = [], gilt = [];
+    const UP = V(0, 1, 0);
+    const core = new THREE.BoxGeometry(w, h, d);
+    core.translate(0, h / 2, 0);
+    stone.push(core);
+    const rect = (y) => [V(-w / 2, y, -d / 2), V(w / 2, y, -d / 2), V(w / 2, y, d / 2), V(-w / 2, y, d / 2)];
+    const round = (prof, y, list) => {
+      const path = rect(y);
+      list.push(sweep(prof, path, { up: UP, closed: true, side: sideToward(path, UP, V(0, y, -40)) }));
+    };
+    const torus = [];
+    for (let i = 0; i <= 8; i++) { const a = -Math.PI / 2 + (i / 8) * Math.PI; torus.push([0.05 + Math.cos(a) * 0.028, 0.06 + Math.sin(a) * 0.028]); }
+    round([[0, 0], [0.07, 0], [0.07, 0.032], ...torus.slice(1), [0.035, 0.1], [0.02, 0.115], [0.012, 0.14], [0, 0.145]], 0, stone);
+    round(PROFILES.cornice.map(([a, c]) => [a * 0.15, c * 0.15]), h, stone);
+    const bead = [[0, -0.01], [0.007, -0.008], [0.01, 0], [0.007, 0.008], [0, 0.01]];
+    round(bead, h - 0.115, gilt);
+    round(bead, 0.165, gilt);
+    const py0 = 0.21, py1 = h - 0.16;
+    const panel = (pw, place) => {
+      const loop = [V(-pw / 2, py0, 0), V(pw / 2, py0, 0), V(pw / 2, py1, 0), V(-pw / 2, py1, 0)];
+      const g = sweep(PROFILES.bolection.map(([a, b]) => [a * 0.3, b * 0.3]), loop, { up: V(0, 0, 1), closed: true, side: sideToward(loop, V(0, 0, 1), V(0, -5, 0)) });
+      place(g);
+      gilt.push(g);
+    };
+    panel(w - 0.26, (g) => g.translate(0, 0, d / 2));
+    panel(w - 0.26, (g) => g.rotateY(Math.PI).translate(0, 0, -d / 2));
+    panel(d - 0.26, (g) => g.rotateY(Math.PI / 2).translate(w / 2, 0, 0));
+    panel(d - 0.26, (g) => g.rotateY(-Math.PI / 2).translate(-w / 2, 0, 0));
+    return { stone: stripAttrs(stone), gilt: stripAttrs(gilt) };
+  });
+}
+
 export function suitOfArmor(ctx, x, z, ry) {
   const m = materials();
   const b = ctx.b;
   if (cloneModel('gothic_statue')) {
     // An enthroned, gilded king on a black plinth (see EXAMINE.armour).
-    b.add(worldBox(1.3, 0.5, 1.2, 1), m.marbleBlack, mtx(x, 0.25, z, 0, ry, 0));
-    b.add(worldBox(1.36, 0.05, 1.26, 1), m.oldGold, mtx(x, 0.5, z, 0, ry, 0));
+    const sb = statueBaseGeometry(1.24, 1.14, 0.52);
+    b.add(sb.stone, m.marbleBlack, mtx(x, 0, z, 0, ry, 0));
+    b.add(sb.gilt, m.oldGold, mtx(x, 0, z, 0, ry, 0));
     place(ctx, 'gothic_statue', x, 0.52, z, ry, { height: 1.55 });
     addCollider(x - 0.65, z - 0.6, x + 0.65, z + 0.6, { tall: false });
     return;
