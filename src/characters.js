@@ -1706,10 +1706,19 @@ function swayMaterial(base, u) {
           vec2 off = uLag.xy * w + rxz * uLag.z * w;
           off += radial * w * uRipple.x * sin(ang * 3.0 + uRipple.y + transformed.y * 3.0);
           off += radial * w * uRipple.z * sin(ang * 5.0 - uRipple.y * 1.7 + 1.3);
-          float side = smoothstep(-0.04, 0.04, rxz.x);
-          float front = smoothstep(-0.3, 0.7, cos(ang));
-          off.y += mix(uLegs.x, uLegs.y, side) * uLegs.z * w * mix(0.3, 1.0, front);
+          // each knee, coming through, pushes out the cloth in front of it and
+          // lifts the hem a little; trailing, it draws the cloth behind it back
+          float lift = 0.0;
+          for (int L = 0; L < 2; L++) {
+            float d = L == 0 ? uLegs.x : uLegs.y;
+            float c = cos(ang - (L == 0 ? -0.42 : 0.42));
+            float k = d > 0.0 ? max(c, 0.0) : max(-c, 0.0);
+            k *= k;
+            off.y += d * uLegs.z * w * k;
+            lift += max(d, 0.0) * uLegs.z * w * k * 0.35;
+          }
           transformed.xz += off;
+          transformed.y += lift;
           if (uLag.w > 0.0 && transformed.z > uLag.w) {
             float k = smoothstep(0.0, 0.25, w);
             transformed.z = mix(transformed.z, uLag.w + (transformed.z - uLag.w) * 0.25, k);

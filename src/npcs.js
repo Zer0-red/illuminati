@@ -435,7 +435,7 @@ export class NPCManager {
     // the knees, felt through the cloth: the leading side of the hem pushed
     // out, the trailing side drawn back
     const sw = n.char.sway;
-    const k = Math.cos(ph) * 0.15 * w;
+    const k = Math.cos(ph) * 0.17 * w;
     sw.legs.value.y = k;
     sw.legs.value.x = -k;
     sw.lag.value.set(0, -0.05 * Math.min(1, v / 1.1), 0, 0);
