@@ -621,8 +621,19 @@ function furnishStudy(ctx) {
     const p = wallPoint(R, 'n', -16.7);
     F.sconce(ctx, p.x, 2.35, p.z, p.ry, { intensity: 1.2, range: 4 });
   }
-  F.chair(ctx, -17.6, -2.6, -Math.PI / 2 - 0.4, { mat: m.leather });
-  F.chair(ctx, -17.6, 0.6, -Math.PI / 2 + 0.4, { mat: m.leather });
+  // two wing chairs drawn up to the fire, a low table between them with a
+  // bottle and two goblets
+  const fireAt = V(fw.x, 0, fw.z);
+  for (const cz of [-2.75, 0.75]) {
+    const cx = -17.75;
+    prop(ctx, 'ArmChair_01', cx, cz, Math.atan2(fireAt.x - cx, fireAt.z - cz), { width: 0.85 });
+  }
+  const lt = prop(ctx, 'gothic_coffee_table', -17.3, -1.0, Math.PI / 2, { width: 0.95 });
+  if (lt) {
+    const top = topOf(lt);
+    placeModel(ctx, 'wine_bottles_01', -17.3, top, -1.15, 0.3, { height: 0.33 });
+    placeModel(ctx, 'brass_goblets', -17.25, top, -0.75, -0.6, { width: 0.2 });
+  }
   F.pedestalOwl(ctx, -9.0, -6.0, -Math.PI / 4);
   F.globe(ctx, -9.2, 3.9);
   const pn = wallPoint(R, 'n', -11.2);
