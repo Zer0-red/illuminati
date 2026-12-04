@@ -471,15 +471,23 @@ function orientHand(hand, pos, dir, up = new THREE.Vector3(0, 1, 0)) {
 // shape pushed out where it grows and sunk inside where the skin shows, so the
 // hairline is the clean intersection of two smooth surfaces.
 function headPoint(d, r) {
-  let x = d.x * r * 0.78, y = d.y * r * 1.12, z = d.z * r * 0.96;
+  let x = d.x * r * 0.76, y = d.y * r * 1.12, z = d.z * r * 0.94;
+  const front = smooth(-0.35, 0.25, d.z);
   if (y < -0.01) {
+    // the jaw: full to the angle of the mandible, under the ear, then
+    // rounding in to the chin
     const t = smooth(-0.01, -0.12, y);
-    x *= 1 - 0.36 * t; // jaw
+    x *= 1 - 0.3 * t * t + 0.055 * gauss((y + 0.068) / 0.03, 0) * front;
     if (z > 0) z *= 1 - 0.1 * t;
+    // behind the jaw the skull tucks into the neck
+    if (z < 0) z *= 1 - 0.4 * smooth(-0.01, -0.1, y);
+    x *= 1 - 0.22 * smooth(-0.02, -0.1, y) * (1 - front);
   }
-  if (y > 0.02) { x *= 1 + 0.06 * smooth(0.02, 0.08, y); z *= 1 + 0.04 * smooth(0.02, 0.1, y); } // cranium
-  if (z < 0) z *= 1 + 0.08 * smooth(-0.04, 0.04, y); // occiput
-  if (z > 0) z += 0.032 * smooth(0.0, -0.1, y) * smooth(0.0, 0.5, d.z); // jaw and chin
+  if (y > 0.02) { x *= 1 + 0.06 * smooth(0.02, 0.08, y); z *= 1 + 0.03 * smooth(0.02, 0.1, y); } // cranium
+  if (z < 0) z *= 1 + 0.06 * smooth(-0.04, 0.04, y); // occiput
+  if (z > 0) z += 0.03 * smooth(0.0, -0.1, y) * smooth(0.0, 0.5, d.z); // jaw and chin
+  // the underside of the jaw rises from the chin to the angle, a firm line
+  if (y < -0.06 && z > -0.02) y += 0.018 * smooth(-0.06, -0.12, y) * smooth(0.06, -0.02, z) * smooth(0.0, 0.6, Math.abs(d.x) + 0.3);
   return new THREE.Vector3(x, y, z);
 }
 
@@ -506,13 +514,13 @@ function faceGeometry() {
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
       if (z > 0 && y < 0.01) {
-        const w = smooth(0.072, 0.03, Math.abs(x)) * smooth(0.01, -0.025, y) * smooth(-0.135, -0.105, y);
+        const w = smooth(0.085, 0.012, Math.abs(x)) * smooth(0.01, -0.025, y) * smooth(-0.14, -0.1, y);
         const target = faceRelief(x, y, 'volto') - 0.007;
         if (target > z) p.setZ(i, z + (target - z) * w);
       }
       // the painted features face forward; the rest of the head reads a
       // plain corner of the texture
-      const front = z > 0.02;
+      const front = z > -0.01;
       uv[i * 2] = front ? (x + 0.11) / 0.22 : 0.02;
       uv[i * 2 + 1] = front ? (y + 0.17) / 0.29 : 0.98;
     }
@@ -547,6 +555,15 @@ function faceTexture() {
       c.fillRect(0, 0, S, S);
       c.restore();
     };
+    // court rouge: a soft round of it high on each cheek, below the mask
+    for (const sx of [-1, 1]) blob(sx * 0.046, -0.047, 0.03, 0.022, 'rgba(228,136,130,0.48)');
+    // shade down the sides of the nose and under the cheekbones, warmth at
+    // the nostrils, a little coolness along the jaw
+    for (const sx of [-1, 1]) {
+      blob(sx * 0.016, -0.046, 0.007, 0.012, 'rgba(214,170,160,0.5)');
+      blob(sx * 0.062, -0.074, 0.02, 0.026, 'rgba(214,196,196,0.45)');
+    }
+    blob(0, -0.052, 0.012, 0.006, 'rgba(232,170,160,0.45)');
     // a blush on the chin, shade under the lower lip and in the corners
     blob(0, -0.114, 0.026, 0.018, 'rgba(236,190,186,0.55)');
     blob(0, -0.098, 0.016, 0.006, 'rgba(206,176,168,0.6)');
@@ -579,6 +596,15 @@ function faceTexture() {
     // a sheen on the lower lip
     c.filter = 'blur(3px)';
     blob(0.002, -0.0868, 0.008, 0.0028, 'rgba(255,236,232,0.6)');
+    // and a mouche: a black taffeta patch by the mouth, as the fashion was
+    c.filter = 'blur(0.4px)';
+    {
+      const [mx, my] = P(0.03, -0.068);
+      c.fillStyle = 'rgb(28,20,22)';
+      c.beginPath();
+      c.arc(mx, my, 3.2, 0, Math.PI * 2);
+      c.fill();
+    }
     c.filter = 'none';
     const t = new THREE.CanvasTexture(cv);
     t.colorSpace = THREE.SRGBColorSpace;
@@ -779,7 +805,7 @@ function faceRelief(x, y, type) {
   z += 0.006 * gauss((ax - 0.034) / 0.028, (y - 0.022) / 0.011); // brow ridge
   z -= 0.011 * gauss((ax - 0.034) / 0.02, (y - 0.002) / 0.015); // eye socket
   z += 0.006 * gauss((ax - 0.046) / 0.024, (y + 0.026) / 0.02); // cheekbone
-  z -= 0.004 * gauss((ax - 0.042) / 0.02, (y + 0.062) / 0.022); // cheek hollow
+  z += (type === 'bauta' ? -0.004 : 0.003) * gauss((ax - 0.042) / 0.022, (y + 0.058) / 0.024); // cheek: hollow on a mask, full on a face
   // nose: bridge rising to the tip, nostrils either side
   const bridge = smooth(0.02, -0.044, y) * (1 - smooth(-0.046, -0.058, y));
   z += (0.006 + 0.021 * bridge) * gauss(x / (0.009 + 0.006 * bridge), 0) * smooth(0.035, 0.012, y);

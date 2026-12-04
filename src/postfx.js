@@ -258,7 +258,11 @@ class DofPass extends Pass {
         // circle of confusion in pixels, from the thin-lens falloff
         float coc(float z) { return min(maxCoc, maxCoc * strength * abs(z - focus) / max(z, 1e-3)); }
         void main() {
+          // the nearest depth round the pixel: a pixel on the edge of a sharp
+          // figure keeps its antialiased mix instead of being blurred away
           float z0 = dist(vUv);
+          z0 = min(z0, min(dist(vUv + vec2(texel.x, 0.0)), dist(vUv - vec2(texel.x, 0.0))));
+          z0 = min(z0, min(dist(vUv + vec2(0.0, texel.y)), dist(vUv - vec2(0.0, texel.y))));
           float c0 = coc(z0);
           vec3 acc = texture2D(tDiffuse, vUv).rgb;
           float wsum = 1.0;
