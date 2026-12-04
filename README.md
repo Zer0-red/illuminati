@@ -131,7 +131,8 @@ Three.js and Vite, no engine. Most of the château is generated in code:
 ## Assets and credits
 
 Scanned models, PBR textures and the interior HDRI are CC0 (public domain)
-from [Poly Haven](https://polyhaven.com). `tools/fetch_assets.py` downloads
+from [Poly Haven](https://polyhaven.com) and [ambientCG](https://ambientcg.com)
+(the two marbles). `tools/fetch_assets.py` downloads
 and optimises them again into `public/assets/`; `tools/make_textures.py`
 builds the composite textures. Fonts: Cinzel and Cormorant Garamond (SIL
 Open Font License), via Fontsource.

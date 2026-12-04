@@ -14,15 +14,18 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const WALL_T = 0.3;
 
+// the black-marble bier in the crypt, laid along x (its pall's top at y 0.83)
+export const BIER = { x: 56.4, z: -42.6, len: 2.3, wid: 1.0, top: 0.83 };
+
 export const ROOMS = {
   foyer: { name: 'The Grand Foyer', x0: -8, x1: 8, z0: -7, z1: 7, h: 9, floor: 'marble', floorTile: 8 / 3, wall: 'damaskBlack', wainscot: true, fog: 0.03 },
   ballroom: { name: 'The Solstice Ballroom', x0: -10, x1: 10, z0: -29, z1: -7, h: 11, floor: 'marble', floorTile: 8 / 3, wall: 'damaskRed', wainscot: true, fog: 0.026 },
   library: { name: "The Founder's Library", x0: -24, x1: -10, z0: -27, z1: -7, h: 7, floor: 'parquet', floorTile: 3, wall: 'panel', wallTile: 1.6, fog: 0.034 },
   study: { name: "The Baron's Study", x0: -20, x1: -8, z0: -7, z1: 5, h: 5.5, floor: 'parquet', floorTile: 3, wall: 'damaskGreen', wainscot: true, restricted: true, fog: 0.04 },
   gallery: { name: 'The Gallery of Ancestors', x0: 10, x1: 17, z0: -29, z1: -7, h: 7, floor: 'parquet', floorTile: 3, wall: 'damaskRed', wainscot: true, fog: 0.034 },
-  archive: { name: 'The Counting House', x0: 8, x1: 20, z0: -7, z1: 5, h: 5.5, floor: 'stoneFloor', floorTile: 4, wall: 'panel', wallTile: 1.6, restricted: true, fog: 0.04 },
-  vault: { name: 'The Vault', x0: 20, x1: 24, z0: -4, z1: 2, h: 3.6, floor: 'stoneFloor', floorTile: 3, wall: 'vaultSteel', restricted: true, fog: 0.03 },
-  sanctum: { name: 'The Sanctum of the Eye', x0: -7, x1: 7, z0: -45, z1: -29, h: 12, floor: 'stoneFloor', floorTile: 3, wall: 'stoneWall', wallTile: 4, ceiling: 'stoneWall', vault: 7.2, restricted: true, fog: 0.05, fogColor: 0x0c0204, haze: 1.6, mist: 0.6, mistHeight: 0.5, mistGlow: 0.1 },
+  archive: { name: 'The Counting House', x0: 8, x1: 20, z0: -7, z1: 5, h: 5.5, floor: 'dalle', floorTile: 3, wall: 'panel', wallTile: 1.6, restricted: true, fog: 0.04 },
+  vault: { name: 'The Vault', x0: 20, x1: 24, z0: -4, z1: 2, h: 3.6, floor: 'dalle', floorTile: 3, wall: 'vaultSteel', restricted: true, fog: 0.03 },
+  sanctum: { name: 'The Sanctum of the Eye', x0: -7, x1: 7, z0: -45, z1: -29, h: 12, floor: 'bluestone', floorTile: 3, wall: 'stoneWall', wallTile: 4, ceiling: 'stoneWall', vault: 7.2, restricted: true, fog: 0.05, fogColor: 0x0c0204, haze: 1.6, mist: 0.6, mistHeight: 0.5, mistGlow: 0.1 },
   crypt: { name: 'The Crypt', x0: 52, x1: 68, z0: -46, z1: -30, h: 4.6, floor: 'flagstone', floorTile: 3, wall: 'stoneWall', wallTile: 3, ceiling: 'stoneWall', vault: 2.8, restricted: true, fog: 0.07, fogColor: 0x020404, haze: 1.4, mist: 0.9, mistHeight: 0.55, mistGlow: 0.1 },
 };
 
@@ -958,8 +961,8 @@ function furnishCrypt(ctx) {
   ctx.group.add(sk);
   skullGeometryLow().then((g) => { sk.geometry = g; });
   // the bier where Élise lies
-  const bx = 56.4, bz = -42.6;
-  F.sarcophagus(ctx, bx, bz, Math.PI / 2, { pall: true, len: 2.3, wid: 1.0 });
+  const bx = BIER.x, bz = BIER.z;
+  F.sarcophagus(ctx, bx, bz, Math.PI / 2, { pall: true, len: BIER.len, wid: BIER.wid });
   for (const [x, z] of [[-1.5, -0.8], [1.5, -0.8], [-1.5, 0.8], [1.5, 0.8], [0, -1.0], [0, 1.0]]) {
     F.candle(ctx, bx + x, 0, bz + z, { tall: 0.5 + Math.random() * 0.3 });
   }
