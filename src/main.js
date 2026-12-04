@@ -1036,12 +1036,19 @@ class Game {
       this.startDialogue('grandmaster', gm);
     };
     gm.script = { path: d > 2.4 ? [...via, final] : via.slice(0, 2), done: begin };
+    // his Sentinels halt a pace behind him, one at either shoulder
+    const end = d > 2.4 ? final : via[1];
+    const bl = Math.hypot(end.x - p.x, end.z - p.z) || 1;
+    const ux = (end.x - p.x) / bl, uz = (end.z - p.z) / bl;
     this.npcs.escorts.forEach((e, i) => {
+      const s = i ? 1 : -1;
       e.hidden = false;
       e.char.root.visible = true;
-      e.pos.set(65.5 + (i ? 0.9 : -0.9), 0, -30.8);
+      e.pos.set(65.5 + s * 0.9, 0, -30.8);
       e.sync();
-      e.script = { path: [{ x: 65.6 + (i ? 0.9 : -0.9), z: -33.6 }, { x: 62.1 + (i ? 1.0 : -1.0), z: -36.6 }] };
+      const path = [{ x: 65.6 + s * 0.9, z: -33.6 }, { x: 62.1 + s * 1.0, z: -36.6 }];
+      if (d > 2.4) path.push({ x: 60.0 + s * 0.5, z: -39.4 - s * 0.5 }, { x: end.x + ux * 1.3 - uz * s * 0.95, z: end.z + uz * 1.3 + ux * s * 0.95 });
+      e.script = { path };
     });
     this.sceneFocus = gm;
     this.audio.sfx('gong');
