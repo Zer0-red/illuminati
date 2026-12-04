@@ -1298,11 +1298,21 @@ class Game {
       to.copy(this.camera.position).sub(kf);
       to.y = 0;
       to.normalize();
-      this.playerLight.position.lerp(to.multiplyScalar(1.5).add(kf).setY(kf.y + 0.6), kb);
+      // swung off the lens axis, on the side away from the player, whose
+      // head would otherwise sit in front of the lamp and flare the frame
+      const pp = this.player.pos;
+      let kx = 0, kz = 0, far = -1;
+      for (const a of [0.5, -0.5]) {
+        const c = Math.cos(a), s = Math.sin(a);
+        const x = kf.x + (to.x * c + to.z * s) * 1.2, z = kf.z + (-to.x * s + to.z * c) * 1.2;
+        const d = Math.hypot(x - pp.x, z - pp.z);
+        if (d > far) { far = d; kx = x; kz = z; }
+      }
+      this.playerLight.position.lerp(to.set(kx, kf.y + 0.45, kz), kb);
       this.playerLight.target.position.lerp(to.copy(kf).setY(kf.y - 0.3), kb);
       this.playerLight.target.updateMatrixWorld();
     }
-    this.playerLight.intensity = 3.5 + 2.0 * kb;
+    this.playerLight.intensity = 3.5 - 1.3 * kb;
     // guests standing where the conversation camera sits, or between it and
     // the speaker, step out of shot
     const cam = this.camera.position, foc = this.rig.focus;
