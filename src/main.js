@@ -1045,7 +1045,11 @@ class Game {
     });
     this.sceneFocus = gm;
     this.audio.sfx('gong');
-    setTimeout(begin, 11000);
+    // should his way be blocked, he speaks from where he stands; counted in
+    // the game's own time, so a slow frame rate never cuts his walk short
+    const t0 = this.t;
+    const watch = () => { if (started) return; if (this.t - t0 > 14) begin(); else setTimeout(watch, 250); };
+    setTimeout(watch, 250);
   }
 
   // ------------------------------------------------------------ failure & endings

@@ -1318,7 +1318,8 @@ export function lightShaft() {
 // the head, a red curtain swag and sometimes a column lost in shadow. The
 // sitter is rendered and composited over it in portraits.js.
 export function portraitGround(opts, W = 512, H = 680) {
-  const c = canvas(W, H), ctx = c.getContext('2d');
+  // (painted over, read back and painted again: kept in memory, not on the GPU)
+  const c = canvas(W, H), ctx = c.getContext('2d', { willReadFrequently: true });
   const r = mulberry32(opts.seed);
   const X = (u) => u * W, Y = (v) => v * H;
   const blob = (x, y, rx, ry, color, a = 1) => {

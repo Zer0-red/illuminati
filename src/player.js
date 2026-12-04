@@ -189,15 +189,16 @@ export class CameraRig {
       const d = toF.length() || 1;
       toF.divideScalar(d);
       const side = new THREE.Vector3(toF.z, 0, -toF.x);
-      // stand on whichever shoulder has room: a wall or pillar on one side
-      // would otherwise push the camera into the player's own head
+      // stand on whichever shoulder has room, and from which the speaker
+      // can be seen: a wall or pillar on one side would otherwise push the
+      // camera into the player's own head, or stand between us and them
       const BACK = 0.75, SIDE = 1.0;
       if (this.shotSide == null) {
         let best = 1, free = -1;
         for (const sd of [1, -1]) {
           const c = head.clone().addScaledVector(toF, -BACK).addScaledVector(side, SIDE * sd);
           c.y = head.y + 0.05;
-          const f = raycastOccluders(head, c);
+          const f = raycastOccluders(head, c) + 1.5 * raycastOccluders(c, this.focus);
           if (f > free + 0.05) { free = f; best = sd; }
         }
         this.shotSide = best;
@@ -222,7 +223,7 @@ export class CameraRig {
         const ax = this.lookDown;
         const across = new THREE.Vector3(-ax.z, 0, ax.x);
         if (across.dot(toF) > 0) across.negate(); // toward us
-        // a medium shot: the face, the bound wrists and the sheet's edge
+        // a medium shot: the face, the folded hands and the sheet's edge
         shot.copy(this.focus).addScaledVector(across, 1.1).addScaledVector(ax, 0.08);
         shot.y = this.focus.y + 1.05;
         shotLook.copy(this.focus).addScaledVector(ax, -0.24).addScaledVector(across, 0.06);
@@ -245,12 +246,14 @@ export class CameraRig {
     this.pos.copy(from).addScaledVector(dir, this.curDist);
     // pushed in by a wall, the camera cranes up to look over the hat
     if (!this.focus) this.pos.y += clamp(1 - this.curDist / this.dist, 0, 1) * 0.45 * (1 - this.blend);
-    // a camera crowded against the player's head sees past them, the
-    // figure thinning out through the dither as the lens closes in
+    // a camera crowded against the player's head sees past them: the
+    // figure dissolves out through the dither as the lens closes in, and
+    // back as it draws away, but is never left standing half-drawn
     const lo = this.focus ? 0.9 : 0.5;
-    const fade = clamp((this.curDist - lo) / 0.3, 0, 1);
-    player.char.root.visible = fade > 0.02;
-    setDissolve(player.char, fade);
+    this.crowded = this.curDist < lo + (this.crowded ? 0.24 : 0.12);
+    this.fade = clamp((this.fade ?? 1) + (this.crowded ? -dt * 5 : dt * 3.5), 0, 1);
+    player.char.root.visible = this.fade > 0.02;
+    setDissolve(player.char, this.fade);
     // keep beneath the ceiling
     const room = ROOMS[player.room];
     if (room) this.pos.y = clamp(this.pos.y, 0.3, room.h - 0.3);
