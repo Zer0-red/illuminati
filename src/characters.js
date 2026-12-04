@@ -1730,15 +1730,29 @@ export function setDissolve(ch, f) {
 // and a gloved hand, posed each frame by reachArm. Added after the body is
 // baked, so they stay separate meshes. Index 0 is the right arm (-x).
 export function reachingArms(ch, { white = true } = {}) {
-  const cloth = fabric(ch.opts.robe, 'velvet');
-  const glove = gloveMaterial(white);
+  const o = ch.opts, gown = o.build === 'gown';
+  const cloth = fabric(o.robe, gown ? (o.brocade ? 'brocade' : 'satin') : 'velvet');
+  const glove = gloveMaterial(gown ? new THREE.Color(o.robe).getHSL({}).l > 0.25 : white);
   return [-1, 1].map((s) => {
-    const upper = new THREE.Mesh(sleeveGeometry('reachUpper', [[0, 0.03, 0], [0, -0.15, 0.004], [0, -0.3, 0]], 0.058, 0.06), cloth);
-    const fore = new THREE.Mesh(sleeveGeometry('reachFore', [[0, 0.02, 0], [0, -0.13, 0], [0, -0.25, 0]], 0.05, 0.07), cloth);
+    let upper, fore;
+    if (gown) {
+      // a fitted sleeve to the elbow, three tiers of lace, a long glove
+      upper = new THREE.Mesh(sleeveGeometry('reachGownUpper', [[0, 0.03, 0], [0, -0.13, 0.003], [0, -0.27, 0]], 0.044, 0.05), cloth);
+      fore = new THREE.Group();
+      fore.add(new THREE.Mesh(limbGeometry('reachGlove', [[0, 0.01, 0], [0, -0.12, 0], [0, -0.24, 0]], (t) => 0.029 - 0.007 * t), glove));
+      for (let k = 0; k < 3; k++) {
+        fore.add(new THREE.Mesh(geo('reachLace' + k, () => new THREE.CylinderGeometry(0.046 + k * 0.004, 0.064 + k * 0.01, 0.06 - k * 0.01, 24, 1, true)
+          .translate(0, -0.02 - k * 0.018, 0)), laceMaterial()));
+      }
+    } else {
+      upper = new THREE.Mesh(sleeveGeometry('reachUpper', [[0, 0.03, 0], [0, -0.15, 0.004], [0, -0.3, 0]], 0.058, 0.06), cloth);
+      fore = new THREE.Mesh(sleeveGeometry('reachFore', [[0, 0.02, 0], [0, -0.13, 0], [0, -0.25, 0]], 0.05, 0.07), cloth);
+    }
     const hand = new THREE.Mesh(handGeometry(), glove);
-    hand.scale.setScalar(0.92);
+    hand.scale.setScalar(gown ? 0.84 : 0.92);
     ch.body.add(upper, fore, hand);
-    return { s, shoulder: new THREE.Vector3(s * 0.17, 1.32, 0.07), upper, fore, hand, L1: 0.3, L2: 0.27, wrist: new THREE.Vector3() };
+    const shoulder = gown ? new THREE.Vector3(s * 0.14, 1.36, -0.01) : new THREE.Vector3(s * 0.17, 1.32, 0.07);
+    return { s, shoulder, upper, fore, hand, L1: gown ? 0.27 : 0.3, L2: gown ? 0.24 : 0.27, wrist: new THREE.Vector3() };
   });
 }
 
@@ -2202,7 +2216,7 @@ export function createCharacter(opts = {}) {
       body.add(pivot);
       arms.push(pivot);
     }
-  } else if (o.build === 'gown') {
+  } else if (o.build === 'gown' && o.fold) {
     for (const s of [-1, 1]) {
       const pts = [[s * 0.11, 1.4, -0.012], [s * 0.168, 1.3, -0.02], [s * 0.185, 1.16, -0.025], [s * 0.19, 1.09, -0.012], [s * 0.15, 1.04, 0.08], [s * 0.065, 1.005, 0.165]];
       const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p)), false, 'centripetal');

@@ -7,6 +7,7 @@ import { findPath, roomAt, ROOMS, BIER } from './world.js';
 import { shroud, strap } from './shroud.js';
 import { lilies } from './flora.js';
 import { seatMusician } from './quartet.js';
+import { rigCouple, holdHands } from './hold.js';
 import { damp, dampAngle, wrapAngle, mulberry32 } from './util.js';
 
 const clampAbs = (x, m) => Math.max(-m, Math.min(m, x));
@@ -151,10 +152,12 @@ export class NPCManager {
     }
     // dancers
     for (let i = 0; i < 5; i++) {
-      const a = this.add(this.randomGuest(r, { build: 'robe', headwear: r() < 0.5 ? 'tricorn' : 'hood' }), { x: 0, z: -18, room: 'ballroom', watcher: false });
-      const b = this.add(this.randomGuest(r, { build: 'gown', headwear: 'bun' }), { x: 0, z: -18, room: 'ballroom', watcher: false });
+      const a = this.add(this.randomGuest(r, { build: 'robe', headwear: r() < 0.5 ? 'tricorn' : 'hood', fold: false }), { x: 0, z: -18, room: 'ballroom', watcher: false });
+      const b = this.add(this.randomGuest(r, { build: 'gown', headwear: 'bun', fold: false }), { x: 0, z: -18, room: 'ballroom', watcher: false });
       a.dancer = b.dancer = true;
-      this.dancers.push({ a, b, offset: (i / 5) * Math.PI * 2 });
+      const couple = { a, b, offset: (i / 5) * Math.PI * 2 };
+      rigCouple(couple);
+      this.dancers.push(couple);
     }
     // the quartet, seated on the dais
     // (the harpsichordist at the keyboard, three behind the music stands;
@@ -498,9 +501,9 @@ export class NPCManager {
         const ox = Math.cos(spin) * R, oz = Math.sin(spin) * R;
         p.a.pos.set(cx + ox, 0, cz + oz);
         p.b.pos.set(cx - ox, 0, cz - oz);
-        // each faces the other, a little offset to the right as in a closed hold
-        p.a.facing = Math.atan2(-ox, -oz) - 0.18;
-        p.b.facing = Math.atan2(ox, oz) - 0.18;
+        // each faces the other across the joined hands
+        p.a.facing = Math.atan2(-ox, -oz) - 0.04;
+        p.b.facing = Math.atan2(ox, oz) - 0.04;
         p.a.sync();
         p.b.sync();
         const inBar = (t + p.offset) % bar / bar;
@@ -510,7 +513,8 @@ export class NPCManager {
           b.position.y = rise;
           b.rotation.x = -0.06; // leaning back against the partner's frame
           b.rotation.z = sgn * Math.sin(spin * 2) * 0.03 - 0.04;
-          n.char.head.rotation.set(-0.08, sgn > 0 ? -0.25 : 0.55, 0);
+          // eyes on each other's masks, his a little down, hers up
+          n.char.head.rotation.set(sgn > 0 ? 0.05 : -0.1, sgn > 0 ? 0.08 : -0.06, 0);
           const sw = n.char.sway;
           // the turn carries the hem outward and behind
           sw.lag.value.set(0.05, -0.08, n.char.opts.build === 'gown' ? 0.09 : 0.05, n.char.opts.build === 'gown' ? 0.36 : 0.3);
@@ -518,6 +522,7 @@ export class NPCManager {
           sw.legs.value.x = Math.sin(inBar * Math.PI * 6) * 0.08;
           sw.legs.value.y = -sw.legs.value.x;
         }
+        holdHands(p, rise);
         p.a.dancing = p.b.dancing = true;
       }
     }
