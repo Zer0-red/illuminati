@@ -873,6 +873,26 @@ function curtainMaterial() {
   return curtainMat;
 }
 
+// a passementerie tassel: the cord's loop, a turned head, a whipped collar
+// and a skirt of gold threads hanging in strands
+function tasselGeometry() {
+  const g = new THREE.LatheGeometry([
+    [0, 0.002], [0.03, 0], [0.038, 0.012], [0.034, 0.05], [0.027, 0.09], [0.022, 0.104], [0.024, 0.108], [0.024, 0.118], [0.017, 0.124],
+    [0.024, 0.138], [0.03, 0.158], [0.026, 0.178], [0.014, 0.19], [0.007, 0.196], [0.007, 0.215], [0, 0.216],
+  ].map(([r, yy]) => new THREE.Vector2(r, yy)), 48);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    if (y > 0.1) continue;
+    const a = Math.atan2(x, z);
+    // strands: fine flutes, loosening toward the ends
+    const f = 1 + (0.05 + 0.12 * (1 - y / 0.1)) * Math.sin(a * 22) * Math.sin(a * 7 + 1.3);
+    p.setXYZ(i, x * f, y, z * f);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
 export function tallWindow(ctx, x, z, ry, { w = 2, h = 5, y0 = 1.2, shaft = true } = {}) {
   const m = materials();
   const b = ctx.b;
@@ -896,7 +916,7 @@ export function tallWindow(ctx, x, z, ry, { w = 2, h = 5, y0 = 1.2, shaft = true
     // the tie-back's tassel
     const ty = top * CURTAIN_TIE;
     const off = w / 2 + CW / 2 - CW * curtainPinch(CURTAIN_TIE) / 2;
-    b.put(P('curtainTassel', () => new THREE.LatheGeometry([[0, 0], [0.03, 0.01], [0.045, 0.05], [0.04, 0.12], [0.02, 0.16], [0.012, 0.2], [0, 0.21]].map(([r, yy]) => new THREE.Vector2(r, yy)), 12)), m.oldGold,
+    b.put(P('curtainTassel2', tasselGeometry), m.oldGold,
       x + c * sx * off + fx * 0.32, ty - 0.26, z - s * sx * off + fz * 0.32, ry);
   }
   b.add(P('curtainPole', () => new THREE.CylinderGeometry(0.03, 0.03, 1, 12).rotateZ(Math.PI / 2)), m.oldGold, mtx(x + fx * 0.22, top + 0.04, z + fz * 0.22, 0, ry, 0, w + 1.5, 1, 1));

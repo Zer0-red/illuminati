@@ -1773,3 +1773,159 @@ export function paintedSky() {
     return t;
   });
 }
+
+// ---------------------------------------------------------------- ledger stones
+
+// A grave slab let into a floor: a double border, an emblem (arms, a death's
+// head, or the Order's Eye) and an epitaph cut in Roman capitals, worn
+// shallow down the middle where feet have gone over it for a century, and
+// crossed by a crack or two. Returns colour, normal and roughness maps for a
+// slab 0.9 x 1.9 m (the long side along v).
+export function ledgerStone(lines, emblem = 'skull', seed = 3) {
+  return cached('ledger-' + lines.join('|') + emblem, () => {
+    const W = 512, H = 1080;
+    const r = mulberry32(seed);
+    const hgt = canvas(W, H), h = hgt.getContext('2d');
+    const cut = canvas(W, H), c = cut.getContext('2d');
+    // what is cut: drawn once, white on clear, then used as depth and grime
+    c.strokeStyle = c.fillStyle = '#fff';
+    c.lineWidth = 6; c.strokeRect(34, 34, W - 68, H - 68);
+    c.lineWidth = 2.5; c.strokeRect(50, 50, W - 100, H - 100);
+    const cx = W / 2;
+    c.lineCap = 'round'; c.lineJoin = 'round';
+    if (emblem === 'skull') {
+      c.lineWidth = 14;
+      for (const s of [-1, 1]) { c.beginPath(); c.moveTo(cx - 95 * s, 150); c.lineTo(cx + 95 * s, 330); c.stroke(); }
+      for (const [x, y] of [[cx - 95, 150], [cx + 95, 150], [cx - 95, 330], [cx + 95, 330]]) {
+        for (const d of [-1, 1]) { c.beginPath(); c.arc(x + d * 9, y, 11, 0, Math.PI * 2); c.fill(); }
+      }
+      c.globalCompositeOperation = 'destination-out';
+      c.beginPath(); c.ellipse(cx, 220, 66, 70, 0, 0, Math.PI * 2); c.fill();
+      c.fillRect(cx - 40, 260, 80, 60);
+      c.globalCompositeOperation = 'source-over';
+      c.lineWidth = 5;
+      c.beginPath(); c.ellipse(cx, 220, 60, 64, 0, Math.PI * 0.82, Math.PI * 2.18); c.stroke();
+      c.beginPath(); c.moveTo(cx - 36, 268); c.lineTo(cx - 34, 312); c.lineTo(cx + 34, 312); c.lineTo(cx + 36, 268); c.stroke();
+      for (const s of [-1, 1]) { c.beginPath(); c.ellipse(cx + s * 25, 222, 17, 20, 0, 0, Math.PI * 2); c.fill(); }
+      c.beginPath(); c.moveTo(cx, 248); c.lineTo(cx - 8, 266); c.lineTo(cx + 8, 266); c.closePath(); c.fill();
+      c.lineWidth = 3;
+      for (let i = -2; i <= 2; i++) { c.beginPath(); c.moveTo(cx + i * 12, 290); c.lineTo(cx + i * 12, 312); c.stroke(); }
+    } else if (emblem === 'arms') {
+      c.lineWidth = 5;
+      c.beginPath();
+      c.moveTo(cx - 80, 130); c.lineTo(cx + 80, 130); c.lineTo(cx + 80, 240);
+      c.quadraticCurveTo(cx + 78, 310, cx, 345); c.quadraticCurveTo(cx - 78, 310, cx - 80, 240); c.closePath(); c.stroke();
+      c.lineWidth = 12;
+      c.beginPath(); c.moveTo(cx - 74, 285); c.lineTo(cx, 205); c.lineTo(cx + 74, 285); c.stroke();
+      const star = (x, y, R) => {
+        c.beginPath();
+        for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, rr = i % 2 ? R * 0.42 : R; c.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
+        c.closePath(); c.fill();
+      };
+      star(cx - 42, 165, 17); star(cx + 42, 165, 17); star(cx, 290, 17);
+      // the coronet of a count above
+      c.lineWidth = 4;
+      c.beginPath(); c.moveTo(cx - 70, 118); c.lineTo(cx + 70, 118); c.stroke();
+      for (let i = -4; i <= 4; i++) { c.beginPath(); c.arc(cx + i * 17, 100, 5, 0, Math.PI * 2); c.fill(); c.beginPath(); c.moveTo(cx + i * 17, 106); c.lineTo(cx + i * 17, 118); c.stroke(); }
+    } else {
+      c.lineWidth = 7;
+      c.beginPath(); c.moveTo(cx, 120); c.lineTo(cx + 105, 320); c.lineTo(cx - 105, 320); c.closePath(); c.stroke();
+      c.lineWidth = 5;
+      c.beginPath(); c.moveTo(cx - 52, 255); c.quadraticCurveTo(cx, 205, cx + 52, 255); c.quadraticCurveTo(cx, 300, cx - 52, 255); c.stroke();
+      c.beginPath(); c.arc(cx, 255, 17, 0, Math.PI * 2); c.fill();
+      c.lineWidth = 3;
+      for (let i = 0; i < 16; i++) {
+        const a = -Math.PI / 2 + ((i - 7.5) / 16) * Math.PI * 1.5;
+        c.beginPath(); c.moveTo(cx + Math.cos(a) * 128, 245 + Math.sin(a) * 128); c.lineTo(cx + Math.cos(a) * 160, 245 + Math.sin(a) * 160); c.stroke();
+      }
+    }
+    // the epitaph, centred, the longest line fitted to the slab
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    let y = 430;
+    for (const line of lines) {
+      let size = 50;
+      c.font = `600 ${size}px Cinzel, Georgia, serif`;
+      const wd = c.measureText(line).width + line.length * 4;
+      if (wd > W - 140) size = Math.floor((size * (W - 140)) / wd);
+      c.font = `600 ${size}px Cinzel, Georgia, serif`;
+      // letter-spaced by hand
+      const sp = size * 0.12;
+      const total = line.split('').reduce((s, l) => s + c.measureText(l).width + sp, -sp);
+      let px = cx - total / 2;
+      for (const l of line) { const lw = c.measureText(l).width; c.fillText(l, px + lw / 2, y); px += lw + sp; }
+      y += size * 1.55;
+    }
+    // worn: the cutting fades where most feet fall, and in random scuffs
+    c.globalCompositeOperation = 'destination-out';
+    for (let i = 0; i < 260; i++) {
+      const x = cx + (r() - 0.5) * W * (0.25 + 0.6 * r()), yy = r() * H;
+      const g = c.createRadialGradient(x, yy, 0, x, yy, 16 + r() * 50);
+      g.addColorStop(0, `rgba(0,0,0,${0.15 + 0.35 * r()})`); g.addColorStop(1, 'rgba(0,0,0,0)');
+      c.fillStyle = g; c.fillRect(x - 70, yy - 70, 140, 140);
+    }
+    c.globalCompositeOperation = 'source-over';
+    // height: the face, a chamfered arris, the cutting sunk into it
+    h.fillStyle = '#b4b4b4'; h.fillRect(0, 0, W, H);
+    for (let i = 0; i < 10; i++) { h.strokeStyle = `rgb(${110 + i * 7},${110 + i * 7},${110 + i * 7})`; h.lineWidth = 2; h.strokeRect(i * 2 + 1, i * 2 + 1, W - i * 4 - 2, H - i * 4 - 2); }
+    for (let i = 0; i < 2400; i++) {
+      const v = 150 + r() * 50, x = r() * W, yy = r() * H, s = 1 + r() * 5;
+      h.fillStyle = `rgba(${v},${v},${v},0.18)`; h.beginPath(); h.ellipse(x, yy, s, s * (0.4 + r()), r() * 3, 0, Math.PI * 2); h.fill();
+    }
+    // the cutting softened a little, for the V of the chisel
+    const cutB = canvas(W, H), cb = cutB.getContext('2d');
+    cb.filter = 'blur(1.4px)';
+    cb.drawImage(cut, 0, 0);
+    // a crack or two across the slab
+    const cracks = [];
+    for (let k = 0; k < 1 + (r() < 0.5); k++) {
+      let x = r() < 0.5 ? 6 : W - 6, yy = 150 + r() * (H - 300);
+      const pts = [[x, yy]];
+      const dir = x < W / 2 ? 1 : -1;
+      const reach = W * (0.45 + 0.55 * r());
+      let a = (r() - 0.5) * 0.8;
+      while (Math.abs(x - pts[0][0]) < reach && x > 4 && x < W - 4) {
+        a += (r() - 0.5) * 0.9; a *= 0.7;
+        x += dir * (5 + r() * 9); yy += Math.sin(a) * 9 + (r() - 0.5) * 5; pts.push([x, yy]);
+      }
+      cracks.push(pts);
+    }
+    h.strokeStyle = '#505050'; h.lineWidth = 1.6;
+    for (const pts of cracks) { h.beginPath(); pts.forEach(([x, yy], i) => (i ? h.lineTo(x, yy) : h.moveTo(x, yy))); h.stroke(); }
+    // invert the cutting into depth: white cut -> dark (low) in the height map
+    const hd = h.getImageData(0, 0, W, H), cd = cb.getImageData(0, 0, W, H);
+    for (let i = 0; i < hd.data.length; i += 4) {
+      const a = cd.data[i + 3] / 255;
+      const v = hd.data[i] * (1 - 0.62 * a);
+      hd.data[i] = hd.data[i + 1] = hd.data[i + 2] = v;
+    }
+    h.putImageData(hd, 0, 0);
+    // colour: a grey limestone, mottled, grime in the cutting and the cracks
+    const col = canvas(W, H), k = col.getContext('2d');
+    k.fillStyle = '#8a8478'; k.fillRect(0, 0, W, H);
+    for (let i = 0; i < 5000; i++) {
+      const t = r(), x = r() * W, yy = r() * H, s = 1 + r() * r() * 30;
+      k.fillStyle = t < 0.5 ? `rgba(60,54,46,${0.02 + 0.05 * r()})` : `rgba(170,164,150,${0.02 + 0.05 * r()})`;
+      k.beginPath(); k.ellipse(x, yy, s, s * (0.3 + r() * 0.7), r() * 3, 0, Math.PI * 2); k.fill();
+    }
+    const g = k.createLinearGradient(0, 0, W, 0);
+    g.addColorStop(0, 'rgba(40,34,28,0.35)'); g.addColorStop(0.3, 'rgba(255,250,240,0.06)'); g.addColorStop(0.7, 'rgba(255,250,240,0.06)'); g.addColorStop(1, 'rgba(40,34,28,0.35)');
+    k.fillStyle = g; k.fillRect(0, 0, W, H);
+    k.globalAlpha = 0.7; k.filter = 'brightness(0.12) sepia(0.4)';
+    k.drawImage(cut, 0, 0);
+    k.filter = 'none'; k.globalAlpha = 1;
+    k.strokeStyle = 'rgba(30,24,20,0.75)'; k.lineWidth = 1.6;
+    for (const pts of cracks) { k.beginPath(); pts.forEach(([x, yy], i) => (i ? k.lineTo(x, yy) : k.moveTo(x, yy))); k.stroke(); }
+    k.strokeStyle = 'rgba(30,24,20,0.7)'; k.lineWidth = 6; k.strokeRect(3, 3, W - 6, H - 6);
+    // roughness: polished down the middle by feet, rough in the cutting
+    const rough = canvas(W, H), q = rough.getContext('2d');
+    q.fillStyle = '#c8c8c8'; q.fillRect(0, 0, W, H);
+    const pg = q.createLinearGradient(0, 0, W, 0);
+    pg.addColorStop(0, 'rgba(0,0,0,0)'); pg.addColorStop(0.5, 'rgba(70,70,70,0.6)'); pg.addColorStop(1, 'rgba(0,0,0,0)');
+    q.globalCompositeOperation = 'multiply'; q.fillStyle = pg; q.fillRect(0, 0, W, H);
+    q.globalCompositeOperation = 'source-over';
+    q.globalAlpha = 0.8; q.drawImage(cut, 0, 0); q.globalAlpha = 1;
+    const map = finish(col, { aniso: 8 }), normal = heightToNormal(hgt, 5), roughness = finish(rough, { srgb: false });
+    for (const t of [map, normal, roughness]) t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+    return { map, normal, roughness };
+  });
+}

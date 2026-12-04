@@ -262,9 +262,36 @@ function corbelGeometry() {
   return g;
 }
 
+// A carved pendant boss where the ribs meet in mid-air: an octagonal
+// moulded crown, an astragal, a bulb cut into eight leaves curling out at
+// their tips, and a small knob and finial.
 function pendantGeometry() {
-  return new THREE.LatheGeometry([[0, -0.9], [0.08, -0.86], [0.12, -0.74], [0.09, -0.62], [0.16, -0.5], [0.22, -0.34], [0.24, -0.18], [0.3, -0.06], [0.34, 0.1], [0, 0.1]]
-    .map(([a, b]) => new THREE.Vector2(a, b)), 16);
+  const prof = [
+    [0, 0.1], [0.34, 0.1], [0.34, 0.04], [0.3, 0], [0.31, -0.03], [0.26, -0.06], [0.2, -0.1], [0.17, -0.14], [0.19, -0.165], [0.19, -0.195], [0.15, -0.22],
+    [0.16, -0.26], [0.21, -0.32], [0.23, -0.39], [0.21, -0.46], [0.16, -0.51], [0.1, -0.545],
+    [0.07, -0.565], [0.09, -0.59], [0.09, -0.615], [0.06, -0.635], [0.05, -0.655], [0.062, -0.685], [0.045, -0.715], [0, -0.735],
+  ].map(([r, y]) => new THREE.Vector2(r, y));
+  const g = new THREE.LatheGeometry(prof, 48);
+  const p = g.attributes.position;
+  const oct = Math.PI / 4;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const a = Math.atan2(x, z);
+    let f = 1;
+    if (y > -0.21) {
+      // the crown and its mouldings cut octagonal
+      const da = ((a % oct) + oct) % oct - oct / 2;
+      f = Math.cos(oct / 2) / Math.cos(da);
+    } else if (y > -0.55) {
+      // eight leaves with a deep groove between, swelling and turning out
+      const t = (-0.22 - y) / 0.33;
+      const lobe = Math.pow(Math.abs(Math.cos(a * 4)), 0.5);
+      f = 0.9 + 0.16 * lobe + 0.12 * lobe * Math.pow(t, 3);
+    }
+    p.setXYZ(i, x * f, y, z * f);
+  }
+  g.computeVertexNormals();
+  return g;
 }
 
 // --------------------------------------------------------- per room

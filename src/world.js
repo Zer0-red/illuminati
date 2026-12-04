@@ -9,6 +9,7 @@ import { place as placeModel } from './models.js';
 import { skullGeometry, skullGeometryLow, boneMaterial } from './sculpt.js';
 import { sweep, sideToward, PROFILES } from './archi.js';
 import { buildCeiling } from './ceilings.js';
+import { ledgerStone } from './textures.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -26,7 +27,7 @@ export const ROOMS = {
   archive: { name: 'The Counting House', x0: 8, x1: 20, z0: -7, z1: 5, h: 5.5, floor: 'dalle', floorTile: 3, wall: 'panel', wallTile: 1.6, restricted: true, fog: 0.04 },
   vault: { name: 'The Vault', x0: 20, x1: 24, z0: -4, z1: 2, h: 3.6, floor: 'dalle', floorTile: 3, wall: 'vaultSteel', restricted: true, fog: 0.03 },
   sanctum: { name: 'The Sanctum of the Eye', x0: -7, x1: 7, z0: -45, z1: -29, h: 12, floor: 'bluestone', floorTile: 3, wall: 'stoneWall', wallTile: 4, ceiling: 'stoneWall', vault: 7.2, restricted: true, fog: 0.05, fogColor: 0x0c0204, haze: 1.6, mist: 0.6, mistHeight: 0.5, mistGlow: 0.1 },
-  crypt: { name: 'The Crypt', x0: 52, x1: 68, z0: -46, z1: -30, h: 4.6, floor: 'flagstone', floorTile: 3, wall: 'stoneWall', wallTile: 3, ceiling: 'stoneWall', vault: 2.8, restricted: true, fog: 0.07, fogColor: 0x020404, haze: 1.4, mist: 0.9, mistHeight: 0.55, mistGlow: 0.1 },
+  crypt: { name: 'The Crypt', x0: 52, x1: 68, z0: -46, z1: -30, h: 4.6, floor: 'flagstone', floorTile: 3, wall: 'stoneWall', wallTile: 3, ceiling: 'stoneWall', vault: 2.8, restricted: true, fog: 0.07, fogColor: 0x020404, haze: 1.4, mist: 0.5, mistHeight: 0.55, mistGlow: 0.1 },
 };
 
 // axis 'z': wall perpendicular to z at z=at, door centred on x=pos.
@@ -923,13 +924,51 @@ function furnishCrypt(ctx) {
     F.sarcophagus(ctx, x, z, ry);
   }
   F.flushPleurants(ctx);
+  // ledger stones let into the floor of the aisles, read from the stair
+  const LEDGERS = [
+    [58, -36, 'arms', ['ICI REPOSE', 'HAUT ET PUISSANT', 'SEIGNEUR ARMAND', 'COMTE DE VAUCLAIR', '1689 \u00b7 1744', 'PRIEZ DIEU', 'POUR SON \u00c2ME']],
+    [62, -36, 'skull', ['CI GIST', 'DAME H\u00c9L\u00c8NE', "D'ORSENNE", '\u00c9POUSE DU COMTE', '1701 \u00b7 1758', 'MEMENTO MORI']],
+    [62, -40, 'eye', ['FRATER', 'OCULUS VIGILANS', 'QUI VIDIT', 'ET TACUIT', 'M \u00b7 DCC \u00b7 LX']],
+    [58, -40, 'skull', ['HIC IACET', 'LUDOVICUS', 'DE VAUCLAIR', '\u00c6TATIS SU\u00c6 XIX', 'MDCCLXI', 'VIGILATE']],
+  ];
+  LEDGERS.forEach(([x, z, emblem, lines], i) => {
+    const t = ledgerStone(lines, emblem, 5 + i);
+    // a darker, damper stone than the faces of the tombs above
+    const mat = new THREE.MeshStandardMaterial({ map: t.map, normalMap: t.normal, roughnessMap: t.roughness, roughness: 1, color: 0xa09a8e, envMapIntensity: 0.3 });
+    mat.normalScale.setScalar(1.2);
+    b.add(new THREE.PlaneGeometry(0.9, 1.9), mat, mtx(x, 0.006, z, -Math.PI / 2, 0, 0));
+  });
   // ossuary shelves: rows of skulls, and between them the long bones stacked
   // ends outward, as in the old charnel houses
   const skulls = [];
-  const bone = P('longbone', () => new THREE.LatheGeometry([
-    [0, 0], [0.02, 0.003], [0.026, 0.016], [0.022, 0.034], [0.013, 0.06], [0.01, 0.2],
-    [0.012, 0.32], [0.02, 0.35], [0.025, 0.368], [0.017, 0.382], [0, 0.386],
-  ].map(([r, y]) => new THREE.Vector2(r, y - 0.193)), 9));
+  // a thigh bone: the shaft, twin knuckles of the knee at one end, the
+  // ball of the hip set out on its neck beside the trochanter at the other
+  const bone = P('longbone2', () => {
+    const shaft = new THREE.LatheGeometry([
+      [0.012, 0.02], [0.019, 0.034], [0.013, 0.07], [0.0105, 0.2], [0.012, 0.3], [0.016, 0.34], [0.015, 0.36],
+    ].map(([r, y]) => new THREE.Vector2(r, y - 0.193)), 10);
+    shaft.scale(1, 1, 0.85);
+    const parts = [shaft];
+    for (const sx of [-1, 1]) {
+      const c = new THREE.SphereGeometry(0.0165, 10, 8);
+      c.scale(1, 1.15, 1.1);
+      c.translate(sx * 0.0125, 0.02 - 0.193, 0.003);
+      parts.push(c);
+    }
+    const head = new THREE.SphereGeometry(0.02, 10, 8);
+    head.translate(0.017, 0.378 - 0.193, 0);
+    const neck = new THREE.CylinderGeometry(0.01, 0.013, 0.035, 8);
+    neck.rotateZ(-0.8);
+    neck.translate(0.009, 0.362 - 0.193, 0);
+    const troch = new THREE.SphereGeometry(0.013, 8, 6);
+    troch.translate(-0.011, 0.36 - 0.193, 0);
+    parts.push(head, neck, troch);
+    return mergeGeometries(parts.map((g) => {
+      const n = g.index ? g.toNonIndexed() : g;
+      for (const k of Object.keys(n.attributes)) if (!['position', 'normal', 'uv'].includes(k)) n.deleteAttribute(k);
+      return n;
+    }));
+  });
   let seed = 7;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   for (const [side, u] of [['w', -33], ['w', -39], ['e', -44]]) {
@@ -941,7 +980,8 @@ function furnishCrypt(ctx) {
       if (lvl === 1) {
         for (let row = 0; row < 4; row++) for (let i = 0; i < 26; i++) {
           const o = -1.12 + i * 0.088 + (row % 2) * 0.044 + (rnd() - 0.5) * 0.02;
-          b.add(bone, m.bone, local(o, 0.76 + lvl * 0.8 + row * 0.046, (rnd() - 0.5) * 0.05, (rnd() - 0.5) * 0.12, Math.PI / 2 + (rnd() - 0.5) * 0.1, (rnd() - 0.5) * 0.08));
+          const flip = rnd() < 0.5 ? Math.PI : 0;
+          b.add(bone, m.bone, local(o, 0.76 + lvl * 0.8 + row * 0.046, (rnd() - 0.5) * 0.05, (rnd() - 0.5) * 0.12, Math.PI / 2 + flip + (rnd() - 0.5) * 0.1, (rnd() - 0.5) * 0.08));
         }
       } else {
         for (let i = 0; i < 9; i++) {

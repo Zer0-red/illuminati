@@ -51,7 +51,7 @@ export function materials() {
     dalle: pbr('floor_tiles_02', { color: 0x8a8274, envMapIntensity: 0.45, normalScale: 1.1 }, { map: stoneF.map, normalMap: stoneF.normal, roughness: 0.8 }),
     // Belgian bluestone in metre squares, honed, under the Sanctum's rite
     bluestone: pbr('large_floor_tiles_02', { color: 0x9a989c, envMapIntensity: 0.55, normalScale: 1.0 }, { map: stoneF.map, normalMap: stoneF.normal, roughness: 0.7 }),
-    flagstone: pbr('monastery_stone_floor', { color: 0x8a8078, envMapIntensity: 0.4, normalScale: 1.4 }, { map: stoneF.map, normalMap: stoneF.normal, roughness: 0.85 }),
+    flagstone: pbr('monastery_stone_floor', { color: 0x8a8078, envMapIntensity: 0.4, normalScale: 2.2 }, { map: stoneF.map, normalMap: stoneF.normal, roughness: 0.85 }),
     // dressed limestone for the piers, ribs and arches below ground
     ashlar: pbr('large_sandstone_blocks_01', { color: 0x9a9184, envMapIntensity: 0.3, normalScale: 1.3 }, { color: 0x7a7068, roughness: 0.9 }),
     stoneWall: pbr('castle_wall_slates', { color: 0x9a928c, roughness: 2.4, envMapIntensity: 0.3, normalScale: 1.5 }, { map: stoneW.map, normalMap: stoneW.normal, roughness: 0.9 }),
@@ -131,7 +131,7 @@ export function materials() {
   M.marble = soften(M.marble, 0.6);
   // stone that has depth: the relief of the joints, marched per pixel
   parallax(M.stoneWall, { depth: 0.028 });
-  parallax(M.flagstone, { depth: 0.02 });
+  parallax(M.flagstone, { depth: 0.03 });
   parallax(M.ashlar, { depth: 0.014 });
   parallax(M.brick, { depth: 0.022, lo: 0.01, hi: 0.12 });
   return M;
