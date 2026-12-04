@@ -12,6 +12,7 @@ import { FloorReflection } from './reflect.js';
 import { LightManager } from './lights.js';
 import { Player, CameraRig, Input } from './player.js';
 import { NPCManager } from './npcs.js';
+import { setDissolve } from './characters.js';
 import { AudioEngine } from './audio.js';
 import { createComposer } from './postfx.js';
 import { createDust } from './dust.js';
@@ -1239,6 +1240,22 @@ class Game {
         c.material = mirror;
       });
     }
+    // compile the figures' dissolve variants now, so the first guest the
+    // camera backs into does not stall the frame while its shaders build:
+    // stand-ins wearing each variant, lit as the château is, compiled into
+    // the scene pass's own float target (drawn to the canvas they would
+    // build the tone-mapped variants the game never uses)
+    const figures = [this.player.char, ...this.npcs.all.map((n) => n.char)];
+    const warm = new THREE.Scene();
+    for (const c of figures) {
+      setDissolve(c, 0.5);
+      c.root.traverse((o) => { if (o.isMesh && !o.isInstancedMesh && o.material) warm.add(new THREE.Mesh(o.geometry, o.material)); });
+    }
+    const rt = this.renderer.getRenderTarget();
+    this.renderer.setRenderTarget(this.post.composer.readBuffer);
+    this.renderer.compile(warm, this.camera, this.scene);
+    this.renderer.setRenderTarget(rt);
+    for (const c of figures) setDissolve(c, 1);
   }
 
   // Slow camera drift through the ballroom behind the title screens.
@@ -1448,8 +1465,21 @@ class Game {
         if (talk) block = dx * dx + dz * dz < 0.5 || (foc && t > 0 && t < 0.9 && ex * ex + ez * ez < 0.42 * 0.42);
         else block = dx * dx + dz * dz < 0.3 || (t > 0 && t < 0.8 && dx * dx + dz * dz < 2.2 * 2.2 && ex * ex + ez * ez < 0.32 * 0.32);
       }
-      if (block && n.char.root.visible) { n.char.root.visible = false; n.camHidden = true; }
-      else if (!block && n.camHidden) { n.char.root.visible = true; n.camHidden = false; }
+      // dissolve out over a fifth of a second, back in a little slower;
+      // sentinels have their room visibility reset every frame, so only
+      // a figure we hid ourselves counts as one that would be drawn
+      const shown = n.char.root.visible || (n.camHidden && !this.npcs.sentinels.includes(n));
+      if (!shown) {
+        n.camFade = block ? 0 : 1;
+        n.camHidden = false;
+        setDissolve(n.char, 1);
+        continue;
+      }
+      const f = n.camFade ?? 1;
+      n.camFade = block ? Math.max(0, f - dt * 5) : Math.min(1, f + dt * 3.5);
+      n.char.root.visible = n.camFade > 0.02;
+      n.camHidden = !n.char.root.visible;
+      setDissolve(n.char, n.camFade);
     }
     if (this.rig.fovChanged) {
       this.rig.fovChanged = false;

@@ -1502,6 +1502,51 @@ function swayMaterial(base, u) {
   return m;
 }
 
+// A figure that steps in front of the lens dissolves through an ordered
+// 4x4 dither rather than vanishing in a single frame. Each character gets
+// its own copies of its materials, sharing one uDissolve uniform; the copies
+// compile to the same programs as their originals plus the discard, so a
+// second dissolving guest costs nothing new.
+const DITHER = /* glsl */ `
+  uniform float uDissolve;
+  float ditherBayer2(vec2 a) { a = floor(a); return fract(dot(a, vec2(0.5, a.y * 0.75))); }
+  void main() {
+    if (ditherBayer2(0.5 * gl_FragCoord.xy) * 0.25 + ditherBayer2(gl_FragCoord.xy) >= uDissolve) discard;`;
+
+function ditherClone(orig, u) {
+  const m = orig.clone();
+  const hook = orig.onBeforeCompile, key = orig.customProgramCacheKey();
+  m.onBeforeCompile = (sh, r) => {
+    hook.call(orig, sh, r);
+    sh.uniforms.uDissolve = u;
+    sh.fragmentShader = sh.fragmentShader.replace('void main() {', DITHER);
+  };
+  m.customProgramCacheKey = () => key + '|dither';
+  return m;
+}
+
+// f = 1: drawn as usual on the shared materials; below 1, that fraction of
+// the figure's pixels survives.
+export function setDissolve(ch, f) {
+  const d = (ch.dissolve ||= { u: { value: 1 }, on: false, saved: new Map(), mats: new Map() });
+  d.u.value = f;
+  const want = f < 0.999;
+  if (want === d.on) return;
+  d.on = want;
+  if (!want) {
+    for (const [o, m] of d.saved) o.material = m;
+    d.saved.clear();
+    return;
+  }
+  ch.root.traverse((o) => {
+    if (!o.isMesh || !o.material || Array.isArray(o.material) || o.material.isShaderMaterial) return;
+    let m = d.mats.get(o.material);
+    if (!m) d.mats.set(o.material, (m = ditherClone(o.material, d.u)));
+    d.saved.set(o, o.material);
+    o.material = m;
+  });
+}
+
 // ---------------------------------------------------------------- assembly
 
 const bakeCache = new Map();

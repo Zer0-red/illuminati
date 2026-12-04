@@ -1,6 +1,6 @@
 // Input handling, the player's body and the third-person camera.
 import * as THREE from 'three';
-import { createCharacter } from './characters.js';
+import { createCharacter, setDissolve } from './characters.js';
 import { Gait } from './gait.js';
 import { moveCircle, raycastOccluders } from './collision.js';
 import { clamp, damp, dampAngle, wrapAngle } from './util.js';
@@ -232,9 +232,12 @@ export class CameraRig {
     this.pos.copy(from).addScaledVector(dir, this.curDist);
     // pushed in by a wall, the camera cranes up to look over the hat
     if (!this.focus) this.pos.y += clamp(1 - this.curDist / this.dist, 0, 1) * 0.45 * (1 - this.blend);
-    // a camera crowded against the player's head sees past them
-    const show = this.curDist > (this.focus ? 0.95 : 0.6);
-    if (player.char.root.visible !== show) player.char.root.visible = show;
+    // a camera crowded against the player's head sees past them, the
+    // figure thinning out through the dither as the lens closes in
+    const lo = this.focus ? 0.9 : 0.5;
+    const fade = clamp((this.curDist - lo) / 0.3, 0, 1);
+    player.char.root.visible = fade > 0.02;
+    setDissolve(player.char, fade);
     // keep beneath the ceiling
     const room = ROOMS[player.room];
     if (room) this.pos.y = clamp(this.pos.y, 0.3, room.h - 0.3);
