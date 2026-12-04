@@ -1218,7 +1218,7 @@ export function stairsDecor(ctx, x, z, ry, { steps = 14, w = 2.2, rise = 0.3, ru
     const str = new THREE.ExtrudeGeometry(shape, { depth: 0.12, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.012, bevelSegments: 2 });
     str.translate(0, 0, -0.06);
     str.rotateY(-Math.PI / 2);
-    at(str, m.panel, ex, 0, 0);
+    at(str, m.darkWood, ex, 0, 0);
     // a gilt fillet along the top of the string
     const fl = Math.hypot(len + 0.12, (len + 0.12) * slope);
     at(new THREE.BoxGeometry(0.15, 0.022, fl), m.oldGold, ex, stringTop((len - 0.12) / 2) + 0.005, (len - 0.12) / 2, -ang);
@@ -1239,6 +1239,35 @@ export function stairsDecor(ctx, x, z, ry, { steps = 14, w = 2.2, rise = 0.3, ru
     at(worldBox(0.32, 0.06, 0.32, 1), m.marbleWhite, ex, ny + 0.03, -0.22);
     at(worldBox(0.28, 0.02, 0.28, 1), m.oldGold, ex, ny - 0.08, -0.22);
     at(FINIAL(), m.gold, ex, ny + 0.06, -0.22);
+    // the spandrel under the flight, panelled as the walls are: a dado of
+    // gilt-framed panels, and raking panels above that follow the stair
+    const fx = sx * (w / 2 + 0.06 + 0.08);
+    const frame = (pts) => {
+      for (let i = 0; i < pts.length; i++) {
+        const [z0, y0] = pts[i], [z1, y1] = pts[(i + 1) % pts.length];
+        at(new THREE.BoxGeometry(0.016, 0.028, Math.hypot(z1 - z0, y1 - y0) + 0.028), m.oldGold, fx, (y0 + y1) / 2, (z0 + z1) / 2, -Math.atan2(y1 - y0, z1 - z0));
+      }
+    };
+    const top = (lz) => stringTop(lz) - 0.24;
+    const reach = (y) => (y + 0.24 - rise - 0.14) / slope; // where top() rises to y
+    const gap = 0.12;
+    // under the first steps, one panel raked to the stair
+    const zs = Math.max(-0.05, reach(0.45)), zd = Math.max(0, reach(1.0));
+    if (zd - gap - zs > 0.15) frame([[zs, 0.2], [zd - gap, 0.2], [zd - gap, top(zd - gap)], [zs, top(zs)]]);
+    const dado = 3, dl = (len - 0.05 - zd - gap * (dado - 1)) / dado;
+    for (let k = 0; k < dado; k++) {
+      const z0 = zd + k * (dl + gap);
+      frame([[z0, 0.2], [z0 + dl, 0.2], [z0 + dl, 0.95], [z0, 0.95]]);
+    }
+    // a moulded rail capping the dado, from where it clears the stair
+    const zr = (1.12 - rise - 0.14) / slope;
+    at(new THREE.BoxGeometry(0.03, 0.045, len + 0.06 - zr), m.oldGold, sx * (w / 2 + 0.06 + 0.085), 1.06, (zr + len + 0.06) / 2);
+    const z0r = reach(1.5), span = len - 0.12 - z0r;
+    const n = Math.max(1, Math.round(span / 1.1)), pl = (span - gap * (n - 1)) / n;
+    for (let k = 0; k < n; k++) {
+      const z0 = z0r + k * (pl + gap), z1 = z0 + pl;
+      frame([[z0, 1.2], [z1, 1.2], [z1, top(z1)], [z0, top(z0)]]);
+    }
   }
   // a velvet rope slung between the newels: the upper floor is closed
   if (rope) {
