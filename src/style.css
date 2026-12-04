@@ -78,6 +78,8 @@ kbd { font-family: var(--caps); font-size: 0.75em; border: 1px solid var(--gold-
 }
 .subtitle { font-style: italic; font-size: 1.35rem; color: var(--ink-dim); margin: 0 0 2.2rem; letter-spacing: 0.06em; }
 .footnote { margin-top: 2rem; font-size: 0.95rem; color: #6a5f52; letter-spacing: 0.08em; }
+.save-info { margin: -0.1rem 0 0.9rem; font-size: 0.98rem; font-style: italic; color: #8a7c66; letter-spacing: 0.04em; }
+#btn-continue[hidden], .save-info[hidden] { display: none; }
 .sigil { width: 150px; height: 150px; overflow: visible; }
 .sigil * { fill: none; stroke: var(--gold); stroke-width: 3; }
 .sigil .rays { opacity: 0.5; animation: breathe 5s ease-in-out infinite; transform-origin: 100px 112px; }

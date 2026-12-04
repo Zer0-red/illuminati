@@ -44,6 +44,9 @@ const MURMURS = [
   '"The portraits in the Gallery. Have you noticed? The eyes are always a little too bright."',
 ];
 
+// One autosave slot: the whole story state plus where the player stood.
+const SAVE_KEY = 'ordo-save-v1';
+
 function freshState() {
   return {
     background: null,
@@ -234,11 +237,29 @@ class Game {
       this.audio.sfx('gong');
       this.showCreate();
     });
+    const save = this.readSave();
+    if (save) {
+      const cont = $('btn-continue'), info = $('save-info');
+      cont.hidden = false;
+      info.hidden = false;
+      const bg = BACKGROUNDS[save.state.background];
+      const mins = Math.max(1, Math.round((save.elapsed || 0) / 60000));
+      info.textContent = `${bg ? bg.name : ''} · ${ROOMS[save.room] ? ROOMS[save.room].name : ''} · ${save.state.clues.length} ${save.state.clues.length === 1 ? 'clue' : 'clues'} · ${mins} min`;
+      const begin = $('btn-begin');
+      begin.textContent = 'Begin Anew';
+      begin.classList.add('ghost');
+      cont.addEventListener('click', () => {
+        this.audio.init();
+        this.audio.mix({ ambient: 0.5, waltz: 0, chant: 0, crypt: 0, tension: 0 });
+        this.audio.sfx('gong');
+        this.continueGame(save);
+      });
+    }
     $('btn-create').addEventListener('click', () => this.finishCreate());
     $('btn-enter').addEventListener('click', () => this.enterChateau());
     $('btn-resume').addEventListener('click', () => this.setPaused(false));
     $('btn-journal').addEventListener('click', () => { this.setPaused(false); this.openJournal(); });
-    $('btn-restart').addEventListener('click', () => location.reload());
+    $('btn-restart').addEventListener('click', () => { this.clearSave(); location.reload(); });
     const qBtn = $('btn-quality');
     const showQ = () => { qBtn.textContent = `Graphics: ${this.post.quality === 'high' ? 'High' : 'Balanced'}`; };
     showQ();
@@ -249,7 +270,10 @@ class Game {
       try { localStorage.setItem('ordo-quality', this.post.quality); } catch { /* private mode */ }
       showQ();
     });
-    $('btn-again').addEventListener('click', () => location.reload());
+    $('btn-again').addEventListener('click', () => { this.clearSave(); location.reload(); });
+    // the night is kept when the tab is put away or closed
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.saveGame(); });
+    addEventListener('pagehide', () => this.saveGame());
     $('volume').addEventListener('input', (e) => { if (this.audio.master) this.audio.master.gain.value = Number(e.target.value); });
   }
 
@@ -334,6 +358,71 @@ class Game {
     this.inScene = false;
     this.ui.showLocation(ROOMS.foyer.name);
     this.startDialogue('majordomo', this.npcs.named.majordomo);
+  }
+
+  // ------------------------------------------------------------ saving
+
+  readSave() {
+    try {
+      const s = JSON.parse(localStorage.getItem(SAVE_KEY));
+      return s && s.v === 1 && s.state && BACKGROUNDS[s.state.background] && ROOMS[s.room] ? s : null;
+    } catch {
+      return null;
+    }
+  }
+
+  clearSave() {
+    try { localStorage.removeItem(SAVE_KEY); } catch { /* private mode */ }
+  }
+
+  // Only in free play, between scenes, and never once the last act has
+  // begun below the château: a reload lands somewhere the story can go on.
+  saveGame() {
+    if (this.ended || this.mode !== 'play' || this.inScene || this.dlg || !this.state.background) return;
+    if (!this.flag('intro_done') || this.flag('elise_freed') || this.flag('gm_coming')) return;
+    const p = this.player;
+    const data = { v: 1, state: this.state, pos: [p.pos.x, p.pos.z], facing: p.facing, yaw: this.rig.yaw, room: p.room, visited: [...(this.visited || [])], elapsed: performance.now() - this.startTime, at: Date.now() };
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch { /* full or private */ }
+    this.saveTimer = 0;
+  }
+
+  // what the story has already done to the house
+  restoreWorld() {
+    if (this.flag('sanctum_admitted')) this.world.openDoor(this.world.sanctumDoor);
+    if (this.flag('vault_open')) this.world.openDoor(this.world.vaultDoor);
+    if (this.flag('warden_moved')) this.moveWarden();
+    if (this.hasItem('ledger')) {
+      this.loot.ledger.visible = false;
+      this.loot.key.visible = false;
+    }
+  }
+
+  async continueGame(save) {
+    this.state = { ...freshState(), ...save.state };
+    this.screen(null);
+    this.ui.fade(true);
+    const R = ROOMS[save.room];
+    this.ui.card(`<span class="big">Château de Vauclair</span>${R.name}. The Masque goes on.`);
+    this.ui.show('hud');
+    this.mode = 'scene';
+    this.inScene = true;
+    this.startTime = performance.now() - (save.elapsed || 0);
+    this.visited = new Set(save.visited || []);
+    this.restoreWorld();
+    this.player.teleport(save.pos[0], save.pos[1], save.facing || 0);
+    this.rig.yaw = save.yaw ?? save.facing ?? 0;
+    this.rig.pitch = 0.15;
+    this.updateRoom(true);
+    this.refreshObjective();
+    await sleep(3000);
+    this.ui.card(null);
+    await sleep(800);
+    this.ui.fade(false);
+    await sleep(1200);
+    this.inScene = false;
+    this.mode = 'play';
+    this.input.wantLock = true;
+    this.ui.showLocation(R.name);
   }
 
   // ------------------------------------------------------------ state api
@@ -532,17 +621,23 @@ class Game {
     }
     if (id === 'warden' && this.flag('sanctum_admitted') && !this.flag('warden_moved')) {
       this.setFlag('warden_moved');
-      const w = this.npcs.named.warden;
-      w.pos.set(-2.5, 0, -27.4);
-      w.facing = Math.PI / 2;
-      w.baseFacing = w.facing;
-      w.sync();
+      this.moveWarden();
     }
     if (id === 'elise' && this.flag('elise_freed') && !this.flag('gm_coming')) {
       this.setFlag('gm_coming');
       this.gmArrival();
     }
     if (this.mode === 'play') this.input.wantLock = true;
+    setTimeout(() => this.saveGame(), 1500);
+  }
+
+  // having let the guest through, the Warden stands aside from the doors
+  moveWarden() {
+    const w = this.npcs.named.warden;
+    w.pos.set(-2.5, 0, -27.4);
+    w.facing = Math.PI / 2;
+    w.baseFacing = w.facing;
+    w.sync();
   }
 
   // ------------------------------------------------------------ overlays
@@ -975,6 +1070,7 @@ class Game {
   async ending(id) {
     if (this.ended) return;
     this.ended = true;
+    this.clearSave();
     if (this.dlg) {
       this.dlg = null;
       this.ui.show('dialogue', false);
@@ -1225,6 +1321,7 @@ class Game {
       this.lastRoom = room;
       const R = ROOMS[room];
       if (changed) {
+        this.saveGame();
         const restricted = R.restricted && !(room === 'sanctum' && this.flag('sanctum_admitted'));
         // (not over a conversation: the name can wait for the next room)
         if (this.mode !== 'dialogue') this.ui.showLocation(R.name, restricted ? 'Private — guests are not permitted here' : '');
@@ -1255,6 +1352,7 @@ class Game {
   update(dt) {
     const input = this.input;
     const playing = this.mode === 'play';
+    if (playing && (this.saveTimer = (this.saveTimer || 0) + dt) > 45) this.saveGame();
     this.rig.handleInput(input, dt, playing);
     this.player.update(dt, input, this.rig.yaw, playing, this.rig.pitch);
 
