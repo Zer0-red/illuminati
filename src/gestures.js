@@ -74,3 +74,81 @@ export function coinTrick(npc) {
     },
   };
 }
+
+// Hands for a guest in conversation. While they listen the hands rest
+// together at the waist, as the other guests' are folded; when it is their
+// turn the right hand comes up and talks: an open palm offered to the
+// others, the edge of the hand beating out the stressed words, a turn of
+// the wrist out to the side. It sinks back when the talk passes on.
+const P = (at, pole, dir, up) => ({ at, pole, dir, up });
+const TALK = {
+  robe: {
+    rest: [
+      P(V(-0.05, 1.03, 0.25), V(-0.8, -0.3, -0.6), V(0.85, -0.25, 0.25), V(0, 1, 0.2)),
+      P(V(0.05, 1.042, 0.26), V(0.8, -0.3, -0.6), V(-0.85, -0.25, 0.25), V(0, 1, 0.6)),
+    ],
+    talk: [
+      P(V(-0.15, 1.16, 0.42), V(-0.7, -1, -0.3), V(-0.2, 0.1, 1), V(-0.3, -1, 0)),
+      P(V(-0.1, 1.24, 0.41), V(-0.6, -1, -0.2), V(0.1, 0.45, 1), V(-1, 0.2, 0)),
+      P(V(-0.29, 1.15, 0.36), V(-0.4, -1, -0.5), V(-0.8, 0.15, 0.6), V(0.1, -1, 0.2)),
+      P(V(-0.06, 1.2, 0.38), V(-0.7, -1, -0.1), V(0.45, 0.2, 0.9), V(-0.2, -1, 0.1)),
+    ],
+  },
+  gown: {
+    rest: [
+      P(V(-0.065, 1.001, 0.165), V(-0.8, -0.3, -0.6), V(0.7, -0.35, 0.55), V(-0.2, 1, 0.5)),
+      P(V(0.065, 1.009, 0.165), V(0.8, -0.3, -0.6), V(-0.7, -0.35, 0.55), V(0.2, 1, 0.5)),
+    ],
+    talk: [
+      P(V(-0.13, 1.15, 0.33), V(-0.7, -1, -0.3), V(-0.15, 0.15, 1), V(-0.3, -1, 0)),
+      P(V(-0.08, 1.24, 0.3), V(-0.6, -1, -0.2), V(0.1, 0.5, 1), V(-1, 0.2, 0)),
+      P(V(-0.25, 1.15, 0.25), V(-0.4, -1, -0.5), V(-0.8, 0.2, 0.6), V(0.1, -1, 0.2)),
+      P(V(-0.04, 1.27, 0.24), V(-0.7, -1, -0.1), V(0.3, 0.6, 0.7), V(-0.3, -0.8, 0.4)),
+    ],
+  },
+};
+const OUT = V(-1, 0, 0);
+const ease = (x) => x * x * (3 - 2 * x);
+
+export function talkingHands(npc) {
+  const ch = npc.char, o = ch.opts;
+  const arms = reachingArms(ch, { white: o.mask === 'bauta' && o.headwear === 'tricorn' });
+  for (const a of arms) for (const k of ['upper', 'fore', 'elbow', 'hand']) a[k].traverse((m) => { m.userData.inMirror = true; });
+  const set = TALK[o.build === 'gown' ? 'gown' : 'robe'];
+  const clone = (p) => P(p.at.clone(), p.pole.clone(), p.dir.clone(), p.up.clone());
+  // the gesture the hand is moving toward, and where it has got to
+  const cur = clone(set.talk[0]), out = clone(set.rest[0]);
+  let w = 0, last = null, next = 0, pose = set.talk[0], seed = npc.phase * 7.13;
+  const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
+  for (let i = 0; i < 2; i++) reachArm(arms[i], set.rest[i].at, set.rest[i].pole, set.rest[i].dir, set.rest[i].up);
+  return {
+    update(t) {
+      const dt = last === null ? 0 : Math.min(0.1, Math.max(0, t - last));
+      last = t;
+      const cl = npc.cluster, speaking = !!cl && cl.members[cl.speaker] === npc;
+      const target = speaking ? 1 : 0;
+      w += (target - w) * (1 - Math.exp(-dt * (speaking ? 2.2 : 3)));
+      if (w < 0.002 && !speaking) {
+        if (w > 0) { w = 0; reachArm(arms[0], set.rest[0].at, set.rest[0].pole, set.rest[0].dir, set.rest[0].up); }
+        return;
+      }
+      if (t > next) {
+        // a new phrase: another gesture, sometimes held a while
+        pose = set.talk[Math.floor(rnd() * set.talk.length)];
+        next = t + 0.8 + rnd() * 1.8;
+      }
+      const k = 1 - Math.exp(-dt * 4.5);
+      cur.at.lerp(pose.at, k); cur.pole.lerp(pose.pole, k); cur.dir.lerp(pose.dir, k); cur.up.lerp(pose.up, k);
+      const e = ease(Math.min(1, w)), r = set.rest[0];
+      out.at.lerpVectors(r.at, cur.at, e);
+      // the hand drops a little on each stressed word, with the nod
+      out.at.y -= (npc.nod || 0) * 0.45 * e;
+      out.at.x += Math.sin(t * 1.1 + npc.phase) * 0.012 * e;
+      out.pole.lerpVectors(r.pole, cur.pole, e);
+      out.dir.lerpVectors(r.dir, cur.dir, e);
+      // the wrist turns over through thumb-up rather than through itself
+      out.up.lerpVectors(r.up, cur.up, e).addScaledVector(OUT, Math.sin(Math.PI * e) * 0.9);
+      reachArm(arms[0], out.at, out.pole, out.dir, out.up);
+    },
+  };
+}

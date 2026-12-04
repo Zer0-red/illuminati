@@ -8,7 +8,7 @@ import { shroud, strap } from './shroud.js';
 import { lilies } from './flora.js';
 import { seatMusician } from './quartet.js';
 import { rigCouple, holdHands } from './hold.js';
-import { coinTrick } from './gestures.js';
+import { coinTrick, talkingHands } from './gestures.js';
 import { damp, dampAngle, wrapAngle, mulberry32 } from './util.js';
 
 const clampAbs = (x, m) => Math.max(-m, Math.min(m, x));
@@ -145,9 +145,12 @@ export class NPCManager {
       for (let i = 0; i < n; i++) {
         const a = (i / n) * Math.PI * 2 + r();
         const x = cx + Math.cos(a) * 0.85, z = cz + Math.sin(a) * 0.85;
-        const g = this.add(this.randomGuest(r), { x, z, facing: face(x, z, cx, cz), room: 'ballroom' });
+        // one or two in each group talk with their hands
+        const talker = i < Math.max(1, n - 1);
+        const g = this.add(this.randomGuest(r, talker ? { fold: false } : {}), { x, z, facing: face(x, z, cx, cz), room: 'ballroom' });
         g.cluster = cl;
         cl.members.push(g);
+        if (talker) g.play = talkingHands(g);
         if (r() < 0.45) this.giveGoblet(g, ['brass_goblet_01', 'brass_goblet_02', 'brass_goblet_03'][i % 3]);
       }
       this.clusters.push(cl);

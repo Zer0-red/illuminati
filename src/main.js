@@ -204,7 +204,7 @@ class Game {
         else o.layers.enable(layers[id]);
         // the floor's reflection is soft and small: eyes, buttons, gloved
         // hands, chessmen and teacups are lost in it, so it goes without them
-        if (r < 0.1) this.mirror.hidden.push(o);
+        if (r < 0.1 && !o.userData.inMirror) this.mirror.hidden.push(o);
       });
     }
     this.scene.traverse((o) => { if (o.isMesh && o.layers.mask === 1) o.layers.enableAll(); });
