@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { createCharacter } from './characters.js';
 import { cloneModel } from './models.js';
 import { moveCircle, sightBlocked } from './collision.js';
-import { findPath, roomAt, ROOMS } from './world.js';
+import { findPath, roomAt, ROOMS, BIER } from './world.js';
+import { shroud } from './shroud.js';
 import { damp, dampAngle, wrapAngle, mulberry32 } from './util.js';
 
 const clampAbs = (x, m) => Math.max(-m, Math.min(m, x));
@@ -235,24 +236,50 @@ export class NPCManager {
     elise.char.root.quaternion.setFromRotationMatrix(basis);
     elise.char.root.position.set(55.55, 1.07, -42.6);
     elise.char.root.children.forEach((c) => { if (c !== elise.char.body) c.visible = false; });
-    // lying down, the hooped skirt would stand up like a fan: let it fall
-    // flat and narrow, as an unhooped skirt lies on a bier
-    const fall = (y) => 0.3 + 0.7 * Math.min(1, Math.max(0, (y - 0.78) / 0.28)) ** 2;
+    // lying down, the hooped skirt would stand up like a fan: unhooped,
+    // it falls flat and close about the legs, under the sheet
+    const ramp = (y) => Math.min(1, Math.max(0, (y - 0.78) / 0.28)) ** 2;
     elise.char.body.traverse((o) => {
       if (!o.isMesh) return;
       o.geometry.computeBoundingBox();
-      if (o.geometry.boundingBox.min.y > 0.95) return;
+      if (o.geometry.boundingBox.min.y > 1.05) return;
       const g = o.geometry.clone();
       const p = g.attributes.position, n = g.attributes.normal;
       const v = new THREE.Vector3();
       for (let i = 0; i < p.count; i++) {
-        const y = p.getY(i), k = fall(y), w = 0.5 + 0.5 * Math.sqrt(k);
+        const y = p.getY(i), r = ramp(y), k = 0.22 + 0.78 * r, w = 0.36 + 0.64 * r;
         p.setXYZ(i, p.getX(i) * w, y, p.getZ(i) * k);
         if (n) n.setXYZ(i, ...v.set(n.getX(i) / w, n.getY(i), n.getZ(i) / k).normalize().toArray());
       }
       o.geometry = g;
     });
     elise.lying = true;
+    // let her shoulders and head rest on the pall rather than float over it
+    {
+      const root = elise.char.root, v = new THREE.Vector3();
+      root.updateWorldMatrix(true, true);
+      let low = Infinity;
+      elise.char.body.traverse((o) => {
+        if (!o.isMesh || !o.visible) return;
+        const p = o.geometry.attributes.position;
+        for (let i = 0; i < p.count; i += 3) {
+          v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld);
+          if (v.x > root.position.x + 1.15) low = Math.min(low, v.y);
+        }
+      });
+      if (low < Infinity) root.position.y += BIER.top + 0.008 - low;
+    }
+    // a linen sheet drawn up to her waist, her hands folded on its hem;
+    // the pall overhangs the black marble by 6 cm at the foot, 8.5 at the sides
+    const sheet = shroud(elise.char.body, {
+      x0: BIER.x - BIER.len / 2 - 0.06, x1: elise.char.root.position.x + 0.99,
+      z0: BIER.z, w: BIER.wid / 2 + 0.095, top: BIER.top,
+      // the sleeves and gloves, and what is sewn on above the waist
+      skip: (o) => o.geometry.boundingBox && o.geometry.boundingBox.min.y > 0.96,
+      // her toes, standing up under the linen
+      feet: [-1, 1].map((s) => ({ x: elise.char.root.position.x + 0.05, z: BIER.z + s * 0.07, y: BIER.top + 0.2 })),
+    });
+    (this.roomGroups.crypt || this.scene).add(sheet);
 
     const gm = this.add({ build: 'robe', robe: 0x5c0408, mask: 'gm', headwear: 'hood', hoodColor: 0x5c0408, trim: 0xc59a42, trimMetal: true, halo: true, staff: 'gold', scale: 1.06 }, { id: 'gm', name: 'The Grand Master', x: 65.5, z: -27.5, facing: Math.PI, room: 'crypt', watcher: false, kind: 'escort' });
     gm.char.root.visible = false;
