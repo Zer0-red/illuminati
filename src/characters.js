@@ -1790,6 +1790,11 @@ export function createCharacter(opts = {}) {
       g.computeVertexNormals();
       return g;
     });
+    // ...but the denser part of each plume still writes depth, so the depth
+    // of field keeps it as sharp as the face it crowns
+    const fd = cached(matCache, 'featherDepth', () => new THREE.MeshBasicMaterial({
+      map: featherTexture(), alphaTest: 0.22, colorWrite: false, side: THREE.DoubleSide,
+    }));
     const rand = mulberry32(77);
     const plumes = [
       // [spread, tilt back, scale]
@@ -1802,6 +1807,11 @@ export function createCharacter(opts = {}) {
       f.scale.setScalar(sc * (0.92 + rand() * 0.12));
       f.renderOrder = 2;
       head.add(f);
+      const d = new THREE.Mesh(plume, fd);
+      d.position.copy(f.position);
+      d.rotation.copy(f.rotation);
+      d.scale.copy(f.scale);
+      head.add(d);
     }
   }
   if (o.mask === 'plague') {

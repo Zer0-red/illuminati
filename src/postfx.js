@@ -9,7 +9,6 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
-import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { VOL_LIGHTS, VOL_SHAFTS } from './lights.js';
 
@@ -210,9 +209,92 @@ class VolumePass extends Pass {
     const u = this.material.uniforms;
     u.tDiffuse.value = readBuffer.texture;
     u.tDepth.value = readBuffer.depthTexture;
+    // the scene's depth, for the passes after this one
+    this.sceneDepth = readBuffer.depthTexture;
     u.projInv.value.copy(this.camera.projectionMatrixInverse);
     u.camWorld.value.copy(this.camera.matrixWorld);
     u.camPos.value.setFromMatrixPosition(this.camera.matrixWorld);
+    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
+    this.quad.render(renderer);
+  }
+}
+
+// Depth of field for close-ups. A gather over a golden-angle disc in which
+// each sample counts only if its own circle of confusion reaches this pixel,
+// so a blurred background never drags in the sharp figure in front of it
+// (no bright rim round the speaker), and a sample behind this pixel may blur
+// no more than this pixel does, so the background cannot smear over a sharp
+// edge either. Out-of-focus foreground still spreads over what is behind it.
+class DofPass extends Pass {
+  constructor(camera) {
+    super();
+    this.camera = camera;
+    this.depth = null;
+    this.material = new THREE.ShaderMaterial({
+      uniforms: {
+        tDiffuse: { value: null },
+        tDepth: { value: null },
+        near: { value: 0.1 },
+        far: { value: 100 },
+        focus: { value: 2.5 },
+        strength: { value: 1.4 },
+        maxCoc: { value: 9 },
+        texel: { value: new THREE.Vector2() },
+      },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D tDiffuse, tDepth;
+        uniform float near, far, focus, strength, maxCoc;
+        uniform vec2 texel;
+        varying vec2 vUv;
+        #define TAPS 56
+        float dist(vec2 uv) {
+          float d = texture2D(tDepth, uv).x;
+          return near * far / (far - d * (far - near));
+        }
+        // circle of confusion in pixels, from the thin-lens falloff
+        float coc(float z) { return min(maxCoc, maxCoc * strength * abs(z - focus) / max(z, 1e-3)); }
+        void main() {
+          float z0 = dist(vUv);
+          float c0 = coc(z0);
+          vec3 acc = texture2D(tDiffuse, vUv).rgb;
+          float wsum = 1.0;
+          for (int i = 0; i < TAPS; i++) {
+            float f = (float(i) + 0.5) / float(TAPS);
+            float r = sqrt(f) * maxCoc;
+            float a = float(i) * 2.39996323;
+            vec2 uv = vUv + vec2(cos(a), sin(a)) * r * texel;
+            float zs = dist(uv);
+            float cs = coc(zs);
+            if (zs > z0) cs = min(cs, c0);
+            float w = smoothstep(r - 1.0, r + 0.5, cs);
+            acc += texture2D(tDiffuse, uv).rgb * w;
+            wsum += w;
+          }
+          gl_FragColor = vec4(acc / wsum, 1.0);
+        }
+      `,
+      depthTest: false,
+      depthWrite: false,
+    });
+    this.quad = new FullScreenQuad(this.material);
+  }
+
+  setSize(w, h) {
+    this.material.uniforms.texel.value.set(1 / w, 1 / h);
+    // the blur scales with the image, ~9 px at 720 lines
+    this.material.uniforms.maxCoc.value = Math.max(4, Math.round(h / 80));
+  }
+
+  render(renderer, writeBuffer, readBuffer) {
+    const u = this.material.uniforms;
+    u.tDiffuse.value = readBuffer.texture;
+    u.tDepth.value = this.depth;
+    u.near.value = this.camera.near;
+    u.far.value = this.camera.far;
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
     this.quad.render(renderer);
   }
@@ -296,9 +378,13 @@ export function createComposer(renderer, scene, camera, quality = 'high', volume
   ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
   ao.enabled = quality === 'high';
   composer.addPass(ao);
-  const dof = new BokehPass(scene, camera, { focus: 2.5, aperture: 0.004, maxblur: 0.008 });
+  const dof = new DofPass(camera);
   dof.enabled = false;
   composer.addPass(dof);
+  // the DoF reads the depth the scene was rendered with, which the volume
+  // pass picks up from whichever buffer the scene went into
+  const volRender = vol.render.bind(vol);
+  vol.render = (r, w, rd, ...rest) => { volRender(r, w, rd, ...rest); dof.depth = vol.sceneDepth; };
   const bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.6, 0.5, 0.9);
   // halation: the wider the glow, the warmer and redder it runs, as light
   // scatters back through the film base
@@ -325,7 +411,7 @@ export function createComposer(renderer, scene, camera, quality = 'high', volume
     focusOn(dist) {
       const on = this.quality === 'high' && dist > 0;
       dof.enabled = on;
-      if (on) dof.uniforms.focus.value += (dist - dof.uniforms.focus.value) * 0.2;
+      if (on) dof.material.uniforms.focus.value += (dist - dof.material.uniforms.focus.value) * 0.2;
     },
     setQuality(q) {
       this.quality = q;
