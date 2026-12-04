@@ -287,7 +287,7 @@ export const DIALOGUES = {
     nodes: {
       greet: {
         speaker: 'The Lady in Feathers',
-        text: 'She regards you through a crest of white plumes, a glass of something dark untouched in her gloved hand. "You walk like someone looking for a door, darling. Out — or in?"',
+        text: 'She regards you through a crest of white plumes, a goblet of something dark untouched in her gloved hands. "You walk like someone looking for a door, darling. Out — or in?"',
         options: [
           { text: '"I\'m looking for someone. A woman who came here three nights ago."', next: 'probe' },
           { text: '"Who are you?"', next: 'who', cond: (g) => !g.flag('lady_who') },

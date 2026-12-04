@@ -1289,6 +1289,20 @@ class Game {
     if (this.dlg && this.dlg.npc) this.rig.focus = this.focusPoint(this.dlg.npc);
     if (this.sceneFocus) this.rig.focus = this.sceneFocus.headWorld();
     this.rig.update(dt, this.player);
+    // in conversation the same lamp turns to the speaker: a warm key from
+    // over the camera's shoulder, so a face turned from the candles still
+    // reads, and the folds of a black cloak catch some light
+    const kb = this.rig.blend, kf = this.rig.focus;
+    if (kf && kb > 0.001) {
+      const to = this._keyDir || (this._keyDir = new THREE.Vector3());
+      to.copy(this.camera.position).sub(kf);
+      to.y = 0;
+      to.normalize();
+      this.playerLight.position.lerp(to.multiplyScalar(1.5).add(kf).setY(kf.y + 0.6), kb);
+      this.playerLight.target.position.lerp(to.copy(kf).setY(kf.y - 0.3), kb);
+      this.playerLight.target.updateMatrixWorld();
+    }
+    this.playerLight.intensity = 3.5 + 2.0 * kb;
     // guests standing where the conversation camera sits, or between it and
     // the speaker, step out of shot
     const cam = this.camera.position, foc = this.rig.focus;

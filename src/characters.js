@@ -1779,6 +1779,35 @@ export function createCharacter(opts = {}) {
     body.add(new THREE.Mesh(capeGeometry(cloakSeed), garment));
   }
 
+  // An uncovered head on a robed figure: a white stock round the throat,
+  // and for a scholar the two starched bands of his gown falling from it.
+  if (o.build === 'robe' && o.headwear === 'none') {
+    const lawn = cached(matCache, 'lawn', () => new THREE.MeshPhysicalMaterial({
+      color: 0xd6d0c2, roughness: 0.72, sheen: 0.8, sheenColor: new THREE.Color(0xffffff), sheenRoughness: 0.5, side: THREE.DoubleSide,
+    }));
+    body.add(new THREE.Mesh(geo('stock', () => {
+      const g = new THREE.CylinderGeometry(0.06, 0.07, 0.05, 28, 2, true);
+      g.translate(0, 1.535, 0.004);
+      return g;
+    }), lawn));
+    if (o.bands) {
+      body.add(new THREE.Mesh(geo('bands', () => {
+        const parts = [];
+        for (const side of [-1, 1]) {
+          const g = gridSurface((u, v) => {
+            const y = 1.515 - v * 0.115;
+            const x = side * (0.004 + 0.018 * u + 0.006 * v * u + 0.003 * v);
+            // lying on the cape's front, over the closure
+            const z = capePoint(0, y, 0, 0).z * Math.cos(x * 3) + 0.006 + 0.002 * Math.sin(u * Math.PI);
+            return new THREE.Vector3(x, y, z);
+          }, 4, 12, { uvScale: [0.2, 0.5] });
+          parts.push(g);
+        }
+        return mergeGeometries(parts);
+      }), lawn));
+    }
+  }
+
   // Trim: gilt or coloured edging down the front and around the hem.
   if (o.trim && o.build === 'robe') {
     const tm = o.trimMetal ? m.gold : fabric(o.trim, 'satin');

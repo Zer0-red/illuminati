@@ -209,7 +209,7 @@ export class CameraRig {
       // eyes on the upper third, the shoulders filling the band above the
       // dialogue panel rather than hiding behind it
       const shotLook = this.focus.clone();
-      shotLook.y -= 0.24;
+      shotLook.y -= 0.19;
       const v = shotLook.clone().sub(shot);
       v.y = 0;
       const perp = new THREE.Vector3(v.z, 0, -v.x).normalize();
