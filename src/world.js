@@ -402,6 +402,40 @@ function prop(ctx, id, x, z, ry, size, { y = 0, solid = true, tall = false, node
   return o;
 }
 
+// Re-cover a scanned chair: its pale upholstery (the bright texels of a
+// texture it shares with the carved frame) takes the room's fabric, and the
+// wood keeps its own colour.
+const upholstery = new Map();
+function upholster(obj, color) {
+  if (!obj) return;
+  obj.traverse((o) => {
+    if (!o.isMesh) return;
+    const key = o.material.uuid + '|' + color;
+    if (!upholstery.has(key)) {
+      const m = o.material.clone();
+      const tint = new THREE.Color(color);
+      m.onBeforeCompile = (sh) => {
+        sh.uniforms.uTint = { value: tint };
+        sh.fragmentShader = sh.fragmentShader
+          .replace('#include <common>', '#include <common>\nuniform vec3 uTint;')
+          .replace('#include <map_fragment>', `#include <map_fragment>
+            {
+              // the cloth is pale and grey, the carved wood dark and brown
+              vec3 c = diffuseColor.rgb;
+              float lum = dot(c, vec3(0.299, 0.587, 0.114));
+              float hi = max(c.r, max(c.g, c.b));
+              float sat = (hi - min(c.r, min(c.g, c.b))) / max(hi, 1e-4);
+              float cloth = smoothstep(0.05, 0.12, lum) * smoothstep(0.55, 0.35, sat);
+              diffuseColor.rgb = mix(c, uTint * clamp(lum * 2.6, 0.3, 1.6), cloth);
+            }`);
+      };
+      m.customProgramCacheKey = () => 'upholstered';
+      upholstery.set(key, m);
+    }
+    o.material = upholstery.get(key);
+  });
+}
+
 // A model against a wall: `depth` is how far its centre stands out.
 function wallProp(ctx, R, side, u, depth, id, size, opts) {
   const p = wallPoint(R, side, u, depth);
@@ -536,8 +570,8 @@ function furnishBallroom(ctx) {
   const t = prop(ctx, 'round_wooden_table_01', 7.3, -26.6, 0, { width: 0.95 });
   if (t) {
     placeModel(ctx, 'chess_set', 7.3, topOf(t), -26.6, 0.4, { width: 0.42 });
-    prop(ctx, 'ArmChair_01', 6.2, -26.6, Math.PI / 2, { width: 0.85 });
-    prop(ctx, 'ArmChair_01', 8.4, -26.6, -Math.PI / 2, { width: 0.85 });
+    upholster(prop(ctx, 'ArmChair_01', 6.2, -26.6, Math.PI / 2, { width: 0.85 }), 0x5a1218);
+    upholster(prop(ctx, 'ArmChair_01', 8.4, -26.6, -Math.PI / 2, { width: 0.85 }), 0x5a1218);
   }
 }
 
@@ -618,6 +652,13 @@ function furnishStudy(ctx) {
   // fireplace on the west wall
   const fw = wallPoint(R, 'w', -1);
   F.fireplace(ctx, fw.x, fw.z, fw.ry, { w: 2.4, h: 1.8 });
+  // the old Baron over the chimneypiece, the Eye in the corner of his
+  // canvas; his lady and his confessor in the panels either side
+  F.painting(ctx, fw.x, 3.6, fw.z, fw.ry, { seed: 303, coat: '#141018', hair: '#e6e0d4', wig: true, sash: '#1a3a1a', motif: true, bg: '#1a1410' }, { w: 1.25, h: 1.6 });
+  for (const [u, opts] of [[-4.7, { seed: 304, coat: '#3a1020', hair: '#2a1a10', long: true, collar: '#e8e0d0', bg: '#1c160e' }], [2.7, { seed: 305, coat: '#0a0a0a', hair: '#bdb6aa', collar: '#ddd', bg: '#20160e' }]]) {
+    const p = wallPoint(R, 'w', u);
+    F.painting(ctx, p.x, 3.15, p.z, p.ry, opts, { w: 0.9, h: 1.2 });
+  }
   // sconces either side of the chimneypiece, and one by the library door
   for (const u of [-3.1, 1.1]) {
     const p = wallPoint(R, 'w', u);
@@ -632,7 +673,7 @@ function furnishStudy(ctx) {
   const fireAt = V(fw.x, 0, fw.z);
   for (const cz of [-2.75, 0.75]) {
     const cx = -17.75;
-    prop(ctx, 'ArmChair_01', cx, cz, Math.atan2(fireAt.x - cx, fireAt.z - cz), { width: 0.85 });
+    upholster(prop(ctx, 'ArmChair_01', cx, cz, Math.atan2(fireAt.x - cx, fireAt.z - cz), { width: 0.85 }), 0x2e5a3a);
   }
   const lt = prop(ctx, 'gothic_coffee_table', -17.3, -1.0, Math.PI / 2, { width: 0.95 });
   if (lt) {

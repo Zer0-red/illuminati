@@ -338,7 +338,7 @@ const GradeShader = {
       vec2 c = uv - 0.5;
       float r2 = dot(c, c);
       // chromatic fringe toward the edges, stronger under suspicion
-      float ca = (0.0015 + suspicion * 0.004) * r2 * 4.0;
+      float ca = (0.0006 + suspicion * 0.004) * r2 * 4.0;
       vec3 col;
       col.r = texture2D(tDiffuse, uv + c * ca).r;
       col.g = texture2D(tDiffuse, uv).g;
