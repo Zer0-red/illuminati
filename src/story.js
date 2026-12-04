@@ -564,7 +564,7 @@ export const DIALOGUES = {
     nodes: {
       wake: {
         speaker: 'Élise',
-        text: 'Her mask is white and blank, its eyes painted shut. Beneath it she is breathing — slow, drugged breaths. You loosen the straps at her wrists and her fingers find yours. "…You came. You stupid— you came." A weak laugh. "He\'s coming. He always comes down after the rite."',
+        text: 'Her mask is white and blank, its eyes painted shut. Beneath it she is breathing — slow, drugged breaths. You unbuckle the straps that hold her to the bier, and her fingers find yours. "…You came. You stupid— you came." A weak laugh. "He\'s coming. He always comes down after the rite."',
         options: [{ text: '"Can you walk?"', next: 'walk' }],
       },
       walk: {

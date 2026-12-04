@@ -215,6 +215,19 @@ export class CameraRig {
       const perp = new THREE.Vector3(v.z, 0, -v.x).normalize();
       if (perp.dot(side) * this.shotSide > 0) perp.negate(); // toward the player
       shotLook.addScaledVector(perp, v.length() * 0.12);
+      if (this.lookDown) {
+        // someone lying down: stand over them from our side of the bier,
+        // square to the body, looking down at forty-five degrees, the face
+        // kept above the dialogue panel
+        const ax = this.lookDown;
+        const across = new THREE.Vector3(-ax.z, 0, ax.x);
+        if (across.dot(toF) > 0) across.negate(); // toward us
+        // a medium shot: the face, the bound wrists and the sheet's edge
+        shot.copy(this.focus).addScaledVector(across, 1.15).addScaledVector(ax, -0.05);
+        shot.y = this.focus.y + 1.05;
+        shotLook.copy(this.focus).addScaledVector(ax, -0.3).addScaledVector(across, 0.06);
+        shotLook.y -= 0.16;
+      }
       desired.lerp(shot, this.blend);
       look.lerp(shotLook, this.blend);
     }

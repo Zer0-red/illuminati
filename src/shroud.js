@@ -15,7 +15,7 @@ const CELL = 0.0125;
 // meshes for which skip() is true (hands that rest on it) are not covered.
 // feet: [{ x, z, y }] the points of the toes, which tent the cloth and send
 // folds radiating from them across the sheet.
-export function shroud(figure, { x0, x1, z0, w, top, hang = 0.22, seed = 7, skip = () => false, feet = [] }) {
+export function shroud(figure, { x0, x1, z0, w, top, hang = 0.22, seed = 7, skip = () => false, feet = [], ties = [] }) {
   const nx = Math.ceil((x1 - x0) / CELL) + 1;
   const nz = Math.ceil((2 * w) / CELL) + 1;
   const idx = (i, k) => k * nx + i;
@@ -115,16 +115,23 @@ export function shroud(figure, { x0, x1, z0, w, top, hang = 0.22, seed = 7, skip
         const ox = -da / drop, oz = (Math.sign(b) * db) / drop;
         const s = xa + tb; // runs on round the corner without a seam
         const k = smooth(0, 0.14, drop);
-        const fold = Math.sin(s * 29 + ph[0]) * 0.6 + Math.sin(s * 61 + ph[1]) * 0.25 + Math.sin(s * 13 + ph[2]) * 0.45;
-        const out = 0.012 + drop * 0.1 + fold * 0.03 * k;
+        let fold = Math.sin(s * 29 + ph[0]) * 0.6 + Math.sin(s * 61 + ph[1]) * 0.25 + Math.sin(s * 13 + ph[2]) * 0.45;
+        // pressed flat where a strap holds it down
+        let tie = 1;
+        for (const t of ties) tie *= smooth(0.03, 0.1, Math.abs(xa - t));
+        fold *= tie;
+        // the folds stand out from the pall, never in through it
+        const out = 0.012 + drop * 0.1 + (1.3 * tie + fold) * 0.02 * k;
         x += ox * out;
         z += oz * out;
         // the hem sags between the folds
         y -= 0.03 * k * (0.5 - 0.5 * fold);
         shade = 0.6 + 0.4 * (0.5 + 0.5 * fold) * k + 0.4 * (1 - k);
       } else {
-        // creases laid in by the hands that smoothed it
-        y += 0.0025 * Math.sin(xa * 23 + tb * 9 + ph[0]) * Math.sin(xa * 7 - tb * 31 + ph[1]);
+        // creases laid in by the hands that smoothed it, pressed out under a strap
+        let flat = 1;
+        for (const t of ties) flat *= 0.15 + 0.85 * smooth(0.03, 0.1, Math.abs(xa - t));
+        y += 0.0025 * flat * Math.sin(xa * 23 + tb * 9 + ph[0]) * Math.sin(xa * 7 - tb * 31 + ph[1]);
         // folds pulled out from the toes, fanning toward the bier's edges
         let crease = 0;
         for (const t of feet) {
@@ -132,7 +139,7 @@ export function shroud(figure, { x0, x1, z0, w, top, hang = 0.22, seed = 7, skip
           const fan = Math.sin(Math.atan2(dz, dx) * 7 + ph[2] + t.z * 40);
           crease += fan * Math.exp(-d / 0.3) * smooth(0.05, 0.16, d);
         }
-        y += 0.012 * crease;
+        y += 0.012 * crease * flat;
         // darker where it lies in the hollows and the creases' valleys
         const rise = y - (top + 0.006);
         shade = (0.86 + 0.14 * smooth(0, 0.08, rise)) * (0.9 + 0.1 * crease);
@@ -174,5 +181,90 @@ export function shroud(figure, { x0, x1, z0, w, top, hang = 0.22, seed = 7, skip
   hem.castShadow = hem.receiveShadow = true;
   const group = new THREE.Group();
   group.add(sheet, hem);
+  group.userData.height = height;
+  group.userData.x1 = x1;
+  return group;
+}
+
+// A leather strap buckled across the bier at x, over whatever lies highest
+// there (the wrists, the sheet), down over the pall's edges to an iron
+// ring on each side.
+export function strap(figure, sheet, { x, z0, w, top, width = 0.05, drop = 0.11 }) {
+  const N = 120;
+  const prof = new Float32Array(N + 1).fill(top);
+  const zAt = (i) => z0 - w + (i / N) * 2 * w;
+  const v = new THREE.Vector3();
+  figure.updateWorldMatrix(true, true);
+  figure.traverse((o) => {
+    if (!o.isMesh || !o.visible) return;
+    const p = o.geometry.attributes.position;
+    for (let n = 0; n < p.count; n++) {
+      v.fromBufferAttribute(p, n).applyMatrix4(o.matrixWorld);
+      if (Math.abs(v.x - x) > width / 2 + 0.01) continue;
+      const i = Math.round(((v.z - z0 + w) / (2 * w)) * N);
+      if (i >= 0 && i <= N) prof[i] = Math.max(prof[i], v.y);
+    }
+  });
+  const h = sheet && sheet.userData.height;
+  for (let i = 0; i <= N; i++) if (h && x <= sheet.userData.x1) prof[i] = Math.max(prof[i], h(x, zAt(i)));
+  // pulled taut: it bridges the hollows between the high points
+  const lo = Float32Array.from(prof);
+  for (let i = 0; i <= N; i++) {
+    let m = -Infinity;
+    for (let d = -3; d <= 3; d++) m = Math.max(m, lo[Math.min(N, Math.max(0, i + d))]);
+    prof[i] = m;
+  }
+  for (let it = 0; it < 12; it++) {
+    const t = Float32Array.from(prof);
+    for (let i = 1; i < N; i++) prof[i] = Math.max((t[i - 1] + t[i] + t[i + 1]) / 3, lo[i]);
+  }
+  // the path: down the near side, across, and down the far side
+  // (the sides lie on the linen, pressed flat beneath them: see `ties`)
+  const path = [];
+  const ez = (d) => w + 0.016 + d * 0.1;
+  for (let k = 6; k >= 1; k--) path.push(new THREE.Vector3(x, top - (k / 6) * drop, z0 - ez((k / 6) * drop)));
+  for (let i = 0; i <= N; i += 2) path.push(new THREE.Vector3(x, prof[i] + 0.004, zAt(i)));
+  for (let k = 1; k <= 6; k++) path.push(new THREE.Vector3(x, top - (k / 6) * drop, z0 + ez((k / 6) * drop)));
+  // a flat band: its face turned to the outside of the path
+  const pos = [], index = [];
+  const T = 0.005;
+  for (let i = 0; i < path.length; i++) {
+    const a = path[Math.max(0, i - 1)], b = path[Math.min(path.length - 1, i + 1)];
+    const tz = b.z - a.z, ty = b.y - a.y, l = Math.hypot(tz, ty) || 1;
+    const nz = -ty / l, ny = tz / l; // outward (up on top, out on the sides)
+    const p = path[i];
+    for (const [dx, off] of [[-width / 2, 0], [width / 2, 0], [width / 2, T], [-width / 2, T]]) {
+      pos.push(p.x + dx, p.y + ny * off, p.z + nz * off);
+    }
+  }
+  for (let i = 0; i < path.length - 1; i++) {
+    for (let q = 0; q < 4; q++) {
+      const a = i * 4 + q, b = i * 4 + ((q + 1) % 4), c = a + 4, d = b + 4;
+      index.push(a, c, b, b, c, d);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  const m = materials();
+  const band = new THREE.Mesh(g, m.leather);
+  band.castShadow = band.receiveShadow = true;
+  const group = new THREE.Group();
+  group.add(band);
+  // the iron rings the strap is buckled through, and a buckle over the wrists
+  const ring = new THREE.TorusGeometry(0.022, 0.0045, 8, 20);
+  for (const s of [-1, 1]) {
+    const r = new THREE.Mesh(ring, m.iron);
+    r.position.set(x, top - drop - 0.018, z0 + s * (ez(drop) + 0.004));
+    r.rotation.y = Math.PI / 2;
+    group.add(r);
+  }
+  let peak = 0;
+  for (let i = 0; i <= N; i++) if (prof[i] > prof[peak]) peak = i;
+  const buckle = new THREE.Mesh(new THREE.TorusGeometry(0.034, 0.0035, 6, 4), m.iron);
+  buckle.rotation.set(-Math.PI / 2, 0, Math.PI / 4);
+  buckle.position.set(x, prof[peak] + 0.011, zAt(peak));
+  group.add(buckle);
   return group;
 }

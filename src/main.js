@@ -576,6 +576,8 @@ class Game {
       npc.talking = true;
       npc.lookTarget = this.player.pos;
       this.rig.focus = this.focusPoint(npc);
+      // for someone lying down, the way their head points
+      this.rig.lookDown = npc.lying ? new THREE.Vector3(0, 1, 0).applyQuaternion(npc.char.root.quaternion).setY(0).normalize() : null;
       const p = this.player;
       p.facing = Math.atan2(npc.pos.x - p.pos.x, npc.pos.z - p.pos.z);
     }
@@ -645,6 +647,7 @@ class Game {
     }
     if (id === 'elise' && this.flag('elise_freed') && !this.flag('gm_coming')) {
       this.setFlag('gm_coming');
+      this.npcs.eliseStraps.visible = false; // loosened, and fallen away
       this.gmArrival();
     }
     if (this.mode === 'play') this.input.wantLock = true;
@@ -846,7 +849,8 @@ class Game {
   }
 
   focusPoint(npc) {
-    if (npc.lying) return new THREE.Vector3(56.6, 1.0, -42.6);
+    // lying, the shot looks down on her face, not her waist
+    if (npc.lying) return npc.char.head.localToWorld(new THREE.Vector3(0, 0.1, 0.06));
     return npc.headWorld();
   }
 

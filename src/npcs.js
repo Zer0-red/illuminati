@@ -4,7 +4,7 @@ import { createCharacter } from './characters.js';
 import { cloneModel } from './models.js';
 import { moveCircle, sightBlocked } from './collision.js';
 import { findPath, roomAt, ROOMS, BIER } from './world.js';
-import { shroud } from './shroud.js';
+import { shroud, strap } from './shroud.js';
 import { damp, dampAngle, wrapAngle, mulberry32 } from './util.js';
 
 const clampAbs = (x, m) => Math.max(-m, Math.min(m, x));
@@ -240,7 +240,16 @@ export class NPCManager {
     // it falls flat and close about the legs, under the sheet
     const ramp = (y) => Math.min(1, Math.max(0, (y - 0.78) / 0.28)) ** 2;
     elise.char.body.traverse((o) => {
-      if (!o.isMesh) return;
+      // only what is cut in the body's own frame: the head, and the bows,
+      // hands and jewels pinned on with a transform of their own, keep
+      // their shape (they move in with the cloth they sit on)
+      if (!o.isMesh || o.parent !== elise.char.body) return;
+      if (o.position.lengthSq() > 1e-10 || Math.abs(o.quaternion.w) < 0.999999 || Math.abs(o.scale.x * o.scale.y * o.scale.z - 1) > 1e-6) {
+        const r = ramp(o.position.y);
+        o.position.x *= 0.36 + 0.64 * r;
+        o.position.z *= 0.22 + 0.78 * r;
+        return;
+      }
       o.geometry.computeBoundingBox();
       if (o.geometry.boundingBox.min.y > 1.05) return;
       const g = o.geometry.clone();
@@ -271,6 +280,7 @@ export class NPCManager {
     }
     // a linen sheet drawn up to her waist, her hands folded on its hem;
     // the pall overhangs the black marble by 6 cm at the foot, 8.5 at the sides
+    const straps = [0.64, 0.24].map((at) => elise.char.root.position.x + at);
     const sheet = shroud(elise.char.body, {
       x0: BIER.x - BIER.len / 2 - 0.06, x1: elise.char.root.position.x + 0.99,
       z0: BIER.z, w: BIER.wid / 2 + 0.095, top: BIER.top,
@@ -278,8 +288,14 @@ export class NPCManager {
       skip: (o) => o.geometry.boundingBox && o.geometry.boundingBox.min.y > 0.96,
       // her toes, standing up under the linen
       feet: [-1, 1].map((s) => ({ x: elise.char.root.position.x + 0.05, z: BIER.z + s * 0.07, y: BIER.top + 0.2 })),
+      ties: straps,
     });
     (this.roomGroups.crypt || this.scene).add(sheet);
+    // and two straps over the linen, across her thighs and her shins,
+    // buckled to iron rings under the pall
+    this.eliseStraps = new THREE.Group();
+    for (const x of straps) this.eliseStraps.add(strap(elise.char.body, sheet, { x, z0: BIER.z, w: BIER.wid / 2 + 0.095, top: BIER.top }));
+    (this.roomGroups.crypt || this.scene).add(this.eliseStraps);
 
     const gm = this.add({ build: 'robe', robe: 0x5c0408, mask: 'gm', headwear: 'hood', hoodColor: 0x5c0408, trim: 0xc59a42, trimMetal: true, halo: true, staff: 'gold', scale: 1.06 }, { id: 'gm', name: 'The Grand Master', x: 65.5, z: -27.5, facing: Math.PI, room: 'crypt', watcher: false, kind: 'escort' });
     gm.char.root.visible = false;
