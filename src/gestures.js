@@ -6,6 +6,7 @@ import { reachingArms, reachArm } from './characters.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 let coinMat = null;
+const KNUCKLES = [-0.03, -0.01, 0.01, 0.029];
 
 // a louis d'or: beaded rim, a laureate profile and the legend round it,
 // drawn as a height map for the struck relief
@@ -57,16 +58,17 @@ export function coinTrick(npc) {
       // the hand turns a little as the coin goes over, and rises to meet it
       at.copy(R.at).y += Math.sin(t * 1.3) * 0.01;
       reachArm(right, at, R.pole, R.dir, R.up);
-      // over the four knuckles and back under to the start, ~2 s a pass
-      const ph = (t * 0.5) % 1;
-      const s = Math.min(1, ph / 0.8); // 0..1 across, then it slips back beneath
-      const k = s * 3, f = k - Math.floor(k);
-      if (ph < 0.8) {
-        coin.position.set(-0.03 + 0.059 * s, -0.088, 0.017 + 0.009 * Math.sin(f * Math.PI));
-        coin.rotation.set(0, (Math.floor(k) + (f * f * (3 - 2 * f))) * Math.PI, 0);
+      // it rests on each knuckle in turn and tips over to the next, then
+      // slips back beneath the hand to the start: ~2 s a pass
+      const ph = (t * 0.5) % 1, P = 0.86;
+      if (ph < P) {
+        const k = (ph / P) * 3, i = Math.min(2, Math.floor(k)), f = k - i;
+        const e = f < 0.5 ? 0 : (f - 0.5) * (f - 0.5) * 4 * (3 - 4 * (f - 0.5));
+        coin.position.set(KNUCKLES[i] + (KNUCKLES[i + 1] - KNUCKLES[i]) * e, -0.088, 0.0165 + 0.0125 * Math.sin(e * Math.PI));
+        coin.rotation.set(0, (i + e) * Math.PI, 0);
       } else {
-        const b = (ph - 0.8) / 0.2;
-        coin.position.set(0.029 - 0.059 * b, -0.07, -0.02);
+        const b = (ph - P) / (1 - P);
+        coin.position.set(KNUCKLES[3] + (KNUCKLES[0] - KNUCKLES[3]) * b, -0.07, -0.02);
         coin.rotation.set(0, 0, 0);
       }
     },
