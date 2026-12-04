@@ -106,8 +106,8 @@ function folds(theta, y, seed, n = 11) {
 // ---------------------------------------------------------------- garments
 
 const CLOAK = [
-  [0.0, 0.46, 0.4], [0.25, 0.42, 0.355], [0.55, 0.35, 0.29], [0.85, 0.295, 0.235], [1.05, 0.265, 0.2],
-  [1.2, 0.26, 0.18], [1.32, 0.262, 0.168], [1.41, 0.215, 0.142], [1.47, 0.14, 0.108], [1.52, 0.075, 0.072], [1.56, 0.052, 0.052],
+  [0.0, 0.46, 0.4], [0.25, 0.42, 0.355], [0.55, 0.35, 0.29], [0.85, 0.29, 0.235], [1.05, 0.25, 0.2],
+  [1.2, 0.238, 0.178], [1.32, 0.226, 0.158], [1.41, 0.203, 0.136], [1.47, 0.133, 0.104], [1.52, 0.075, 0.072], [1.56, 0.052, 0.052],
 ];
 
 function cloakPoint(u, v, seed, flare = 1) {
@@ -169,9 +169,12 @@ function cloakGeometry(seed, flare) {
 // mozzetta. A short second layer from the collar to the elbows that stands
 // off the cloak over the folded arms, gives the figure its shoulders, and
 // breaks the long fall of cloth with a deep shadow under its hem.
+// A person's shoulders under it: a gentle slope from the collar to the
+// points of the shoulders, then the cloth falls almost straight down the
+// arms, standing out a little over the elbows of the folded arms.
 const CAPE = [
-  [0.96, 0.34, 0.292], [1.05, 0.333, 0.286], [1.15, 0.322, 0.268], [1.25, 0.305, 0.232], [1.33, 0.28, 0.194],
-  [1.39, 0.246, 0.168], [1.44, 0.19, 0.14], [1.48, 0.132, 0.11], [1.52, 0.088, 0.086],
+  [0.96, 0.29, 0.27], [1.05, 0.285, 0.262], [1.15, 0.272, 0.235], [1.25, 0.258, 0.2], [1.33, 0.246, 0.172],
+  [1.39, 0.236, 0.152], [1.43, 0.222, 0.138], [1.455, 0.195, 0.126], [1.475, 0.155, 0.112], [1.495, 0.115, 0.098], [1.52, 0.084, 0.084],
 ];
 const CAPE_TOP = 1.52;
 
@@ -184,7 +187,7 @@ function capePoint(theta, y, seed, off = 0) {
   const { a, b } = profileAt(CAPE, y);
   // square across the shoulders, rounding out to the hem
   const sq = smooth(1.05, 1.36, y) * (1 - smooth(1.44, 1.51, y));
-  const e = 2 / (2 + sq * 1.4);
+  const e = 2 / (2 + sq * 0.9);
   const s = Math.sin(theta), c = Math.cos(theta);
   const x = Math.sign(s) * Math.pow(Math.abs(s), e) * a;
   const z = Math.sign(c) * Math.pow(Math.abs(c), e) * b;
@@ -2316,7 +2319,7 @@ export function createCharacter(opts = {}) {
   } else if (o.fold) {
     // forearms emerging from the cloak, gloved hands folded at the waist
     for (const s of [-1, 1]) {
-      const sl = new THREE.Mesh(sleeveGeometry('fold' + s, [[s * 0.2, 1.3, 0.0], [s * 0.2, 1.13, 0.11], [s * 0.075, 1.035, 0.235]], 0.048, 0.07), cloth);
+      const sl = new THREE.Mesh(sleeveGeometry('fold' + s, [[s * 0.185, 1.3, 0.0], [s * 0.195, 1.13, 0.11], [s * 0.075, 1.035, 0.235]], 0.048, 0.07), cloth);
       body.add(sl);
       const hand = new THREE.Mesh(handGeometry(), glove);
       orientHand(hand, new THREE.Vector3(s * 0.05, 1.03 + (s > 0 ? 0.012 : 0), 0.25 + (s > 0 ? 0.01 : 0)),

@@ -468,10 +468,25 @@ function furnishFoyer(ctx) {
   // twin staircases rising to a closed upper floor
   F.stairsDecor(ctx, 2.6, 6.1, Math.PI / 2, { steps: 12, w: 1.5, rise: 0.36, run: 0.4, rope: true });
   F.stairsDecor(ctx, -2.6, 6.1, -Math.PI / 2, { steps: 12, w: 1.5, rise: 0.36, run: 0.4, rope: true });
+  // each arrives at a shut pair of doors to the floor above, in a moulded
+  // architrave, over a marble landing
+  const upper = doorLeafGeometry(0.7, 2.8, 0.08);
   for (const sx of [-1, 1]) {
-    const x = sx * (R.x1 - WALL_T - 0.01);
-    b.add(new THREE.PlaneGeometry(1.4, 2.8), m.void, mtx(x, 4.32 + 1.4, 6.1, 0, -sx * Math.PI / 2, 0));
-    b.add(worldBox(0.12, 0.2, 1.8, 1), m.darkWood, mtx(x - sx * 0.05, 7.2, 6.1));
+    const xw = sx * (R.x1 - WALL_T);
+    for (const z0 of [5.4, 6.1]) {
+      // the leaf runs along +z on the east wall, along -z on the west
+      const M = mtx(xw - sx * 0.03, 4.32, sx > 0 ? z0 : z0 + 0.7, 0, -sx * Math.PI / 2, 0);
+      b.add(upper.frame, m.blackWood, M);
+      b.add(upper.field, m.blackWood, M);
+      b.add(upper.trim, m.oldGold, M);
+      b.add(new THREE.SphereGeometry(0.03, 12, 8), m.brass, mtx(xw - sx * 0.1, 5.4, z0 === 5.4 ? 6.02 : 6.18));
+    }
+    const pts = [[4.32, 5.4], [7.12, 5.4], [7.12, 6.8], [4.32, 6.8]].map(([y, z]) => new THREE.Vector3(xw, y, z));
+    const n = new THREE.Vector3(-sx, 0, 0);
+    b.add(sweep(PROFILES.architrave, pts, { up: n, side: sideToward(pts, n, new THREE.Vector3(xw, 5.7, 4.2)) }), m.blackWood);
+    const land = sx * (R.x1 - WALL_T - 0.16);
+    b.add(worldBox(0.36, 0.3, 1.6, 1), m.marbleBlack, mtx(land, 4.32 - 0.15, 6.1));
+    b.add(worldBox(0.38, 0.045, 1.62, 1), m.marbleWhite, mtx(land, 4.32 - 0.0225, 6.1));
   }
   // armour flanking the ballroom doors
   F.suitOfArmor(ctx, -3.2, -6.0, 0);
@@ -1092,7 +1107,8 @@ function doorLeafGeometry(w, h, d = 0.12) {
     slab.translate(w / 2, h / 2, 0);
     frame.push(slab);
     const st = Math.min(0.2, w * 0.13);
-    const rows = [[0.32, 1.25], [1.52, h - 1.25], [h - 1.0, h - 0.22]];
+    // three fields on a tall leaf; a short one has a low field and a tall one
+    const rows = h >= 3 ? [[0.32, 1.25], [1.52, h - 1.25], [h - 1.0, h - 0.22]] : [[0.24, h * 0.36], [h * 0.36 + 0.2, h - 0.2]];
     for (const [y0, y1] of rows) {
       const x0 = st, x1 = w - st;
       const pw = x1 - x0, ph = y1 - y0;
