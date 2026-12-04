@@ -331,28 +331,127 @@ const COAT = [
   [1.3, 0.208, 0.145], [1.38, 0.214, 0.134], [1.43, 0.192, 0.116], [1.48, 0.136, 0.09], [1.515, 0.08, 0.068], [1.54, 0.062, 0.062],
 ];
 
+// The back of a justaucorps: a centre-back seam down to a vent that opens
+// toward the hem, curved side-back seams running from the armholes into two
+// fans of knife pleats, pressed flat and buttoned at the hip, that spring
+// out below it. Occlusion in the pleats, seams and vent is baked into the
+// vertex colours.
+const COAT_NU = 216, COAT_NV = 72;
+const COAT_VENT = 0.84; // the top of the vent
+const COAT_PLEAT = 0.6; // radians from the centre back to the first fold of each fan
+const coatVentRow = Math.floor(((COAT_VENT - 0.5) / 1.03) * COAT_NV);
+
+// signed angle from the centre back
+const fromBack = (theta) => {
+  let d = theta - Math.PI;
+  if (d > Math.PI) d -= Math.PI * 2;
+  if (d < -Math.PI) d += Math.PI * 2;
+  return d;
+};
+
+function coatPleats(ad, y) {
+  // 0 at the waist where they are stitched down, full depth at the hem
+  const below = smooth(0.99, 0.6, y);
+  const width = 0.3 + 0.22 * below;
+  const k = (ad - COAT_PLEAT) / width;
+  if (k <= -0.15 || k >= 1.1 || below <= 0) return { r: 0, ao: 1, fold: 0 };
+  const n = 3;
+  const ph = Math.min(Math.max(k, 0), 0.9999) * n;
+  const f = ph - Math.floor(ph);
+  // each pleat stands proud at its fold edge (nearest the back) and recedes
+  // under the next: a sawtooth with a short, steep return
+  const tooth = f < 0.82 ? 1 - f / 0.82 : (f - 0.82) / 0.18;
+  const env = Math.sin(Math.PI * Math.min(1, Math.max(0, (k + 0.15) / 1.25)));
+  const depth = 0.032 * below * (0.6 + 0.4 * env);
+  // fullness: the pleated panel stands away from the legs
+  const full = 0.03 * below * env;
+  // dark where a fold tucks under its neighbour
+  const tuck = f > 0.7 ? smooth(0.7, 0.97, f) : 0;
+  return { r: depth * (tooth - 0.5) + full, ao: 1 - 0.7 * tuck * below * (k > 0 && k < 1 ? 1 : 0), fold: tooth };
+}
+
+function coatPoint(theta, y) {
+  const { a, b } = profileAt(COAT, y);
+  const sq = smooth(1.12, 1.34, y) * (1 - smooth(1.4, 1.5, y));
+  const e = 2 / (2 + sq * 1.4);
+  const s = Math.sin(theta), c = Math.cos(theta);
+  return [Math.sign(s) * Math.pow(Math.abs(s), e) * a, Math.sign(c) * Math.pow(Math.abs(c), e) * b, s, c];
+}
+
+// where the side-back seam runs at height y (radians from the back)
+const sideSeam = (y) => COAT_PLEAT - 0.02 + 0.42 * smooth(0.98, 1.38, y) * smooth(0.98, 1.38, y);
+
+// The coat's relief at (signed angle from the back, height): folds, pleats,
+// seams and the vent's turned edges, with the occlusion they cast.
+function coatDisp(d, y) {
+  const ad = Math.abs(d);
+  const theta = Math.PI + d;
+  const skirt = 1 - smooth(0.8, 1.0, y);
+  // loose folds on the fronts and sides, the pleats behind
+  const inPleat = smooth(COAT_PLEAT - 0.25, COAT_PLEAT - 0.05, ad) * (1 - smooth(COAT_PLEAT + 0.3, COAT_PLEAT + 0.5, ad));
+  const fo = folds(theta, y, 3, 8);
+  let dr = skirt * 0.018 * fo * (1 - inPleat);
+  const pl = coatPleats(ad, y);
+  dr += pl.r;
+  // seams pull a shallow crease into the cloth
+  const seamW = 0.0045;
+  const back = y > COAT_VENT - 0.01 ? Math.exp(-(((d * 0.15) / seamW) ** 2)) : 0;
+  const side = y > 0.97 && y < 1.4 ? Math.exp(-((((ad - sideSeam(y)) * 0.18) / seamW) ** 2)) : 0;
+  dr -= 0.0018 * (back + side);
+  // the vent's edges turn in a little
+  const ventEdge = y < COAT_VENT ? smooth(0.09, 0.0, ad) : 0;
+  dr -= 0.006 * ventEdge;
+  // the waist pulled in where the pleats are stitched and buttoned
+  dr -= 0.004 * Math.exp(-(((y - 0.985) / 0.02) ** 2)) * smooth(0.3, 0.7, ad) * (1 - smooth(1.3, 1.6, ad));
+  let ao = pl.ao * (1 - 0.35 * back) * (1 - 0.35 * side) * (1 - 0.45 * ventEdge);
+  // in the fold valleys, under the arms, at the hem and under the collar
+  ao *= 1 - 0.18 * skirt * Math.max(0, -fo) * (1 - inPleat);
+  ao *= 1 - 0.3 * Math.exp(-(((y - 1.24) / 0.09) ** 2)) * Math.exp(-(((ad - Math.PI / 2) / 0.35) ** 2));
+  ao *= 0.86 + 0.14 * smooth(0.5, 0.6, y);
+  ao *= 1 - 0.25 * smooth(1.47, 1.53, y);
+  return { dr, ao };
+}
+
 function coatGeometry() {
   return geo('coat', () => {
-    const pt = (u, v) => {
-      const y = 0.5 + v * 1.03;
-      const { a, b } = profileAt(COAT, y);
-      const theta = u * Math.PI * 2;
-      const sq = smooth(1.12, 1.34, y) * (1 - smooth(1.4, 1.5, y));
-      const e = 2 / (2 + sq * 1.4);
-      const s = Math.sin(theta), c = Math.cos(theta);
-      const x = Math.sign(s) * Math.pow(Math.abs(s), e) * a;
-      const z = Math.sign(c) * Math.pow(Math.abs(c), e) * b;
-      const skirt = 1 - smooth(0.8, 1.0, y);
-      const dr = skirt * 0.018 * folds(theta, y, 3, 8);
-      return new THREE.Vector3(x + s * dr, y, z + c * dr);
+    const cell = (Math.PI * 2) / COAT_NU;
+    const rowY = (v) => 0.5 + v * 1.03;
+    // vent half-width (radians) for rows at and below the top of the vent
+    const vent = (y) => 0.004 + 0.034 * smooth(COAT_VENT, 0.52, y);
+    const warp = (d, v) => {
+      if (Math.round(v * COAT_NV) > coatVentRow) return d;
+      const x = Math.abs(d);
+      if (x === 0 || x >= 2 * cell) return d;
+      const w = vent(rowY(v));
+      return Math.sign(d) * (w + ((x - cell) * (2 * cell - w)) / cell);
     };
-    // the coat hangs open below the waist
+    const info = (u, v) => {
+      const y = rowY(v);
+      const d = warp(fromBack(u * Math.PI * 2), v);
+      const [x, z, s, c] = coatPoint(Math.PI + d, y);
+      const { dr, ao } = coatDisp(d, y);
+      return { p: new THREE.Vector3(x + s * dr, y, z + c * dr), ao };
+    };
+    // the coat hangs open below the waist, and the vent behind
     const skip = (u, v) => {
       const tw = u > 0.5 ? u - 1 : u;
-      return v < 0.42 && Math.abs(tw) < 0.055 + (0.42 - v) * 0.12;
+      if (v < 0.42 && Math.abs(tw) < 0.055 + (0.42 - v) * 0.12) return true;
+      const j = Math.floor(v * COAT_NV);
+      return j < coatVentRow && Math.abs(u - 0.5) < 1 / COAT_NU;
     };
-    return gridSurface(pt, 72, 48, { uvScale: [4, 3], skip });
+    return gridSurface((u, v) => info(u, v).p, COAT_NU, COAT_NV, {
+      uvScale: [4, 3],
+      skip,
+      shade: (u, v) => info(u, v).ao,
+    });
   });
+}
+
+// A point on the coat's surface, with its relief, pushed out along the radius.
+function coatSurface(theta, y, off = 0, relief = true) {
+  const [x, z, s, c] = coatPoint(theta, y);
+  const dr = (relief ? coatDisp(fromBack(theta), y).dr : 0) + off;
+  return new THREE.Vector3(x + s * dr, y, z + c * dr);
 }
 
 // The leg in three pieces so it can bend: breeches from the hip to a rounded
@@ -1329,7 +1428,7 @@ export function createCharacter(opts = {}) {
   const seed = (seedCounter++ % 4) * 1.7 + 0.4;
   const cloth = fabric(o.robe, o.build === 'gown' ? (o.brocade ? 'brocade' : 'satin') : 'velvet');
   let garment = cloth;
-  let petticoat = null, robing = null;
+  let petticoat = null, robing = null, coatTrim = null;
   const white = o.mask === 'bauta' && o.headwear === 'tricorn';
   const glove = gloveMaterial(white || (o.build === 'gown' && new THREE.Color(o.robe).getHSL({}).l > 0.25));
   const skin = skinMaterial(o.skin);
@@ -1396,47 +1495,103 @@ export function createCharacter(opts = {}) {
       c.side = THREE.DoubleSide;
       return c;
     });
-    body.add(new THREE.Mesh(coatGeometry(), wool));
-    garment = wool;
+    garment = shaded(wool);
+    body.add(new THREE.Mesh(coatGeometry(), garment));
+    // the front opening, as in coatGeometry's skip, in radians from the front
+    const opening = (y) => {
+      const v = (y - 0.5) / 1.03;
+      return (v < 0.42 ? 0.055 + (0.42 - v) * 0.12 : 0.055) * Math.PI * 2;
+    };
+    const ventW = (y) => 0.004 + 0.034 * smooth(COAT_VENT, 0.52, y);
+    const tube = (pts, r, seg = 2) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'centripetal'), pts.length * seg, r, 5, false).toNonIndexed();
+    // the gilt braid swings with the skirts it edges
+    coatTrim = cached(matCache, 'coatTrim', () => m.oldGold.clone());
     const braid = new THREE.Mesh(geo('coatBraid', () => {
       const parts = [];
-      const at = (theta, y) => {
-        const { a, b } = profileAt(COAT, y);
-        const sq = smooth(1.12, 1.34, y) * (1 - smooth(1.4, 1.5, y));
-        const e = 2 / (2 + sq * 1.4);
-        const s = Math.sin(theta), c = Math.cos(theta);
-        return new THREE.Vector3(Math.sign(s) * Math.pow(Math.abs(s), e) * a * 1.012, y, Math.sign(c) * Math.pow(Math.abs(c), e) * b * 1.012);
-      };
-      // hem, broken at the front opening
-      const hem = [];
-      for (let i = 0; i <= 64; i++) {
-        const t = 0.06 + (i / 64) * (1 - 0.12);
-        hem.push(at(t * Math.PI * 2, 0.505));
-      }
-      parts.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(hem), 128, 0.006, 5, false));
       for (const side of [-1, 1]) {
+        // up the front edge from the hem to the collar
         const edge = [];
-        for (let k = 0; k <= 20; k++) {
-          const y = 0.505 + (k / 20) * 0.9;
-          const v = (y - 0.5) / 1.03;
-          const tw = v < 0.42 ? 0.055 + (0.42 - v) * 0.12 : 0.055;
-          edge.push(at(side * tw * Math.PI * 2, y));
+        for (let k = 0; k <= 30; k++) {
+          const y = 0.508 + (k / 30) * 0.9;
+          edge.push(coatSurface(side * opening(y), y, 0.004));
         }
-        parts.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(edge), 48, 0.006, 5, false));
-        // pocket flaps
-        const flap = [];
-        for (let k = 0; k <= 8; k++) flap.push(at(side * (0.17 + k * 0.012) * Math.PI * 2, 0.86 + 0.015 * Math.sin((k / 8) * Math.PI)));
-        parts.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(flap), 16, 0.005, 5, false));
+        parts.push(tube(edge, 0.006));
+        // round the hem, over the pleats, and up the edge of the vent
+        const hem = [];
+        const t0 = opening(0.508), t1 = Math.PI - ventW(0.508);
+        for (let k = 0; k <= 160; k++) {
+          const t = t0 + ((t1 - t0) * k) / 160;
+          hem.push(coatSurface(side * t, 0.508, 0.004));
+        }
+        for (let k = 1; k <= 12; k++) {
+          const y = 0.508 + ((COAT_VENT - 0.508) * k) / 12;
+          hem.push(coatSurface(side * (Math.PI - ventW(y) - 0.012), y, 0.003));
+        }
+        parts.push(tube(hem, 0.006));
       }
-      // back vent and the pleats either side of it
-      for (const t of [0.5, 0.4, 0.6]) {
-        const seam = [];
-        for (let k = 0; k <= 8; k++) seam.push(at(t * Math.PI * 2, 0.51 + k * 0.05));
-        parts.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(seam), 16, 0.0045, 5, false));
-      }
-      return mergeGeometries(parts.map((g) => g.toNonIndexed()));
-    }), m.oldGold);
+      return mergeGeometries(parts);
+    }), coatTrim);
     body.add(braid);
+    // pocket flaps: scalloped, lined with braid, three buttons on the lobes
+    const flapAt = (side, t, y, off) => coatSurface(side * (0.55 + t * 0.55), y, off);
+    const flapBottom = (t) => 0.852 - 0.014 * Math.sin(Math.PI * ((t * 3) % 1));
+    body.add(new THREE.Mesh(geo('coatFlaps', () => {
+      const parts = [];
+      for (const side of [-1, 1]) {
+        const pos = [], idx = [];
+        const NT = 36, NY = 4;
+        for (let j = 0; j <= NY; j++) {
+          for (let i = 0; i <= NT; i++) {
+            const t = i / NT, f = j / NY;
+            const y = 0.905 + (flapBottom(t) - 0.905) * f;
+            const p = flapAt(side, t, y, 0.005 + 0.004 * f);
+            pos.push(p.x, p.y, p.z);
+          }
+        }
+        for (let j = 0; j < NY; j++) {
+          for (let i = 0; i < NT; i++) {
+            const a0 = j * (NT + 1) + i, b0 = a0 + 1, c0 = a0 + NT + 1, d0 = c0 + 1;
+            if (side > 0) idx.push(a0, c0, b0, b0, c0, d0);
+            else idx.push(a0, b0, c0, b0, d0, c0);
+          }
+        }
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        g.setIndex(idx);
+        g.computeVertexNormals();
+        parts.push(normaliseForMerge(g, false));
+      }
+      return mergeGeometries(parts);
+    }), garment));
+    body.add(new THREE.Mesh(geo('coatFlapBraid', () => {
+      const parts = [];
+      for (const side of [-1, 1]) {
+        const pts = [];
+        pts.push(flapAt(side, 0, 0.905, 0.007));
+        for (let i = 0; i <= 48; i++) {
+          const t = i / 48;
+          pts.push(flapAt(side, t, flapBottom(t), 0.011));
+        }
+        pts.push(flapAt(side, 1, 0.905, 0.007));
+        parts.push(tube(pts, 0.004, 3));
+      }
+      return mergeGeometries(parts);
+    }), coatTrim));
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 3; i++) {
+        const t = (i + 0.5) / 3;
+        const b = new THREE.Mesh(geo('button', () => new THREE.SphereGeometry(0.0085, 10, 8)), m.gold);
+        b.position.copy(flapAt(side, t, flapBottom(t) + 0.013, 0.014));
+        body.add(b);
+      }
+      // a large button at the head of each fan of pleats, and one at the
+      // top of the vent
+      const hb = new THREE.Mesh(geo('hipButton', () => new THREE.SphereGeometry(0.012, 14, 10).scale(1, 1, 0.6)), m.gold);
+      const th = Math.PI - side * (COAT_PLEAT + 0.02);
+      hb.position.copy(coatSurface(th, 0.985, 0.004));
+      hb.lookAt(hb.position.clone().add(new THREE.Vector3(Math.sin(th), 0, Math.cos(th))));
+      body.add(hb);
+    }
     // standing collar
     const collar = new THREE.Mesh(geo('coatCollar', () => {
       const g = new THREE.CylinderGeometry(0.066, 0.075, 0.05, 24, 1, true, Math.PI * 0.28, Math.PI * 1.44);
@@ -1530,9 +1685,37 @@ export function createCharacter(opts = {}) {
       pivot.add(elbow);
       elbow.add(new THREE.Mesh(geo('elbowCap', () => new THREE.SphereGeometry(0.051, 20, 12)), wool));
       elbow.add(new THREE.Mesh(sleeveGeometry('coatFore', [[0, 0.01, 0], [0, -0.12, 0.012], [0, -0.24, 0.027]], 0.051, 0.063), wool));
-      const cuff = new THREE.Mesh(geo('cuffRing', () => { const t = new THREE.TorusGeometry(0.062, 0.01, 8, 24); t.rotateX(Math.PI / 2); return t; }), m.oldGold);
-      cuff.position.set(0, -0.235, 0.027);
+      // a deep turned-back cuff, flaring toward the elbow, edged in gold
+      // and closed with three buttons on the outside of the arm
+      elbow.add(new THREE.Mesh(geo('coatCuff', () => {
+        const g = new THREE.LatheGeometry([[0.06, -0.245], [0.068, -0.24], [0.071, -0.2], [0.076, -0.16], [0.083, -0.128], [0.08, -0.122], [0.064, -0.13]]
+          .map(([r, y]) => new THREE.Vector2(r, y)), 28);
+        const p = g.attributes.position;
+        for (let i = 0; i < p.count; i++) {
+          const y = p.getY(i), z = p.getZ(i);
+          // follow the forearm's forward lean; the cuff's top cut higher behind
+          p.setZ(i, z + 0.012 + ((-y - 0.12) / 0.12) * 0.015);
+          if (y > -0.14) p.setY(i, y + 0.012 * Math.max(0, -z / 0.08));
+        }
+        g.computeVertexNormals();
+        return g;
+      }), wool));
+      const cuff = new THREE.Mesh(geo('cuffEdge', () => {
+        const t = new THREE.TorusGeometry(0.082, 0.0045, 6, 32);
+        t.rotateX(Math.PI / 2);
+        const p = t.attributes.position;
+        for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) + 0.012 * Math.max(0, -p.getZ(i) / 0.08));
+        t.translate(0, -0.126, 0.012 + 0.0075);
+        return t;
+      }), m.oldGold);
       elbow.add(cuff);
+      for (let k = 0; k < 3; k++) {
+        const b = new THREE.Mesh(geo('cuffButton', () => new THREE.SphereGeometry(0.0075, 10, 8).scale(0.6, 1, 1)), m.gold);
+        const y = -0.152 - k * 0.026;
+        const r = 0.083 - (k * 0.026 + 0.024) * 0.12;
+        b.position.set(s * r, y, 0.012 + ((-y - 0.12) / 0.12) * 0.015);
+        elbow.add(b);
+      }
       const lace = new THREE.Mesh(geo('cuffLace', () => new THREE.CylinderGeometry(0.04, 0.056, 0.05, 18, 1, true).translate(0, -0.525, 0.035)), laceMaterial());
       lace.position.set(0, 0.26, -0.008);
       elbow.add(lace);
@@ -1913,7 +2096,7 @@ export function createCharacter(opts = {}) {
   const swayMat = swayMaterial(garment, sway);
   for (const c of body.children) if (c.isMesh && c.material === garment) c.material = swayMat;
   // the petticoat and robings swing with the robe
-  for (const mat of [petticoat, robing]) {
+  for (const mat of [petticoat, robing, coatTrim]) {
     if (!mat) continue;
     const sm = swayMaterial(mat, sway);
     for (const c of body.children) if (c.isMesh && c.material === mat) c.material = sm;
