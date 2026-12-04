@@ -72,6 +72,8 @@ export function materials() {
     marbleWhite: std({ map: T.marbleVeins(), color: 0xe4ddd2, roughness: 0.25, envMapIntensity: 0.7 }),
     agedMarble: std({ map: T.marbleVeins([176, 166, 150], [74, 64, 56], 'veins-aged', 23), color: 0xa49c90, roughness: 0.5, envMapIntensity: 0.5 }),
     marbleBlack: std({ map: T.marbleVeins([16, 14, 15], [120, 104, 90], 'veins-black', 5), roughness: 0.2, envMapIntensity: 0.9 }),
+    // honed, for tall architecture lit at grazing angles by nearby candles
+    marbleHoned: std({ map: T.marbleVeins([16, 14, 15], [120, 104, 90], 'veins-black', 5), roughness: 0.5, envMapIntensity: 0.6 }),
     plaster: std({ color: 0x2a2220, roughness: 0.9 }),
     books: std({ map: T.bookSpines(), roughness: 0.8 }),
     fringe: std({ map: T.fringe(), alphaTest: 0.5, roughness: 0.95, side: THREE.DoubleSide }),
@@ -92,6 +94,7 @@ export function materials() {
     horizon: std({ map: T.horizonRing(), roughness: 0.6, envMapIntensity: 0.3 }),
     ledgerPaper: std({ map: T.scriptPage('ledger', 1), color: 0xc8bca6, roughness: 0.85, envMapIntensity: 0.2 }),
     letterPaper: std({ map: T.scriptPage('letter', 2), color: 0xc8bca6, roughness: 0.85, envMapIntensity: 0.2, side: THREE.DoubleSide }),
+    inscription: std({ map: T.inscription('NIHIL \u00b7 SINE \u00b7 OCULO'), alphaTest: 0.45, metalness: 0.85, roughness: 0.32, color: 0xffe2a8, envMapIntensity: 1.3 }),
     inkGlass: std({ color: 0x0b0d12, roughness: 0.06, envMapIntensity: 1.4 }),
     mapSheet: std({ map: T.globeMap(), roughness: 0.8, envMapIntensity: 0.2, side: THREE.DoubleSide }),
     vaultSteel: pbr('metal_plate_02', { color: 0x8a847c, metalness: 0.85, envMapIntensity: 1.0 }, { color: 0x3a3632, roughness: 0.35, metalness: 0.9, envMapIntensity: 1.0 }),

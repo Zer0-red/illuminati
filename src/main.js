@@ -1416,6 +1416,10 @@ loadAssets((p) => {
   $('load-text').textContent = 'Opening the doors…';
   $('load-fill').style.width = '100%';
   await new Promise((r) => setTimeout(r, 60));
+  // the inscriptions are painted into textures: have their faces ready first
+  try {
+    await Promise.race([document.fonts.load('600 86px Cinzel'), new Promise((r) => setTimeout(r, 1500))]);
+  } catch (e) { /* fall back to the serif */ }
   const game = new Game();
   window.__game = game;
 });

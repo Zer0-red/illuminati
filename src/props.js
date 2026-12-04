@@ -2787,3 +2787,123 @@ export function paperStack(ctx, x, z, ry, { n = 5, seed = 1, sheets = 3 } = {}) 
   addAll(ctx.b, M, [[g.paper, m.paper], [g.ribbon, m.redWax], [g.cover, m.leather], [g.sheets, m.letterPaper]]);
   addCollider(x - 0.22, z - 0.22, x + 0.22, z + 0.22, { tall: false });
 }
+
+// ---------------------------------------------------------------- the front doors
+// The great doorway of the foyer, built against the wall in its own frame
+// (wall face at z = 0, the room towards +z): a black-marble doorcase cut
+// with an arched opening, a gilt-beaded architrave following the arch, a
+// sunburst fanlight over a transom, reeded pilasters on pedestals with gilt
+// capitals, an entablature with an inscribed frieze under a cornice, an Eye
+// on the keystone, and the doors barred with an oak beam in iron staples.
+export const DOORWAY = { W: 1.64, Hd: 4.8, D: 0.28 };
+function grandDoorwayGeometry() {
+  return P('grandDoorway', () => {
+    const stone = [], gilt = [], wood = [], iron = [], glass = [], brass = [], ins = [], eye = [];
+    const { W, Hd, D } = DOORWAY;
+    const OUT = 2.0, TOP = Hd + W + 0.31;
+    const put = (list, g, x, y, z, rz = 0) => { g.applyMatrix4(mtx(x, y, z, 0, 0, rz)); list.push(g); return g; };
+    const rb = (w, h, d, r = 0.01) => new RoundedBoxGeometry(w, h, d, 1, Math.min(r, w / 2.2, h / 2.2, d / 2.2));
+    // the doorcase
+    const o = new THREE.Shape();
+    o.moveTo(-OUT, 0); o.lineTo(-W, 0); o.lineTo(-W, Hd);
+    o.absarc(0, Hd, W, Math.PI, 0, true);
+    o.lineTo(W, 0); o.lineTo(OUT, 0); o.lineTo(OUT, TOP); o.lineTo(-OUT, TOP); o.closePath();
+    // its face in marble; the reveals, seen edge-on, in matte oak (polished
+    // stone at that grazing angle mirrors every candle as a hard white line)
+    const slab = new THREE.ExtrudeGeometry(o, { depth: D, bevelEnabled: false, curveSegments: 48 });
+    for (const [gi, list] of [[0, stone], [1, wood]]) {
+      const grp = slab.groups[gi], part = new THREE.BufferGeometry();
+      for (const name of ['position', 'normal', 'uv']) {
+        const a = slab.attributes[name];
+        part.setAttribute(name, new THREE.BufferAttribute(a.array.slice(grp.start * a.itemSize, (grp.start + grp.count) * a.itemSize), a.itemSize));
+      }
+      list.push(part);
+    }
+    // the architrave and its gilt bead, up one jamb, round the arch, down the other
+    const path = [V(-W, 0, D), V(-W, Hd, D)];
+    for (let i = 1; i < 32; i++) { const a = Math.PI - (i / 32) * Math.PI; path.push(V(Math.cos(a) * W, Hd + Math.sin(a) * W, D)); }
+    path.push(V(W, Hd, D), V(W, 0, D));
+    const n = V(0, 0, 1), side = sideToward(path, n, V(-3, 2, D));
+    stone.push(sweep(PROFILES.architrave.map(([a, c]) => [a * 1.25, c * 1.25]), path, { up: n, side }));
+    gilt.push(sweep([[0, 0.055], [0, 0.07], [0.008, 0.08], [0.018, 0.074], [0.022, 0.06]], path, { up: n, side }));
+    // transom and fanlight: glass, a gilt fan at the hub, radiating bars
+    put(stone, rb(2 * W, 0.2, 0.24), 0, Hd - 0.1, 0.14);
+    for (const y of [Hd - 0.19, Hd - 0.01]) put(gilt, rb(2 * W, 0.018, 0.02, 0.006), 0, y, 0.262);
+    put(glass, new THREE.CircleGeometry(W, 48, 0, Math.PI), 0, Hd, 0.05);
+    const hub = new THREE.CircleGeometry(0.36, 24, 0, Math.PI);
+    put(gilt, hub, 0, Hd, 0.075);
+    for (let k = 1; k <= 9; k++) {
+      const a = (k / 10) * Math.PI, r0 = 0.36, r1 = W, len = r1 - r0;
+      const bar = rb(len, 0.036, 0.05, 0.008);
+      bar.translate(r0 + len / 2, 0, 0);
+      put(wood, bar, 0, Hd, 0.08, a);
+    }
+    put(gilt, new THREE.TorusGeometry(0.37, 0.022, 6, 24, Math.PI), 0, Hd, 0.085);
+    put(wood, new THREE.TorusGeometry(W - 0.03, 0.03, 6, 48, Math.PI), 0, Hd, 0.08);
+    put(wood, new THREE.TorusGeometry(W * 0.68, 0.016, 6, 40, Math.PI), 0, Hd, 0.08);
+    // reeded pilasters on pedestals, gilt capitals with small volutes
+    for (const sx of [-1, 1]) {
+      const x = sx * 2.32;
+      put(stone, rb(0.68, 0.14, 0.52), x, 0.07, 0.26);
+      put(stone, rb(0.6, 0.38, 0.46), x, 0.33, 0.23);
+      put(stone, rb(0.68, 0.08, 0.52), x, 0.56, 0.26);
+      put(gilt, rb(0.62, 0.02, 0.47, 0.006), x, 0.51, 0.235);
+      const sh0 = 0.6, sh1 = 6.4;
+      put(stone, rb(0.5, sh1 - sh0, 0.4, 0.008), x, (sh0 + sh1) / 2, 0.2);
+      for (let i = -2; i <= 2; i++) {
+        const reed = new THREE.CylinderGeometry(0.024, 0.024, sh1 - sh0 - 0.5, 10, 1, false, -Math.PI / 2, Math.PI);
+        put(stone, reed, x + i * 0.085, (sh0 + sh1) / 2, 0.4);
+      }
+      put(gilt, rb(0.54, 0.035, 0.43, 0.01), x, sh1 + 0.02, 0.215);
+      put(gilt, rb(0.6, 0.16, 0.46, 0.02), x, sh1 + 0.13, 0.23);
+      for (const vx of [-1, 1]) put(gilt, new THREE.TorusGeometry(0.055, 0.02, 6, 18), x + vx * 0.24, sh1 + 0.14, 0.47);
+      put(stone, rb(0.66, 0.07, 0.52), x, sh1 + 0.245, 0.26);
+    }
+    // the entablature: architrave band, inscribed frieze, cornice
+    const E0 = 6.8;
+    put(stone, rb(5.3, 0.2, 0.44), 0, E0 + 0.1, 0.22);
+    put(gilt, rb(5.3, 0.02, 0.02, 0.006), 0, E0 + 0.19, 0.445);
+    put(stone, rb(5.16, 0.32, 0.38), 0, E0 + 0.36, 0.19);
+    const fr = new THREE.PlaneGeometry(3.6, 0.2);
+    put(ins, fr, 0, E0 + 0.36, 0.381);
+    const cy = E0 + 0.52 + 0.33;
+    const cpath = [V(-2.65, cy, 0), V(-2.65, cy, 0.4), V(2.65, cy, 0.4), V(2.65, cy, 0)];
+    stone.push(sweep(PROFILES.cornice.map(([a, c]) => [a * 0.5, c * 0.5]), cpath, { up: V(0, 1, 0), side: sideToward(cpath, V(0, 1, 0), V(-5, cy, 0.2)) }));
+    // the keystone, bearing the Eye
+    const k = new THREE.Shape();
+    k.moveTo(-0.17, 0); k.lineTo(0.17, 0); k.lineTo(0.25, 0.62); k.lineTo(-0.25, 0.62); k.closePath();
+    const kg = new THREE.ExtrudeGeometry(k, { depth: D + 0.2, bevelEnabled: true, bevelThickness: 0.015, bevelSize: 0.015, bevelSegments: 2 });
+    put(stone, kg, 0, Hd + W - 0.08, 0);
+    put(eye, new THREE.PlaneGeometry(0.3, 0.3), 0, Hd + W + 0.24, D + 0.2 + 0.018);
+    // the bar: an oak beam housed in the jambs and dropped into iron staples
+    put(wood, rb(3.9, 0.2, 0.15, 0.025), 0, 2.2, 0.245);
+    for (const x of [-0.95, 0.95]) {
+      put(iron, rb(0.13, 0.035, 0.2, 0.006), x, 2.085, 0.25);
+      put(iron, rb(0.13, 0.26, 0.022, 0.006), x, 2.2, 0.335);
+      for (const by of [2.12, 2.28]) put(iron, new THREE.SphereGeometry(0.012, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(Math.PI / 2), x, by, 0.346);
+    }
+    // ring pulls on chased roses
+    for (const x of [-0.26, 0.26]) {
+      const rose = new THREE.LatheGeometry([[0, 0.035], [0.07, 0.035], [0.075, 0.025], [0.06, 0.015], [0.03, 0.008], [0.012, 0], [0, 0]].map(([r, h]) => new THREE.Vector2(r, h)), 20);
+      rose.rotateX(Math.PI / 2);
+      put(brass, rose, x, 1.55, 0.16);
+      put(brass, new THREE.TorusGeometry(0.1, 0.014, 8, 24), x, 1.45, 0.205);
+    }
+    return { stone: stripAttrs(stone), gilt: stripAttrs(gilt), wood: stripAttrs(wood), iron: stripAttrs(iron), glass: stripAttrs(glass), brass: stripAttrs(brass), ins: ins[0], eye: eye[0], crown: E0 + 0.85 };
+  });
+}
+
+export function grandDoorway(ctx, x, z, ry) {
+  const m = materials();
+  const g = grandDoorwayGeometry();
+  const M = mtx(x, 0, z, 0, ry, 0);
+  ctx.b.add(g.stone, m.marbleHoned, M);
+  ctx.b.add(g.gilt, m.oldGold, M);
+  ctx.b.add(g.wood, m.blackWood, M);
+  ctx.b.add(g.iron, m.iron, M);
+  ctx.b.add(g.glass, m.windowGlass, M);
+  ctx.b.add(g.brass, m.brass, M);
+  ctx.b.add(g.ins, m.inscription, M);
+  ctx.b.add(g.eye, m.eyeGold, M);
+  return g.crown;
+}

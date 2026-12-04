@@ -971,6 +971,27 @@ export function scriptPage(kind = 'letter', seed = 1) {
   });
 }
 
+// Gilt Roman capitals cut into a frieze, on a transparent ground.
+export function inscription(text) {
+  return cached('inscription-' + text, () => {
+    const W = 2048, H = 112, c = canvas(W, H), x = c.getContext('2d');
+    x.clearRect(0, 0, W, H);
+    x.font = '600 80px Cinzel, "Cormorant Garamond", Georgia, serif';
+    x.textAlign = 'center'; x.textBaseline = 'middle';
+    const letters = text.split('');
+    const sp = 26;
+    const wd = letters.reduce((s, l) => s + x.measureText(l).width + sp, -sp);
+    let px = W / 2 - wd / 2;
+    const g = x.createLinearGradient(0, 10, 0, H - 10);
+    g.addColorStop(0, '#fff0c0'); g.addColorStop(0.5, '#d8a848'); g.addColorStop(1, '#8a5a20');
+    x.fillStyle = g;
+    for (const l of letters) { const lw = x.measureText(l).width; x.fillText(l, px + lw / 2, H / 2 + 4); px += lw + sp; }
+    const t = finish(c, { aniso: 8 });
+    t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+    return t;
+  });
+}
+
 // ---------------------------------------------------------------- walls
 
 export function damask(base = '#3a070c', ink = 'rgba(150,100,45,0.32)', key = 'damask-red') {

@@ -413,7 +413,7 @@ function furnishFoyer(ctx) {
   F.rug(ctx, 0, 5.0, 2.4, 3.8);
   F.rug(ctx, 0, -5.0, 2.4, 3.8);
   F.chandelier(ctx, 0, 0, R.h, { radius: 1.8, tiers: 3, drop: 3.6, intensity: 24, range: 16 });
-  // front doors (barred)
+  // front doors (barred) in a monumental doorcase
   const leaf = doorLeafGeometry(1.6, 4.6, 0.14);
   for (const sx of [-1, 1]) {
     // hinged at the jambs, meeting in the middle
@@ -422,10 +422,8 @@ function furnishFoyer(ctx) {
     b.add(leaf.field, m.blackWood, M);
     b.add(leaf.trim, m.oldGold, M);
   }
-  b.add(worldBox(3.8, 5.2, 0.1, 1), m.blackWood, mtx(0, 2.6, R.z1 - WALL_T - 0.02));
-  b.add(worldBox(3.6, 0.18, 0.2, 1), m.iron, mtx(0, 2.2, R.z1 - WALL_T - 0.3));
-  for (const sx of [-1, 1]) b.put(P('handle', () => new THREE.TorusGeometry(0.12, 0.02, 6, 16)), m.brass, sx * 0.25, 1.6, R.z1 - WALL_T - 0.22);
-  b.add(new THREE.PlaneGeometry(3.2, 1.3), m.windowGlass, mtx(0, 6.0, R.z1 - WALL_T - 0.02, 0, Math.PI, 0));
+  const crown = F.grandDoorway(ctx, 0, R.z1 - WALL_T, Math.PI);
+  F.gloire(ctx, 0, crown + 0.5, R.z1 - WALL_T - 0.22, Math.PI, 0.9);
   // twin staircases rising to a closed upper floor
   F.stairsDecor(ctx, 2.6, 6.1, Math.PI / 2, { steps: 12, w: 1.5, rise: 0.36, run: 0.4, rope: true });
   F.stairsDecor(ctx, -2.6, 6.1, -Math.PI / 2, { steps: 12, w: 1.5, rise: 0.36, run: 0.4, rope: true });
