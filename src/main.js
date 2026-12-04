@@ -1419,7 +1419,7 @@ class Game {
       // head would otherwise sit in front of the lamp and flare the frame
       const pp = this.player.pos;
       let kx = 0, kz = 0, far = -1;
-      for (const a of [0.5, -0.5]) {
+      for (const a of [0.85, -0.85]) {
         const c = Math.cos(a), s = Math.sin(a);
         const x = kf.x + (to.x * c + to.z * s) * 1.2, z = kf.z + (-to.x * s + to.z * c) * 1.2;
         const d = Math.hypot(x - pp.x, z - pp.z);
