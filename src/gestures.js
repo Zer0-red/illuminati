@@ -125,7 +125,8 @@ export function talkingHands(npc) {
     update(t) {
       const dt = last === null ? 0 : Math.min(0.1, Math.max(0, t - last));
       last = t;
-      const cl = npc.cluster, speaking = !!cl && cl.members[cl.speaker] === npc;
+      // speaking: their turn in a circle of guests, or their line to you
+      const cl = npc.cluster, speaking = npc.speakUntil > t || (!!cl && cl.members[cl.speaker] === npc);
       const target = speaking ? 1 : 0;
       w += (target - w) * (1 - Math.exp(-dt * (speaking ? 2.2 : 3)));
       if (w < 0.002 && !speaking) {

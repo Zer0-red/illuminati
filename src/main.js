@@ -629,6 +629,8 @@ class Game {
     if (!options.length) options.push({ text: '(Leave.)', end: true });
     this.ui.showDialogue(node.speaker, text, options, this.state.stats, (o) => this.pickOption(o));
     this.audio.sfx('page');
+    // the one speaking talks for about as long as the line takes to read
+    if (this.dlg.npc) this.dlg.npc.speakUntil = this.t + Math.min(7, Math.max(1.6, text.length / 16));
   }
 
   pickOption(o) {

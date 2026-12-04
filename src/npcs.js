@@ -126,13 +126,15 @@ export class NPCManager {
     const face = (x, z, tx, tz) => Math.atan2(tx - x, tz - z);
 
     // ---------------- named characters
-    this.add({ build: 'robe', robe: 0x09090b, mask: 'bauta', headwear: 'tricorn', trim: 0x8a6a2a }, { id: 'majordomo', name: 'The Majordomo', x: 0, z: 2.0, facing: 0, room: 'foyer' });
+    this.add({ build: 'robe', robe: 0x09090b, mask: 'bauta', headwear: 'tricorn', trim: 0x8a6a2a, fold: false }, { id: 'majordomo', name: 'The Majordomo', x: 0, z: 2.0, facing: 0, room: 'foyer' });
     const lady = this.add({ build: 'gown', robe: 0x1a1a1e, mask: 'feather', headwear: 'bun', hair: 0xd2cabe, skin: 0xe0c8b0 }, { id: 'lady', name: 'The Lady in Feathers', x: 5.6, z: -11.2, facing: face(5.6, -11.2, 3, -13), room: 'ballroom' });
     this.giveGoblet(lady, 'brass_goblet_02');
-    this.add({ build: 'robe', robe: 0x5a0508, mask: 'bauta', headwear: 'hood', hoodColor: 0x5a0508, trim: 0x9a7a2a, trimMetal: true }, { id: 'cardinal', name: 'The Cardinal', x: -5.8, z: -12.4, facing: face(-5.8, -12.4, -3, -14), room: 'ballroom' });
+    this.add({ build: 'robe', robe: 0x5a0508, mask: 'bauta', headwear: 'hood', hoodColor: 0x5a0508, trim: 0x9a7a2a, trimMetal: true, fold: false }, { id: 'cardinal', name: 'The Cardinal', x: -5.8, z: -12.4, facing: face(-5.8, -12.4, -3, -14), room: 'ballroom' });
     const banker = this.add({ build: 'robe', robe: 0x0a0a0c, mask: 'gold', headwear: 'tricorn', trim: 0x8a6a2a, trimMetal: true, fold: false }, { id: 'banker', name: 'The Banker', x: 6.2, z: -24.2, facing: face(6.2, -24.2, 3, -22), room: 'ballroom' });
     banker.play = coinTrick(banker);
-    this.add({ build: 'robe', robe: 0x1a140e, mask: 'scholar', headwear: 'none', hair: 0xcfc8b8, bands: true }, { id: 'librarian', name: 'The Librarian', x: -15.1, z: -16.3, facing: face(-15.1, -16.3, -17, -14.5), room: 'library' });
+    this.add({ build: 'robe', robe: 0x1a140e, mask: 'scholar', headwear: 'none', hair: 0xcfc8b8, bands: true, fold: false }, { id: 'librarian', name: 'The Librarian', x: -15.1, z: -16.3, facing: face(-15.1, -16.3, -17, -14.5), room: 'library' });
+    // those you speak with talk with their hands while their lines play
+    for (const id of ['majordomo', 'cardinal', 'librarian']) this.named[id].play = talkingHands(this.named[id]);
     this.add({ build: 'robe', robe: 0x0a0506, mask: 'red', headwear: 'hood', staff: true }, { id: 'warden', name: 'The Warden', x: 0, z: -27.3, facing: 0, room: 'ballroom', watcher: false });
 
     // ---------------- ballroom guests in conversation clusters
@@ -456,7 +458,10 @@ export class NPCManager {
     let lean = 0;
     n.nod = 0;
     const cl = n.cluster;
-    if (cl) {
+    if (n.speakUntil > t) {
+      lean = 0.03 + 0.015 * Math.sin(t * 2.1 + k);
+      n.nod = Math.max(0, Math.sin(t * 4.3 + k)) * 0.06 * (0.5 + 0.5 * Math.sin(t * 0.9 + k));
+    } else if (cl) {
       const speaker = cl.members[cl.speaker];
       if (speaker === n) {
         lean = 0.035 + 0.02 * Math.sin(t * 2.1 + k);
