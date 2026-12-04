@@ -58,9 +58,11 @@ export function roomAt(x, z) {
   return null;
 }
 
+// the rooms that can be seen from this one: a shut door hides what is behind it
 export function neighbours(id) {
   const out = new Set([id]);
   for (const d of DOORS) {
+    if (!d.open) continue;
     if (d.a === id) out.add(d.b);
     if (d.b === id) out.add(d.a);
   }

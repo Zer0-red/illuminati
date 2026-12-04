@@ -2668,8 +2668,19 @@ export function createCharacter(opts = {}) {
     }
   }
 
+  // A chandelier overhead throws a guest's outline on the floor: the gown or
+  // cloak, the sleeves, the skull and whatever covers it. Eyes, buttons,
+  // hands and the masks and hair lying inside that outline cast nothing, and
+  // cost the shadow pass nothing. (The player, close to the lens, keeps all.)
   root.traverse((c) => {
-    if (c.isMesh && c !== blob) c.castShadow = true;
+    if (!c.isMesh || c === blob) return;
+    if (o.build === 'coat') { c.castShadow = true; return; }
+    const g = c.geometry;
+    if (!g.boundingSphere) g.computeBoundingSphere();
+    const r = g.boundingSphere.radius, tris = (g.index ? g.index.count : g.attributes.position.count) / 3;
+    let inHead = false;
+    for (let p = c.parent; p; p = p.parent) if (p === head) inHead = true;
+    c.castShadow = inHead ? r >= 0.12 && tris < 10000 : r >= 0.2;
   });
   root.scale.setScalar(o.scale);
   return { root, body, head, arms, legs, mask, sway, blob, opts: o, dims: { thigh: THIGH, shin: SHIN, ankle: ANKLE } };

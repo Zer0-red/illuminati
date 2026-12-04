@@ -386,6 +386,9 @@ export function createComposer(renderer, scene, camera, quality = 'high', volume
   ao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.5, thickness: 1.2, scale: 1.0, samples: 12, distanceFallOff: 1.0 });
   ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
   ao.enabled = quality === 'high';
+  // no second pass over the scene for a normal buffer: the AO works from
+  // the depth the scene was just drawn with, its normals rebuilt from it
+  ao.setGBuffer(target.depthTexture);
   composer.addPass(ao);
   const dof = new DofPass(camera);
   dof.enabled = false;
@@ -393,7 +396,12 @@ export function createComposer(renderer, scene, camera, quality = 'high', volume
   // the DoF reads the depth the scene was rendered with, which the volume
   // pass picks up from whichever buffer the scene went into
   const volRender = vol.render.bind(vol);
-  vol.render = (r, w, rd, ...rest) => { volRender(r, w, rd, ...rest); dof.depth = vol.sceneDepth; };
+  vol.render = (r, w, rd, ...rest) => {
+    volRender(r, w, rd, ...rest);
+    const d = vol.sceneDepth;
+    dof.depth = ao.depthTexture = d;
+    ao.gtaoMaterial.uniforms.tDepth.value = ao.pdMaterial.uniforms.tDepth.value = ao.depthRenderMaterial.uniforms.tDepth.value = d;
+  };
   const bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.6, 0.5, 0.9);
   // halation: the wider the glow, the warmer and redder it runs, as light
   // scatters back through the film base

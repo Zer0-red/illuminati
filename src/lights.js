@@ -258,6 +258,8 @@ export class LightManager {
               l.angle = 1.15;
             }
             l.target.updateMatrixWorld();
+            // only what stands in the light's own room casts into its map
+            l.shadow.camera.layers.set(this.shadowLayers?.[s.room] ?? 0);
           }
         }
       } else if (sp.src) sp.level = Math.min(1, sp.level + dt * 1.5);

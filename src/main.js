@@ -144,6 +144,12 @@ class Game {
     this.buildEnvironment();
     this.lights = new LightManager(scene, 8);
     this.world = buildWorld(scene, this.lights);
+    // a door swinging open shows the room beyond it
+    const openDoor = this.world.openDoor;
+    this.world.openDoor = (D) => {
+      openDoor(D);
+      if (this.player) { this.visibleRooms = neighbours(this.player.room); this.applyVisibility(); }
+    };
     this.npcs = new NPCManager(scene, this.world.roomGroups);
     this.player = new Player(scene);
     this.player.stepCallback = (p) => this.audio.footstep(ROOMS[p.room]?.floor, p.mode);
@@ -175,6 +181,34 @@ class Game {
     for (const n of this.npcs.all) {
       if (n.kind === 'guest' && !n.id && !n.dancer) n.murmur = MURMURS[i++ % MURMURS.length];
     }
+    this.tagShadowLayers();
+  }
+
+  // The one shadow-casting light hangs in a single room, and the walls keep
+  // its light in there: only that room's furniture and guests need drawing
+  // into its shadow map. Each room's meshes go on a layer of their own (as
+  // well as the default one every camera sees); the architecture, which may
+  // stand between rooms, and whatever is not in a room (the player, guests
+  // who walk from room to room) go on all of them.
+  tagShadowLayers() {
+    this.scene.updateMatrixWorld(true);
+    const layers = {};
+    Object.keys(this.world.roomGroups).forEach((id, i) => { layers[id] = 1 + i; });
+    for (const [id, g] of Object.entries(this.world.roomGroups)) {
+      g.traverse((o) => {
+        if (!o.isMesh) return;
+        const geo = o.geometry;
+        if (!geo.boundingSphere) geo.computeBoundingSphere();
+        const r = geo.boundingSphere.radius * o.matrixWorld.getMaxScaleOnAxis();
+        if (r > 2.5) o.layers.enableAll();
+        else o.layers.enable(layers[id]);
+        // the floor's reflection is soft and small: eyes, buttons, gloved
+        // hands, chessmen and teacups are lost in it, so it goes without them
+        if (r < 0.1) this.mirror.hidden.push(o);
+      });
+    }
+    this.scene.traverse((o) => { if (o.isMesh && o.layers.mask === 1) o.layers.enableAll(); });
+    this.lights.shadowLayers = layers;
   }
 
   buildEnvironment() {

@@ -75,6 +75,7 @@ export async function loadAssets(onProgress = () => {}) {
           if (o.isMesh) {
             o.castShadow = true;
             o.receiveShadow = true;
+            glassWithoutTransmission(o);
           }
         });
         A.models[id] = g.scene;
@@ -83,6 +84,35 @@ export async function loadAssets(onProgress = () => {}) {
   }
   await Promise.all(jobs);
   return A;
+}
+
+// A single transmissive material anywhere in view makes three.js draw every
+// opaque object a second time, into the texture the glass refracts. The
+// crystal drops and the wine bottles are too small to show that refraction,
+// so they become blended glass, the wine inside a deep tinted layer drawn
+// before the glass over it, and the scene is drawn once.
+function glassWithoutTransmission(o) {
+  const m = o.material;
+  if (!m || !(m.transmission > 0)) return;
+  m.transmission = 0;
+  m.transparent = true;
+  m.depthWrite = false;
+  if (/wine_(red|clear|light_red)/.test(m.name)) {
+    m.opacity = 0.84;
+    // the pale wines take the green-gold of the bottle they are seen through
+    if (/clear/.test(m.name)) m.color.setRGB(0.6, 0.62, 0.3);
+    else m.color.multiplyScalar(0.5);
+    m.roughness = Math.min(m.roughness, 0.06);
+    o.renderOrder = 1;
+  } else {
+    // thin glass: mostly the reflection of the room, a little of its tint
+    const bottle = /glass/.test(m.name) && /wine/.test(m.name);
+    m.opacity = Math.min(m.opacity, bottle ? 0.16 : 0.42);
+    m.roughness = Math.min(m.roughness, 0.08);
+    m.envMapIntensity = (m.envMapIntensity || 1) * (bottle ? 2.5 : 1.6);
+    o.renderOrder = 2;
+  }
+  m.needsUpdate = true;
 }
 
 // A material-specific view of a shared texture (same image, own repeat).
