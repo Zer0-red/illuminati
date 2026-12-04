@@ -2128,7 +2128,7 @@ export function createCharacter(opts = {}) {
 
   // Eyes glinting in the dark behind the mask openings
   if (o.mask !== 'sleeper') {
-    const eyeMat = cached(matCache, 'eye', () => new THREE.MeshPhysicalMaterial({ color: 0x0a0706, roughness: 0.08, clearcoat: 1, clearcoatRoughness: 0.02 }));
+    const eyeMat = cached(matCache, 'eye', () => new THREE.MeshPhysicalMaterial({ color: 0x0a0706, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.07 }));
     for (const side of [-1, 1]) {
       const eye = new THREE.Mesh(geo('eyeball', () => new THREE.SphereGeometry(0.013, 16, 12)), eyeMat);
       eye.position.set(side * 0.034, 0.004, 0.084);

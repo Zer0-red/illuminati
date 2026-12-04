@@ -75,6 +75,11 @@ const VolumeShader = /* glsl */ `
 
   void main() {
     vec3 col = texture2D(tDiffuse, vUv).rgb;
+    // a candle's glint off a lacquered mask or an eye, caught exactly, can
+    // overflow the half-float buffer; the bloom would then smear that one
+    // pixel into a haze across half the frame
+    if (any(isnan(col)) || any(isinf(col))) col = vec3(0.0);
+    col = min(col, vec3(48.0));
     float depth = texture2D(tDepth, vUv).x;
     vec4 v = projInv * vec4(vUv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
     v /= v.w;
