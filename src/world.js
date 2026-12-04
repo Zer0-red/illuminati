@@ -832,6 +832,13 @@ function furnishSanctum(ctx) {
   addCollider(-1.9, -44.1, 1.9, -42.3);
   b.put(P('chaliceLathe', () => new THREE.LatheGeometry([[0, 0], [0.07, 0], [0.07, 0.01], [0.03, 0.03], [0.012, 0.06], [0.02, 0.1], [0.012, 0.13], [0.03, 0.15], [0.075, 0.2], [0.085, 0.27], [0.08, 0.27], [0.07, 0.21], [0.028, 0.16], [0, 0.155]].map(([r, y]) => new THREE.Vector2(r, y)), 24)), m.gold, 0, 1.14, -43.1);
   for (const sx of [-1, 1]) F.candelabra(ctx, sx * 1.4, -43.2, { y: 1.14, arms: 5, height: 0.6, floor: false, intensity: 4 });
+  // two cowled guardians in aged marble keep the altar
+  for (const sx of [-1, 1]) {
+    const x = sx * 3.5, z = -43.3;
+    F.plinth(ctx, x, z, { h: 0.62, a: 0.4 });
+    F.statueFigure(ctx, x, 0.62, z, -sx * 0.3, 1.32);
+    addCollider(x - 0.5, z - 0.5, x + 0.5, z + 0.5);
+  }
   // the great eye
   F.gloire(ctx, 0, 6.5, R.z0 + WALL_T + 0.03, 0, 5);
   b.add(new THREE.PlaneGeometry(8, 8), m.eyeGlow, mtx(0, 6.5, R.z0 + WALL_T + 0.012));

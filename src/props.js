@@ -11,6 +11,7 @@ import { sweep, sideToward, PROFILES } from './archi.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { paintedSky } from './textures.js';
 import { mulberry32 } from './util.js';
+import { createCharacter } from './characters.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -2906,4 +2907,19 @@ export function grandDoorway(ctx, x, z, ry) {
   ctx.b.add(g.ins, m.inscription, M);
   ctx.b.add(g.eye, m.eyeGold, M);
   return g.crown;
+}
+
+// A cowled guardian carved in aged marble: a robed figure's own geometry
+// turned to stone, hands clasped, standing for ever on its plinth.
+export function statueFigure(ctx, x, y, z, ry, scale = 1.3) {
+  const m = materials();
+  const c = createCharacter({ build: 'robe', headwear: 'hood', mask: 'volto', arms: true });
+  c.root.position.set(x, y, z);
+  c.root.rotation.y = ry;
+  c.root.scale.setScalar(scale);
+  c.root.traverse((o) => {
+    if (o.isMesh) { o.material = m.agedMarble; o.castShadow = true; o.receiveShadow = true; }
+  });
+  (ctx.group || ctx).add(c.root);
+  return c;
 }
