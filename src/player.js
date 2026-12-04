@@ -163,7 +163,7 @@ export class CameraRig {
   handleInput(input, dt, enabled) {
     if (!enabled) return;
     this.yaw -= input.mdx * this.sensitivity;
-    this.pitch += input.mdy * this.sensitivity;
+    this.pitch += input.mdy * this.sensitivity * (this.invertY ? -1 : 1);
     if (input.down('KeyQ') || input.down('ArrowLeft')) this.yaw += dt * 2.0;
     if (input.down('ArrowRight')) this.yaw -= dt * 2.0;
     this.pitch = clamp(this.pitch, -0.45, 1.1);

@@ -274,7 +274,26 @@ class Game {
     // the night is kept when the tab is put away or closed
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.saveGame(); });
     addEventListener('pagehide', () => this.saveGame());
-    $('volume').addEventListener('input', (e) => { if (this.audio.master) this.audio.master.gain.value = Number(e.target.value); });
+    // the player's settings, kept between sittings
+    let kept = {};
+    try { kept = JSON.parse(localStorage.getItem('ordo-settings')) || {}; } catch { /* private mode */ }
+    this.settings = { volume: 0.85, look: 1, invert: false, ...kept };
+    $('volume').value = this.settings.volume;
+    $('look-speed').value = this.settings.look;
+    $('invert-look').checked = !!this.settings.invert;
+    this.applySettings(false);
+    $('volume').addEventListener('input', (e) => { this.settings.volume = Number(e.target.value); this.applySettings(); });
+    $('look-speed').addEventListener('input', (e) => { this.settings.look = Number(e.target.value); this.applySettings(); });
+    $('invert-look').addEventListener('change', (e) => { this.settings.invert = e.target.checked; this.applySettings(); });
+  }
+
+  applySettings(keep = true) {
+    const s = this.settings;
+    this.audio.volume = s.volume;
+    if (this.audio.master) this.audio.master.gain.value = s.volume;
+    this.rig.sensitivity = 0.0026 * s.look;
+    this.rig.invertY = !!s.invert;
+    if (keep) try { localStorage.setItem('ordo-settings', JSON.stringify(s)); } catch { /* private mode */ }
   }
 
   screen(id) {
