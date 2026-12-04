@@ -68,16 +68,19 @@ export class Gait {
     const walkBob = -(0.03 + 0.028 * Math.cos(2 * TAU * p));
     const runBob = -(0.06 + 0.04 * Math.cos(2 * TAU * (p - duty / 2)));
     const breath = Math.sin(t * 1.35);
-    const shift = Math.sin(t * 0.37) * 0.022 + Math.sin(t * 0.83 + 1.3) * 0.006;
+    // standing, the weight rests on one leg a good while, then shifts over
+    // to the other: the hips over the standing foot, the other knee eased
+    const hold = Math.tanh(2.6 * Math.sin(t * 0.36 + 0.6)) * (1 - cr);
+    const shift = hold * 0.03 + Math.sin(t * 0.83 + 1.3) * 0.005;
     const body = ch.body;
     // the sneak bends at the hips, the pelvis staying over the feet; a run
     // leans the whole body from the ground
     const hipLean = cr * 0.3;
-    body.position.y = w * lerp(walkBob, runBob, run) * (1 - cr * 0.5) - cr * 0.13 + this.hipY * (1 - Math.cos(hipLean)) + (1 - w) * breath * 0.003;
+    body.position.y = w * lerp(walkBob, runBob, run) * (1 - cr * 0.5) - cr * 0.13 + this.hipY * (1 - Math.cos(hipLean)) + (1 - w) * (breath * 0.003 - Math.abs(hold) * 0.012);
     body.position.z = -this.hipY * Math.sin(hipLean);
     body.position.x = w * Math.sin(TAU * (p + 0.08)) * -0.022 * (1 - run * 0.6) + (1 - w) * shift;
     body.rotation.x = hipLean + w * lerp(0.04, 0.22, run) + (1 - w) * breath * 0.006;
-    body.rotation.z = w * Math.sin(TAU * p) * 0.025 + (1 - w) * shift * -0.5 - this.turn * 0.035 * Math.min(1, v / 2);
+    body.rotation.z = w * Math.sin(TAU * p) * 0.025 + (1 - w) * shift * -0.4 - this.turn * 0.035 * Math.min(1, v / 2);
     body.rotation.y = w * Math.sin(TAU * p) * lerp(0.05, 0.1, run);
     body.updateMatrix();
     _inv.copy(body.matrix).invert();
@@ -104,9 +107,12 @@ export class Gait {
       // heel and toe roll lift the ankle
       const rise = pitch > 0 ? 0.13 * Math.sin(pitch) : 0.07 * Math.sin(-pitch);
       const gx = side * (0.105 + run * 0.01 + cr * 0.03);
-      const restX = side * 0.115 + (1 - w) * shift * 0.2, restZ = i ? -0.03 : 0.04;
-      const f = this.feet[i].set(lerp(restX, gx, w), lerp(0, y, w) + this.ankleH + w * rise, lerp(restZ, z, w));
-      this.pitch[i] = w * pitch;
+      // the leg not bearing the weight: foot a little forward, heel up
+      const relax = (1 - w) * Math.max(0, -side * hold);
+      const restX = side * (0.115 + relax * 0.015) + (1 - w) * shift * 0.2, restZ = (i ? -0.03 : 0.04) + relax * 0.06;
+      const rp = relax * 0.3;
+      const f = this.feet[i].set(lerp(restX, gx, w), lerp(0, y, w) + this.ankleH + w * rise + 0.13 * Math.sin(rp), lerp(restZ, z, w));
+      this.pitch[i] = w * pitch + rp;
       // into body space, then reach
       _t.copy(f).applyMatrix4(_inv);
       this.reach(leg, _t, this.pitch[i]);
