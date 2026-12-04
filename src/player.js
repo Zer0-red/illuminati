@@ -206,13 +206,15 @@ export class CameraRig {
       shot.y = head.y + 0.05;
       // the speaker on the third of the frame away from our shoulder, which
       // stays a soft shape at the edge: turn the lens ~9 degrees toward it
+      // eyes on the upper third, the shoulders filling the band above the
+      // dialogue panel rather than hiding behind it
       const shotLook = this.focus.clone();
-      shotLook.y -= 0.1;
+      shotLook.y -= 0.24;
       const v = shotLook.clone().sub(shot);
       v.y = 0;
       const perp = new THREE.Vector3(v.z, 0, -v.x).normalize();
       if (perp.dot(side) * this.shotSide > 0) perp.negate(); // toward the player
-      shotLook.addScaledVector(perp, v.length() * 0.16);
+      shotLook.addScaledVector(perp, v.length() * 0.12);
       desired.lerp(shot, this.blend);
       look.lerp(shotLook, this.blend);
     }
@@ -245,7 +247,7 @@ export class CameraRig {
     }
     // conversations tighten to a longer lens: the speaker fills more of
     // the frame and the background compresses into the depth-of-field blur
-    const fov = 60 - 26 * this.blend;
+    const fov = 60 - 35 * this.blend;
     if (Math.abs(this.camera.fov - fov) > 0.02) {
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();
