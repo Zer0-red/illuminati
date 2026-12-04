@@ -1769,31 +1769,38 @@ export function createCharacter(opts = {}) {
     head.children[0].material = skin;
   }
   if (o.mask === 'feather') {
+    // the barbs are finer than a pixel: blended rather than cut out, so the
+    // plume reads as a soft white froth instead of a cut-paper fern
     const fm = cached(matCache, 'feather', () => new THREE.MeshStandardMaterial({
-      map: featherTexture(), color: 0xe2e4ec, alphaTest: 0.3, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.85, envMapIntensity: 0.5,
+      map: featherTexture(), color: 0xe6e6ec, transparent: true, depthWrite: false, alphaTest: 0.02, side: THREE.DoubleSide, roughness: 0.9, envMapIntensity: 0.4,
     }));
-    // each plume arches back and droops at the tip, a little to one side
-    const plume = geo('plume', () => {
-      const L = 0.38;
-      const g = new THREE.PlaneGeometry(0.1, L, 1, 12);
+    // each plume rises, arches back and droops at the tip, a little to one side
+    const plume = geo('plume2', () => {
+      const L = 0.42;
+      const g = new THREE.PlaneGeometry(0.15, L, 2, 16);
       g.translate(0, L / 2, 0);
       const p = g.attributes.position;
       for (let i = 0; i < p.count; i++) {
-        const k = p.getY(i) / L;
-        p.setZ(i, -k * k * 0.1 + Math.abs(p.getX(i)) * -0.25 * k);
-        p.setX(i, p.getX(i) * (1 - k * 0.25) + k * k * k * 0.035);
+        const k = p.getY(i) / L, x = p.getX(i);
+        // the shaft bends back along an arc; the vanes cup round it
+        const ang = k * 1.15;
+        const y = Math.sin(ang) / 1.15 * L, z = -(1 - Math.cos(ang)) / 1.15 * L;
+        p.setXYZ(i, x * (1 - k * 0.3) + k * k * k * 0.03, y, z - Math.abs(x) * 0.35 * (0.3 + k));
       }
       g.computeVertexNormals();
       return g;
     });
     const rand = mulberry32(77);
-    for (let i = 0; i < 13; i++) {
-      const back = i >= 8;
-      const k = back ? i - 10 : i - 3.5;
+    const plumes = [
+      // [spread, tilt back, scale]
+      [-0.5, 0.1, 1.0], [0.0, 0.2, 1.12], [0.5, 0.1, 0.98], [-0.25, -0.15, 0.8], [0.3, -0.12, 0.82], [0.85, 0.3, 0.7], [-0.85, 0.3, 0.7],
+    ];
+    for (const [spread, tilt, sc] of plumes) {
       const f = new THREE.Mesh(plume, fm);
-      f.position.set(0.065 + (back ? -0.01 : 0), 0.05 + (back ? 0.01 : 0), back ? 0.03 : 0.06);
-      f.rotation.set(-0.25 - (back ? 0.25 : 0) + (rand() - 0.5) * 0.1, 0.3 + (rand() - 0.5) * 0.3, -0.1 - k * (back ? 0.22 : 0.16));
-      f.scale.setScalar((back ? 0.95 : 0.78) + rand() * 0.22);
+      f.position.set(0.06, 0.055, 0.035);
+      f.rotation.set(-0.2 - tilt + (rand() - 0.5) * 0.08, 0.35 + spread * 0.25 + (rand() - 0.5) * 0.2, -0.15 - spread * 0.55);
+      f.scale.setScalar(sc * (0.92 + rand() * 0.12));
+      f.renderOrder = 2;
       head.add(f);
     }
   }

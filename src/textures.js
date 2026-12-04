@@ -1580,13 +1580,13 @@ export function featherTexture() {
     const c = canvas(W, H), ctx = c.getContext('2d');
     const r = mulberry32(31);
     ctx.lineCap = 'round';
-    for (let y = 16; y < H - 4; y += 1.4) {
+    for (let y = 16; y < H - 4; y += 0.9) {
       const t = y / H;
       const full = Math.pow(Math.sin(Math.min(1, t * 1.15) * Math.PI * 0.5), 0.6) * (1 - Math.pow(Math.max(0, t - 0.82) / 0.18, 2) * 0.55);
       for (const side of [-1, 1]) {
-        const w = full * W * 0.47 * (0.78 + r() * 0.3);
-        const lift = 18 + r() * 22 * (1 - t);
-        const a = 0.22 + r() * 0.5;
+        const w = full * W * 0.47 * (0.7 + r() * 0.38);
+        const lift = 26 + r() * 30 * (1 - t);
+        const a = 0.1 + r() * 0.3;
         const g = 226 + r() * 22;
         ctx.strokeStyle = `rgba(${g},${g - 6},${g - 18},${a})`;
         ctx.lineWidth = 0.7 + r() * 0.9;

@@ -612,6 +612,15 @@ function furnishStudy(ctx) {
   // fireplace on the west wall
   const fw = wallPoint(R, 'w', -1);
   F.fireplace(ctx, fw.x, fw.z, fw.ry, { w: 2.4, h: 1.8 });
+  // sconces either side of the chimneypiece, and one by the library door
+  for (const u of [-3.1, 1.1]) {
+    const p = wallPoint(R, 'w', u);
+    F.sconce(ctx, p.x, 2.35, p.z, p.ry, { intensity: 1.4, range: 4.5 });
+  }
+  {
+    const p = wallPoint(R, 'n', -16.7);
+    F.sconce(ctx, p.x, 2.35, p.z, p.ry, { intensity: 1.2, range: 4 });
+  }
   F.chair(ctx, -17.6, -2.6, -Math.PI / 2 - 0.4, { mat: m.leather });
   F.chair(ctx, -17.6, 0.6, -Math.PI / 2 + 0.4, { mat: m.leather });
   F.pedestalOwl(ctx, -9.0, -6.0, -Math.PI / 4);
