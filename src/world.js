@@ -795,7 +795,9 @@ function furnishSanctum(ctx) {
     const r = 4.6 + (i % 2) * 0.15;
     F.candle(ctx, Math.cos(a) * r, 0, cz + Math.sin(a) * r, { tall: 0.25 + (i % 3) * 0.12, red: i % 2 === 0 });
   }
-  ctx.lights.addSource(ctx.room, V(0, 3, cz), { color: 0xff3a2a, intensity: 18, range: 12, flicker: 0.12, bias: 6, shadow: true });
+  ctx.lights.addSource(ctx.room, V(0, 2.72, cz), { color: 0xff3a2a, intensity: 18, range: 12, flicker: 0.12, bias: 6, shadow: true, halo: 0.45 });
+  // its source: a ruby sanctuary lamp hung over the circle
+  F.sanctuaryLamp(ctx, 0, 3.15, cz, R.h - 0.15);
   // altar
   {
     // black marble on two steps, a moulded cornice under a white mensa, and
@@ -849,10 +851,11 @@ function furnishSanctum(ctx) {
     F.statueFigure(ctx, x, 0.62, z, -sx * 0.3, 1.32);
     addCollider(x - 0.5, z - 0.5, x + 0.5, z + 0.5);
   }
-  // the great eye
-  F.gloire(ctx, 0, 6.5, R.z0 + WALL_T + 0.03, 0, 5);
-  b.add(new THREE.PlaneGeometry(8, 8), m.eyeGlow, mtx(0, 6.5, R.z0 + WALL_T + 0.012));
-  ctx.lights.addSource(ctx.room, V(0, 6.5, R.z0 + 1.2), { color: 0xffb050, intensity: 10, range: 9, flicker: 0.04 });
+  // the reredos behind the altar, and the great eye in glory above it
+  F.reredos(ctx, 0, R.z0 + WALL_T);
+  F.gloire(ctx, 0, 7.05, R.z0 + WALL_T + 0.03, 0, 5);
+  b.add(new THREE.PlaneGeometry(8, 8), m.eyeGlow, mtx(0, 7.75, R.z0 + WALL_T + 0.012));
+  ctx.lights.addSource(ctx.room, V(0, 6.4, R.z0 + 1.6), { color: 0xffb050, intensity: 10, range: 9, flicker: 0.04, halo: 0.08 });
   // pillars and banners
   for (const sx of [-1, 1]) {
     for (const z of [-31.5, -35, -38.5]) {

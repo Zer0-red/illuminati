@@ -106,7 +106,7 @@ export function candelabra(ctx, x, z, { y = 0, arms = 5, height = 1.6, intensity
     if (floor) b.add(standGeometry(top - y), m.oldGold, mtx(x, y, z));
     const obj = place(ctx, 'brass_candleholders', x, top, z, 0, { height: size }, { node });
     lightCandles(ctx, obj);
-    ctx.lights.addSource(ctx.room, V(x, top + size + 0.15, z), { intensity, range, flicker: 0.1 });
+    ctx.lights.addSource(ctx.room, V(x, top + size + 0.15, z), { intensity, range, flicker: 0.1, halo: 0.5 });
     if (floor) addCollider(x - 0.22, z - 0.22, x + 0.22, z + 0.22, { tall: false });
     return;
   }
@@ -2324,6 +2324,70 @@ export function lantern(ctx, x, z, ceilingY, { drop = 1.0, intensity = 3, range 
   ctx.lights.addSource(ctx.room, V(x, y + 0.2, z), { color: 0xffb46a, intensity, range, flicker: 0.06, shadow: true });
 }
 
+// A sanctuary lamp: a gadrooned brass bowl holding a cup of ruby glass with
+// a flame inside, hung by three chains from a crown, and by one long chain
+// from the vault. Its glow is the red light over the circle.
+let rubyGlass = null;
+export function sanctuaryLamp(ctx, x, y, z, ceilingY) {
+  const m = materials();
+  const g = P('sanctuaryLamp', () => {
+    const brass = [], glass = [];
+    const lathe = (prof, segs = 40) => new THREE.LatheGeometry(prof.map(([r, h]) => new THREE.Vector2(r, h)), segs);
+    // the bowl, its belly lobed into gadroons
+    const bowl = lathe([[0, -0.2], [0.03, -0.2], [0.035, -0.17], [0.06, -0.15], [0.14, -0.11], [0.2, -0.05], [0.215, 0.0], [0.2, 0.02], [0.205, 0.035], [0.19, 0.04]], 64);
+    const p = bowl.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const px = p.getX(i), py = p.getY(i), pz = p.getZ(i);
+      const a = Math.atan2(px, pz);
+      const lobe = py < -0.01 && py > -0.16 ? 1 + 0.06 * Math.abs(Math.sin(a * 8)) * Math.sin(Math.PI * (py + 0.16) / 0.15) : 1;
+      p.setX(i, px * lobe); p.setZ(i, pz * lobe);
+    }
+    bowl.computeVertexNormals();
+    brass.push(bowl);
+    // a finial dropping from the foot
+    brass.push(lathe([[0, -0.2], [0.03, -0.2], [0.025, -0.24], [0.035, -0.27], [0.012, -0.31], [0.018, -0.33], [0, -0.36]], 20));
+    // the ruby cup
+    glass.push(lathe([[0, -0.1], [0.05, -0.1], [0.085, -0.04], [0.1, 0.03], [0.105, 0.08], [0.098, 0.08], [0.092, 0.03], [0.078, -0.035], [0, -0.09]], 32));
+    // three chains to the crown
+    const link = () => new THREE.TorusGeometry(0.016, 0.004, 5, 10).scale(0.75, 1.3, 1);
+    const crown = 0.62;
+    for (let k = 0; k < 3; k++) {
+      const a = (k / 3) * Math.PI * 2;
+      const a0 = V(Math.sin(a) * 0.2, 0.03, Math.cos(a) * 0.2), a1 = V(0, crown, 0);
+      const n = Math.round(a0.distanceTo(a1) / 0.035);
+      const dir = a1.clone().sub(a0).normalize();
+      const q = new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), dir);
+      for (let i = 0; i <= n; i++) {
+        const l = link();
+        if (i % 2) l.rotateY(Math.PI / 2);
+        l.applyQuaternion(q);
+        const at = a0.clone().lerp(a1, i / n);
+        l.translate(at.x, at.y, at.z);
+        brass.push(l);
+      }
+      // a cast mount on the rim
+      brass.push(new THREE.SphereGeometry(0.018, 10, 8).translate(a0.x, 0.035, a0.z));
+    }
+    brass.push(new THREE.TorusGeometry(0.045, 0.01, 8, 20).rotateX(Math.PI / 2).translate(0, crown, 0));
+    brass.push(lathe([[0, crown - 0.02], [0.04, crown], [0.03, crown + 0.06], [0.012, crown + 0.09], [0, crown + 0.1]], 16));
+    return { brass: stripAttrs(brass), glass: stripAttrs(glass), top: crown + 0.1 };
+  });
+  if (!rubyGlass) {
+    rubyGlass = new THREE.MeshPhysicalMaterial({
+      color: 0x7a0608, emissive: 0xff1a08, emissiveIntensity: 1.6, roughness: 0.12, metalness: 0,
+      transparent: true, opacity: 0.88, clearcoat: 1, clearcoatRoughness: 0.05, side: THREE.DoubleSide,
+    });
+  }
+  const M = mtx(x, y, z);
+  ctx.b.add(g.brass, m.oldGold, M);
+  ctx.b.add(g.glass, rubyGlass, M);
+  // the long chain to the vault
+  const link = P('chainLinkHeavy', () => new THREE.TorusGeometry(0.026, 0.0065, 5, 12).scale(0.75, 1.3, 1));
+  let k = 0;
+  for (let cy = y + g.top + 0.03; cy < ceilingY; cy += 0.058, k++) ctx.b.put(link, m.oldGold, x, cy, z, (k % 2) * Math.PI / 2);
+  ctx.lights.addFlame(ctx.room, V(x, y + 0.03, z), 0.035);
+}
+
 // The House's ledger: boards bound in red morocco over a block of pages,
 // with gilt corners and a clasp.
 export function ledgerModel() {
@@ -3269,6 +3333,175 @@ export function grandDoorway(ctx, x, z, ry) {
   return g.crown;
 }
 
+// The reredos behind the sanctum's altar: a predella; four fluted columns of
+// black marble on gilt bases, with gilt Corinthian capitals; an entablature
+// whose frieze is lettered in gold; and between the inner pair a
+// round-headed niche lined in crimson, where a black obelisk capped in gold
+// bears the Eye. Flaming urns crown the outer columns. Local frame: the wall
+// face is z = 0, the room toward +z.
+const REREDOS = { W: 6.2, PD: 1.45, E0: 4.5, depth: 0.66 };
+function reredosGeometry() {
+  return P('reredos', () => {
+    const stone = [], gilt = [], red = [], ins = [], eye = [], honed = [];
+    const { W, PD, E0 } = REREDOS;
+    const put = (list, g, x, y, z, rx = 0, ry = 0, rz = 0) => { g.applyMatrix4(mtx(x, y, z, rx, ry, rz)); list.push(g); return g; };
+    const rb = (w, h, d, r = 0.012) => new RoundedBoxGeometry(w, h, d, 1, Math.min(r, w / 2.2, h / 2.2, d / 2.2));
+    const lathe = (prof, segs = 32) => new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), segs);
+    const N = V(0, 0, 1);
+    // the predella, moulded at foot and head
+    put(stone, rb(W + 0.1, 0.14, 0.66), 0, 0.07, 0.33);
+    put(stone, rb(W, PD - 0.24, 0.58), 0, 0.14 + (PD - 0.24) / 2, 0.29);
+    put(gilt, rb(W + 0.02, 0.018, 0.6, 0.006), 0, PD - 0.115, 0.3);
+    put(stone, rb(W + 0.12, 0.1, 0.66), 0, PD - 0.05, 0.33);
+    // the back panel, the niche cut through it
+    const NW = 1.0, SPR = 3.2, PANEL_D = 0.2;
+    const CI = 1.6, CO = 2.5; // inner and outer columns
+    const outer = new THREE.Shape();
+    outer.moveTo(-W / 2 + 0.1, PD); outer.lineTo(W / 2 - 0.1, PD); outer.lineTo(W / 2 - 0.1, E0); outer.lineTo(-W / 2 + 0.1, E0); outer.closePath();
+    const hole = new THREE.Path();
+    hole.moveTo(-NW, PD + 0.04); hole.lineTo(-NW, SPR); hole.absarc(0, SPR, NW, Math.PI, 0, true); hole.lineTo(NW, PD + 0.04); hole.closePath();
+    outer.holes.push(hole);
+    stone.push(new THREE.ExtrudeGeometry(outer, { depth: PANEL_D, bevelEnabled: false, curveSegments: 40 }));
+    // crimson lining at the back of the niche
+    const lining = new THREE.Shape();
+    lining.moveTo(-NW, PD + 0.04); lining.lineTo(-NW, SPR); lining.absarc(0, SPR, NW, Math.PI, 0, true); lining.lineTo(NW, PD + 0.04); lining.closePath();
+    put(red, new THREE.ShapeGeometry(lining, 40), 0, 0, 0.02);
+    // a gilt moulding round the niche, and a keystone
+    const arch = [V(-NW, PD + 0.04, PANEL_D), V(-NW, SPR, PANEL_D)];
+    for (let i = 1; i < 32; i++) { const a = Math.PI - (i / 32) * Math.PI; arch.push(V(Math.cos(a) * NW, SPR + Math.sin(a) * NW, PANEL_D)); }
+    arch.push(V(NW, SPR, PANEL_D), V(NW, PD + 0.04, PANEL_D));
+    gilt.push(sweep(PROFILES.frame.map(([a, c]) => [a * 1.3, c * 1.3]), arch, { up: N, side: sideToward(arch, N, V(-3, 2, PANEL_D)) }));
+    const ks = new THREE.Shape();
+    ks.moveTo(-0.09, 0); ks.lineTo(0.09, 0); ks.lineTo(0.13, 0.26); ks.lineTo(-0.13, 0.26); ks.closePath();
+    put(stone, new THREE.ExtrudeGeometry(ks, { depth: 0.08, bevelEnabled: true, bevelThickness: 0.01, bevelSize: 0.01, bevelSegments: 2 }), 0, SPR + NW - 0.06, PANEL_D);
+    // the side bays: crimson panels in gilt frames
+    for (const sx of [-1, 1]) {
+      const cx = sx * (CI + CO) / 2, hw = 0.2, y0 = PD + 0.3, y1 = E0 - 0.4;
+      put(red, new THREE.PlaneGeometry(hw * 2, y1 - y0), cx, (y0 + y1) / 2, PANEL_D + 0.004);
+      const rect = [V(cx - hw, y0, PANEL_D), V(cx + hw, y0, PANEL_D), V(cx + hw, y1, PANEL_D), V(cx - hw, y1, PANEL_D)];
+      gilt.push(sweep(PROFILES.frame, rect, { up: N, closed: true, side: sideToward(rect, N, V(cx, -5, PANEL_D)) }));
+      // a gilt rosette above each
+      put(gilt, lathe([[0, 0.03], [0.05, 0.025], [0.07, 0.012], [0.075, 0], [0, 0]], 20).rotateX(Math.PI / 2), cx, y1 + 0.17, PANEL_D);
+    }
+    // columns
+    const R = 0.165, CZ = 0.42;
+    const shaft = (() => {
+      const h = E0 - 0.3 - (PD + 0.16);
+      const g = new THREE.CylinderGeometry(R * 0.9, R, h, 144, 6, true);
+      const p = g.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i), z = p.getZ(i), y = p.getY(i);
+        const a = Math.atan2(x, z);
+        const f = ((a / (Math.PI * 2)) * 24 + 1000) % 1;
+        // concave flutes between narrow fillets, stopped short of each end
+        const ends = Math.min(1, (h / 2 - Math.abs(y)) / 0.12);
+        const k = 1 - 0.07 * Math.sqrt(Math.max(0, Math.sin(Math.PI * Math.min(1, Math.max(0, (f - 0.12) / 0.76))))) * Math.max(0, ends);
+        p.setX(i, x * k); p.setZ(i, z * k);
+      }
+      g.computeVertexNormals();
+      g.translate(0, PD + 0.16 + h / 2, 0);
+      return g;
+    })();
+    const base = lathe([[0, 0], [R * 1.45, 0], [R * 1.45, 0.025], [R * 1.38, 0.04], [R * 1.3, 0.055], [R * 1.18, 0.065], [R * 1.12, 0.08], [R * 1.18, 0.095], [R * 1.12, 0.11], [R * 1.02, 0.12], [R, 0.135], [0, 0.135]]);
+    const bell = lathe([[0, 0], [R * 0.95, 0], [R * 1.0, 0.012], [R * 0.95, 0.025], [R * 0.92, 0.04], [R * 0.98, 0.12], [R * 1.12, 0.2], [R * 1.28, 0.24], [0, 0.24]]);
+    for (const sx of [-1, 1]) {
+      for (const cx of [sx * CI, sx * CO]) {
+        put(stone, rb(R * 3.0, 0.06, R * 3.0, 0.008), cx, PD + 0.03, CZ);
+        put(gilt, base.clone(), cx, PD + 0.03, CZ);
+        put(stone, shaft.clone(), cx, 0, CZ);
+        put(gilt, new THREE.TorusGeometry(R * 0.92, 0.012, 6, 32).rotateX(Math.PI / 2), cx, E0 - 0.31, CZ);
+        put(gilt, bell.clone(), cx, E0 - 0.3, CZ);
+        // two rows of acanthus leaves curling out from the bell
+        for (let row = 0; row < 2; row++) {
+          for (let k = 0; k < 8; k++) {
+            const a = (k / 8) * Math.PI * 2 + (row ? Math.PI / 8 : 0);
+            const lh = row ? 0.17 : 0.12, lw = row ? 0.08 : 0.09;
+            const leaf = new THREE.PlaneGeometry(lw, lh, 2, 5);
+            const lp = leaf.attributes.position;
+            for (let i = 0; i < lp.count; i++) {
+              const t = (lp.getY(i) + lh / 2) / lh, u = lp.getX(i) / (lw / 2);
+              lp.setZ(i, 0.045 * t * t * t - 0.012 * u * u + 0.004 * Math.sin(u * 6));
+              lp.setX(i, lp.getX(i) * (1 - 0.35 * t * t));
+            }
+            leaf.computeVertexNormals();
+            leaf.translate(0, lh / 2, R * (row ? 0.96 : 1.02));
+            leaf.rotateY(a);
+            put(gilt, leaf, cx, E0 - 0.28, CZ);
+          }
+        }
+        // corner volutes under the abacus
+        for (let k = 0; k < 4; k++) {
+          const a = Math.PI / 4 + (k * Math.PI) / 2;
+          put(gilt, new THREE.TorusGeometry(0.028, 0.011, 6, 14), cx + Math.sin(a) * R * 1.32, E0 - 0.1, CZ + Math.cos(a) * R * 1.32, 0, a + Math.PI / 2, 0);
+        }
+        put(gilt, rb(R * 2.9, 0.055, R * 2.9, 0.01), cx, E0 - 0.035, CZ);
+      }
+    }
+    // the entablature
+    put(stone, rb(W + 0.06, 0.16, 0.6), 0, E0 + 0.08, 0.3);
+    put(gilt, rb(W + 0.07, 0.016, 0.605, 0.005), 0, E0 + 0.165, 0.3);
+    put(stone, rb(W - 0.04, 0.24, 0.52), 0, E0 + 0.29, 0.26);
+    put(ins, new THREE.PlaneGeometry(3.4, 0.19), 0, E0 + 0.29, 0.523);
+    put(stone, rb(W - 0.04, 0.32, 0.52), 0, E0 + 0.56, 0.26);
+    const cy = E0 + 0.72;
+    const cpath = [V(-W / 2, cy, 0), V(-W / 2, cy, 0.52), V(W / 2, cy, 0.52), V(W / 2, cy, 0)];
+    stone.push(sweep(PROFILES.cornice.map(([a, c]) => [a * 0.42, c * 0.42]), cpath, { up: V(0, 1, 0), side: sideToward(cpath, V(0, 1, 0), V(-5, cy, 0.2)) }));
+    // flaming urns over the outer columns
+    const urn = lathe([[0, 0], [0.11, 0], [0.11, 0.025], [0.06, 0.05], [0.045, 0.1], [0.1, 0.16], [0.14, 0.23], [0.135, 0.3], [0.09, 0.34], [0.11, 0.36], [0.11, 0.38], [0, 0.38]]);
+    const flame = (() => {
+      const g = lathe([[0, 0], [0.08, 0], [0.09, 0.06], [0.07, 0.14], [0.04, 0.24], [0.015, 0.32], [0, 0.36]], 40);
+      const p = g.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+        const a = Math.atan2(x, z) + y * 5;
+        const k = 1 + 0.35 * Math.sin(a * 5) * Math.min(1, y / 0.12);
+        p.setXYZ(i, Math.sin(a) * Math.hypot(x, z) * k, y, Math.cos(a) * Math.hypot(x, z) * k);
+      }
+      g.computeVertexNormals();
+      return g;
+    })();
+    for (const sx of [-1, 1]) {
+      put(stone, rb(0.4, 0.12, 0.4), sx * CO, cy + 0.06, CZ);
+      put(gilt, urn.clone().scale(1.15, 1.15, 1.15), sx * CO, cy + 0.12, CZ);
+      put(gilt, flame.clone().scale(1.15, 1.15, 1.15), sx * CO, cy + 0.12 + 0.38 * 1.15, CZ);
+    }
+    // the obelisk in the niche, on a pedestal, capped in gold
+    const OZ = 0.3;
+    put(stone, rb(0.66, 0.08, 0.5), 0, PD + 0.04 + 0.04, OZ);
+    put(stone, rb(0.58, 0.22, 0.44), 0, PD + 0.08 + 0.11, OZ);
+    put(gilt, rb(0.6, 0.016, 0.46, 0.005), 0, PD + 0.3, OZ);
+    put(stone, rb(0.62, 0.06, 0.48), 0, PD + 0.33, OZ);
+    const ob0 = PD + 0.36, obH = 2.05, hw0 = 0.2, hw1 = 0.125;
+    const ob = new THREE.CylinderGeometry(hw1 * Math.SQRT2, hw0 * Math.SQRT2, obH, 4, 1, false, Math.PI / 4).toNonIndexed();
+    ob.computeVertexNormals();
+    put(honed, ob, 0, ob0 + obH / 2, OZ);
+    const py = new THREE.ConeGeometry(hw1 * Math.SQRT2, 0.24, 4, 1, false, Math.PI / 4).toNonIndexed();
+    py.computeVertexNormals();
+    put(gilt, py, 0, ob0 + obH + 0.12, OZ);
+    // gilt bands and the Eye on its face
+    put(gilt, rb(hw0 * 2 + 0.012, 0.03, hw0 * 2 + 0.012, 0.004), 0, ob0 + 0.015, OZ);
+    put(eye, new THREE.PlaneGeometry(0.2, 0.2), 0, ob0 + obH - 0.36, OZ + (hw1 + (hw0 - hw1) * 0.22) + 0.006, -Math.atan((hw0 - hw1) / obH));
+    return {
+      stone: stripAttrs(stone), gilt: stripAttrs(gilt), red: stripAttrs(red), honed: stripAttrs(honed), ins: ins[0], eye: eye[0],
+    };
+  });
+}
+
+export function reredos(ctx, x, z, ry = 0) {
+  const m = materials();
+  const g = reredosGeometry();
+  const M = mtx(x, 0, z, 0, ry, 0);
+  ctx.b.add(g.stone, m.marbleBlack, M);
+  ctx.b.add(g.gilt, m.oldGold, M);
+  ctx.b.add(g.red, m.velvet, M);
+  ctx.b.add(g.honed, m.marbleHoned, M);
+  ctx.b.add(g.ins, m.inscriptionOrdo, M);
+  ctx.b.add(g.eye, m.eyeGold, M);
+  const { W, depth } = REREDOS;
+  addCollider(x - W / 2 - 0.1, z, x + W / 2 + 0.1, z + depth);
+  return REREDOS;
+}
+
 // A cowled guardian carved in aged marble: a robed figure's own geometry
 // turned to stone, hands clasped, standing for ever on its plinth.
 export function statueFigure(ctx, x, y, z, ry, scale = 1.3) {
@@ -3278,7 +3511,7 @@ export function statueFigure(ctx, x, y, z, ry, scale = 1.3) {
   c.root.rotation.y = ry;
   c.root.scale.setScalar(scale);
   c.root.traverse((o) => {
-    if (o.isMesh) { o.material = m.agedMarble; o.castShadow = true; o.receiveShadow = true; }
+    if (o.isMesh) { o.material = m.limestone; o.castShadow = true; o.receiveShadow = true; }
   });
   (ctx.group || ctx).add(c.root);
   return c;
