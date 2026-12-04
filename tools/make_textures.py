@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Derive game textures from the downloaded CC0 sets (run after fetch_assets.py).
 
-  * marble_checker  — Carrara / Nero Marquina checkerboard, 1 m tiles, with
-                      turbulent veins, bevelled grout normals and polish map.
+  * marble_checker  — Nero Marquina / statuary white checkerboard, 1 m tiles,
+                      each cut from a different part of the scanned ambientCG
+                      slabs (Marble016, Marble021), with bevelled grout
+                      normals and a polish map.
   * damask          — greyscale woven pattern recovered from the jacquard relief,
                       tinted per room by the material colour.
   * *_grey          — greyscale versions of coloured fabrics so a material colour
@@ -83,17 +85,47 @@ def marble_tile(n, dark, seed_shift):
     return np.clip(rgb, 0, 1), veins
 
 
+def slab_tile(src, n, dark):
+    """A tile cut from a random part of a scanned slab, turned and flipped so
+    no two neighbours match; returns linear rgb and a vein mask."""
+    S = src.shape[0]
+    k = int(rng.integers(int(S * 0.42), int(S * 0.55)))
+    src = np.roll(src, (int(rng.integers(0, S)), int(rng.integers(0, S))), (0, 1))[:k, :k]
+    src = np.rot90(src, int(rng.integers(0, 4)))
+    if rng.random() < 0.5:
+        src = src[:, ::-1]
+    img = Image.fromarray((src * 255).astype(np.uint8)).resize((n, n), Image.LANCZOS)
+    lin = np.power(np.asarray(img).astype(float) / 255, 2.2)
+    lum = lin.mean(-1)
+    if dark:
+        # deepen the ground, keep the veins, and take the green out of them
+        vein = np.clip((lum - 0.06) / 0.35, 0, 1)
+        ground = lum[..., None] * 0.55 * np.array([1.0, 0.97, 0.98])
+        white = np.array([0.62, 0.6, 0.56]) * np.clip(lum / 0.4, 0, 1.4)[..., None]
+        rgb = ground * (1 - vein[..., None]) + white * vein[..., None]
+    else:
+        # ivory, not paper: bring the scan down and stretch its grey veins
+        vein = np.clip((0.9 - lum) / 0.35, 0, 1)
+        m = lum.mean()
+        lum2 = np.maximum(m + (lum - m) * 1.45, m - 0.16)
+        rgb = lum2[..., None] * np.array([0.8, 0.775, 0.735]) / max(m, 1e-3) * 0.9
+        rgb = rgb * (1 - vein[..., None] * 0.15)
+    return np.clip(rgb, 0, 1), vein
+
+
 def marble_checker():
     S, n = 2048, 4
     cell = S // n
+    black = np.asarray(Image.open(os.path.join(TEX, 'marble016', 'diff.webp')).convert('RGB')).astype(float) / 255
+    white = np.asarray(Image.open(os.path.join(TEX, 'marble021', 'diff.webp')).convert('RGB')).astype(float) / 255
     rgb = np.zeros((S, S, 3))
     rough = np.zeros((S, S))
     for j in range(n):
         for i in range(n):
             dark = (i + j) % 2 == 0
-            col, veins = marble_tile(cell, dark, rng.random() * 10)
+            col, veins = slab_tile(black if dark else white, cell, dark)
             rgb[j * cell:(j + 1) * cell, i * cell:(i + 1) * cell] = col
-            r = 0.09 + fbm(cell, 6, 4) * 0.08 + veins * 0.06
+            r = 0.08 + fbm(cell, 6, 4) * 0.07 + veins * 0.05
             rough[j * cell:(j + 1) * cell, i * cell:(i + 1) * cell] = r
     # grout: a thin dark seam with a bevel either side
     yy, xx = np.mgrid[0:S, 0:S]

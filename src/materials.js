@@ -71,14 +71,17 @@ export function materials() {
     velvetBlack: fabric('velour_velvet', 'grey', 0x141012, new THREE.Color(0x3a3036), { rep: 2 }, { color: 0x0b0809, roughness: 0.95 }),
     leather: pbr('leather_red_02', { color: 0x7a4a3a, envMapIntensity: 0.6 }, { color: 0x2a0e08, roughness: 0.55 }),
     linen: fabric('rough_linen', 'grey', 0xd8d0bf, new THREE.Color(0xffffff), { rep: 3 }, { color: 0xd8d0bf, roughness: 0.9 }),
-    marbleWhite: std({ map: T.marbleVeins(), color: 0xe4ddd2, roughness: 0.25, envMapIntensity: 0.7 }),
+    // scanned statuary white and Nero Marquina (ambientCG); the colour factors
+    // bring the scans to the tone of the room, the roughness factors scale the
+    // polish map (≈0.11) to the finish wanted
+    marbleWhite: pbr('marble021', { color: 0xbcb5aa, roughness: 2.2, envMapIntensity: 0.7, normalScale: 0.4 }, { map: T.marbleVeins(), color: 0xe4ddd2, roughness: 0.25, envMapIntensity: 0.7 }),
     agedMarble: std({ map: T.marbleVeins([176, 166, 150], [104, 94, 82], 'veins-aged', 23), color: 0xbab2a6, roughness: 0.5, envMapIntensity: 0.5 }),
     // carved limestone for the tombs below, and the shadow at the back of a niche
     limestone: std({ map: T.marbleVeins([168, 158, 140], [146, 136, 120], 'veins-lime', 31), color: 0xb2aa9c, roughness: 0.72, envMapIntensity: 0.35 }),
     limestoneDeep: std({ map: T.marbleVeins([168, 158, 140], [146, 136, 120], 'veins-lime', 31), color: 0x5e554c, roughness: 0.95, envMapIntensity: 0.08 }),
-    marbleBlack: std({ map: T.marbleVeins([16, 14, 15], [120, 104, 90], 'veins-black', 5), roughness: 0.2, envMapIntensity: 0.9 }),
+    marbleBlack: pbr('marble016', { color: 0x9c9a9a, roughness: 1.75, envMapIntensity: 0.9, normalScale: 0.4 }, { map: T.marbleVeins([16, 14, 15], [120, 104, 90], 'veins-black', 5), roughness: 0.2, envMapIntensity: 0.9 }),
     // honed, for tall architecture lit at grazing angles by nearby candles
-    marbleHoned: std({ map: T.marbleVeins([16, 14, 15], [120, 104, 90], 'veins-black', 5), roughness: 0.5, envMapIntensity: 0.6 }),
+    marbleHoned: pbr('marble016', { color: 0x9c9a9a, roughness: 4.4, envMapIntensity: 0.6, normalScale: 0.4 }, { map: T.marbleVeins([16, 14, 15], [120, 104, 90], 'veins-black', 5), roughness: 0.5, envMapIntensity: 0.6 }),
     plaster: std({ color: 0x2a2220, roughness: 0.9 }),
     books: std({ map: T.bookSpines(), roughness: 0.8 }),
     fringe: std({ map: T.fringe(), alphaTest: 0.5, roughness: 0.95, side: THREE.DoubleSide }),

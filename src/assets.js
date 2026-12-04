@@ -13,6 +13,8 @@ export const A = { tex: {}, models: {}, hdri: null };
 // texture set -> maps to load. 'diff'/'grey'/'pattern' are colour (sRGB) maps.
 const TEXTURES = {
   marble_checker: ['diff', 'nor', 'rough'],
+  marble016: ['diff', 'nor', 'rough'],
+  marble021: ['diff', 'nor', 'rough'],
   herringbone_parquet: ['diff', 'nor', 'rough'],
   dark_paneled_wood: ['diff', 'nor', 'rough'],
   quatrefoil_jacquard_fabric: ['pattern', 'nor', 'rough'],

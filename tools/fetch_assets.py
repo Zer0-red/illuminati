@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Download the CC0 assets the game uses from Poly Haven and optimise them.
+"""Download the CC0 assets the game uses from Poly Haven and ambientCG and
+optimise them.
 
-Everything fetched here is CC0 (public domain) from https://polyhaven.com.
+Everything fetched here is CC0 (public domain), from https://polyhaven.com
+and https://ambientcg.com.
 Models are compressed with gltf-transform (meshopt geometry, WebP textures,
 textures capped per model); texture sets are re-encoded as WebP.
 
@@ -83,6 +85,12 @@ TEXTURES = {
 
 HDRIS = {'old_hall': '1k'}
 
+# ambientCG material id -> resolution; stored under tex/<id lowercased>
+ACG_TEXTURES = {
+    'Marble016': '2K',  # Nero Marquina: black with white veins
+    'Marble021': '2K',  # polished white statuary
+}
+
 
 def get(url, dest):
     os.makedirs(os.path.dirname(dest), exist_ok=True)
@@ -135,6 +143,26 @@ def fetch_texture(tid, res, force):
     print('texture', tid)
 
 
+def fetch_acg(aid, res, force):
+    import io
+    import zipfile
+    from PIL import Image
+    d = os.path.join(OUT, 'tex', aid.lower())
+    if os.path.exists(os.path.join(d, 'diff.webp')) and not force:
+        return
+    os.makedirs(d, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        src = os.path.join(tmp, 'm.zip')
+        get(f'https://ambientcg.com/get?file={aid}_{res}-JPG.zip', src)
+        z = zipfile.ZipFile(src)
+        for short, suffix in (('diff', 'Color'), ('nor', 'NormalGL'), ('rough', 'Roughness')):
+            name = f'{aid}_{res}-JPG_{suffix}.jpg'
+            im = Image.open(io.BytesIO(z.read(name)))
+            im = im.convert('L') if short == 'rough' else im.convert('RGB')
+            im.save(os.path.join(d, short + '.webp'), 'WEBP', quality=86 if short != 'nor' else 92, method=6)
+    print('texture', aid)
+
+
 def fetch_hdri(hid, res, force):
     dest = os.path.join(OUT, 'hdri', hid + '.hdr')
     if os.path.exists(dest) and not force:
@@ -148,6 +176,8 @@ def main():
     force = '--force' in sys.argv
     for tid, res in TEXTURES.items():
         fetch_texture(tid, res, force)
+    for aid, res in ACG_TEXTURES.items():
+        fetch_acg(aid, res, force)
     for hid, res in HDRIS.items():
         fetch_hdri(hid, res, force)
     for mid, size in MODELS.items():

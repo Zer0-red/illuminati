@@ -40,13 +40,16 @@ function profileAt(rows, y) {
 
 // A closed tube-like grid: fn(u, v) -> Vector3, u in [0,1) around, v in [0,1].
 // `skip(u, v)` can open holes (e.g. the front of a coat).
-function gridSurface(fn, nu, nv, { uvScale = [4, 3], skip } = {}) {
-  const pos = [], uv = [], idx = [];
+function gridSurface(fn, nu, nv, { uvScale = [4, 3], skip, uvFn, shade } = {}) {
+  const pos = [], uv = [], idx = [], col = [];
   for (let j = 0; j <= nv; j++) {
     for (let i = 0; i <= nu; i++) {
       const p = fn(i / nu, j / nv);
       pos.push(p.x, p.y, p.z);
-      uv.push((i / nu) * uvScale[0], (j / nv) * uvScale[1]);
+      if (uvFn) uv.push(...uvFn(i / nu, j / nv, p));
+      else uv.push((i / nu) * uvScale[0], (j / nv) * uvScale[1]);
+      // baked occlusion, as a grey vertex colour
+      if (shade) { const a = shade(i / nu, j / nv, p); col.push(a, a, a); }
     }
   }
   const row = nu + 1;
@@ -77,6 +80,7 @@ function gridSurface(fn, nu, nv, { uvScale = [4, 3], skip } = {}) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  if (shade) g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.setIndex(idx);
   g.computeVertexNormals();
   // weld the seam normals so the back of the garment shades smoothly
@@ -156,10 +160,33 @@ const GOWN = [
 ];
 const GOWN_TOP = 1.6;
 
-function gownPoint(theta, y, seed) {
-  const { a, b } = profileAt(GOWN, y);
-  const sq = smooth(1.27, 1.37, y) * (1 - smooth(1.43, 1.49, y));
-  const e = 2 / (2 + sq * 1.3);
+// The panniers: hoops tied over the hips carry the skirt straight out
+// sideways from the waist in a rounded shelf, from which it falls almost
+// plumb to a hem a little wider still. Returns how far the shelf has been
+// reached (0 at the waist, 1 below it) and the half-width of the fall.
+function pannier(y) {
+  const t = Math.min(1, Math.max(0, (1.0 - y) / 0.15));
+  const shelf = 1 - Math.pow(1 - t, 2.6);
+  const fall = 0.46 + 0.085 * (1 - smooth(0.0, 0.85, y));
+  return { shelf, fall };
+}
+
+// The front opening of the robe, as an angle either side of the centre
+// front at height y: closed over the stomacher, widening to the hem to show
+// the petticoat.
+function robeOpening(y) {
+  return y >= 1.0 ? 0 : 0.09 + 0.5 * Math.pow(1 - y, 0.85);
+}
+
+function gownPoint(theta, y, seed, plain = false) {
+  const { a: a0, b: b0 } = profileAt(GOWN, y);
+  const { shelf, fall } = pannier(y);
+  const a = a0 + (fall - a0) * shelf;
+  const b = b0 * (1 - 0.14 * shelf);
+  // the bodice is squared across the shoulders; the skirt over the hoops is
+  // squared too, flat in front and straight at the sides
+  const sq = smooth(1.27, 1.37, y) * (1 - smooth(1.43, 1.49, y)) * 1.3 + shelf * 1.3;
+  const e = 2 / (2 + sq);
   const s = Math.sin(theta), c = Math.cos(theta);
   const x = Math.sign(s) * Math.pow(Math.abs(s), e) * a;
   let z = Math.sign(c) * Math.pow(Math.abs(c), e) * b;
@@ -174,9 +201,20 @@ function gownPoint(theta, y, seed) {
   z -= fr * 0.006 * gauss(x / 0.011, (y - 1.33) / 0.03) * (1 - smooth(1.36, 1.4, y));
   const cordY = smooth(1.465, 1.6, y);
   const cord = 0.0035 * gauss((ax - (0.012 + 0.034 * cordY)) / 0.008, 0) * smooth(1.45, 1.49, y) * (1 - smooth(1.57, 1.61, y));
-  // pleats on the skirt only
+  // the sack back: from the shoulders the back of the robe falls free of
+  // the waist in two pairs of box pleats, all the way to the floor
+  const tb = Math.atan2(s, -c); // angle from the centre back
+  const back = gauss(tb / 0.42, 0);
+  if (c < 0) {
+    const sack = 0.1 + 0.09 * (1 - smooth(0.95, 1.4, y));
+    const want = sack * back + -z * (1 - back);
+    z = -Math.max(-z, -z + (want + z) * (1 - smooth(1.36, 1.42, y)));
+  }
+  if (plain) return new THREE.Vector3(x, y, z);
+  const pleats = 0.011 * Math.tanh(3 * Math.sin(tb * 15)) * gauss(tb / 0.3, 0) * smooth(0.0, 0.3, y) * (1 - smooth(1.36, 1.43, y));
+  // folds on the skirt, below the hoops
   const skirt = 1 - smooth(0.85, 1.02, y);
-  const dr = skirt * (0.022 * folds(theta, y, seed, 9) + 0.007 * Math.sin(28 * theta + seed)) * (0.4 + 0.6 * (1 - y)) + cord * fr;
+  const dr = skirt * (0.02 * folds(theta, y, seed, 9) + 0.006 * Math.sin(28 * theta + seed)) * (0.4 + 0.6 * (1 - y)) * (1 - 0.7 * back) + cord * fr + pleats;
   return new THREE.Vector3(x + s * dr, y, z + c * dr);
 }
 
@@ -187,15 +225,33 @@ function neckline(theta) {
   return 1.338 + 0.1 * side + 0.035 * Math.max(0, -c) * (1 - side) + 0.006 * Math.max(0, c) * Math.cos(s * 9) * (1 - side);
 }
 
+const PETTICOAT_EDGE = 0.07; // how far the robings and petticoat run under the robe
+
 function gownGeometry(seed) {
   return geo('gown-' + seed, () => {
+    // the robe: open down the front of the skirt
+    const robeT = (u, v) => { const w = robeOpening(v * 1.34); return w + u * (Math.PI * 2 - 2 * w); };
     const fab = gridSurface((u, v) => {
-      const t = u * Math.PI * 2;
+      const t = robeT(u, v);
       const y = v * neckline(t);
       const p = gownPoint(t, y, seed);
       if (v < 0.015) p.y += 0.012 * (folds(t, 0, seed, 9) + 1);
       return p;
-    }, 96, 60, { uvScale: [6, 4] });
+    }, 112, 64, {
+      uvScale: [6, 4],
+      // dark in the valleys of the folds and the sack pleats, and towards
+      // the floor; the inside of the robe's front edges in shade
+      shade: (u, v, p) => {
+        const t = robeT(u, v), y = p.y;
+        const skirt = 1 - smooth(0.85, 1.02, y);
+        const f = folds(t, y, seed, 9);
+        const tb = Math.atan2(Math.sin(t), -Math.cos(t));
+        const pleat = Math.sin(tb * 15) * gauss(tb / 0.3, 0) * (1 - smooth(1.36, 1.43, y));
+        const edge = Math.min(u, 1 - u) * (Math.PI * 2);
+        return (1 - skirt * 0.26 * (0.5 - 0.5 * f)) * (1 - 0.25 * Math.max(0, -pleat))
+          * (0.68 + 0.32 * smooth(0.0, 0.3, y)) * (1 - 0.18 * (1 - smooth(0.0, 0.06, edge)) * skirt);
+      },
+    });
     const skin = gridSurface((u, v) => {
       const t = u * Math.PI * 2;
       const y0 = neckline(t);
@@ -209,7 +265,62 @@ function gownGeometry(seed) {
       edge.push(new THREE.Vector3(p.x * k, p.y, p.z * k));
     }
     const trim = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(edge, true), 192, 0.007, 6, true);
-    return { fab, skin, trim };
+    // the robings: a ruched band of the trimming down each edge of the
+    // opening, gathered into puffs every few centimetres
+    const robings = [];
+    for (const side of [1, -1]) {
+      robings.push(gridSurface((u, v) => {
+        const y = 0.02 + v * 0.98;
+        const w = robeOpening(y);
+        const t = side * (w - 0.012 + u * PETTICOAT_EDGE);
+        const p = gownPoint(t, y, seed);
+        const r = Math.hypot(p.x, p.z);
+        const puff = Math.pow(Math.abs(Math.sin(y * 62)), 0.6);
+        const off = 0.004 + (0.004 + 0.007 * puff) * Math.pow(Math.sin(u * Math.PI), 0.7);
+        const k = 1 + off / r;
+        return new THREE.Vector3(p.x * k, p.y, p.z * k);
+      }, 8, 160, { uvScale: [0.5, 8] }));
+    }
+    // the petticoat seen through the opening, with three gathered flounces:
+    // each is sewn on flat along its top and stands out to its hem, under
+    // which the petticoat steps back in shadow
+    const FLOUNCES = [[0.035, 0.13], [0.29, 0.12], [0.53, 0.11]];
+    const pet = gridSurface((u, v) => {
+      const y = v * 1.0;
+      const open = robeOpening(y);
+      const w = open + PETTICOAT_EDGE * 0.85;
+      const t = -w + u * 2 * w;
+      const p = gownPoint(t, y, seed, true);
+      const r = Math.hypot(p.x, p.z);
+      // the flounces run under the edges of the robe
+      const under = 1 - smooth(open - 0.1, open - 0.015, Math.abs(t));
+      let off = -0.006 * r;
+      for (const [fy, h] of FLOUNCES) {
+        const q = (y - fy) / h; // 0 at the flounce's hem, 1 where it is sewn on
+        if (q < -0.15 || q > 1) continue;
+        const stand = q >= 0 ? Math.pow(1 - q, 0.75) : Math.max(0, 1 + q / 0.1);
+        const gather = 1 + 0.4 * Math.sin(p.x * 140 + fy * 31) * (1 - Math.max(0, q));
+        off += 0.034 * stand * gather * under;
+      }
+      const k = 1 + off / r;
+      return new THREE.Vector3(p.x * k, y + (v < 0.02 ? 0.012 : 0), p.z * k);
+    }, 48, 150, {
+      uvFn: (u, v, p) => [p.x * 2.6, p.y * 2.6],
+      // the shadow under each flounce's hem, in the valleys of its gathers,
+      // under the edges of the robe and along the floor
+      shade: (u, v, p) => {
+        const y = v, open = robeOpening(y);
+        const t = -(open + PETTICOAT_EDGE * 0.85) + u * 2 * (open + PETTICOAT_EDGE * 0.85);
+        let a = (0.6 + 0.4 * smooth(0.0, 0.2, y)) * (1 - 0.45 * smooth(open - 0.1, open, Math.abs(t)));
+        for (const [fy, h] of FLOUNCES) {
+          const q = (y - fy) / h;
+          if (q < 0 && q > -0.6) a *= 1 - 0.55 * Math.pow(1 + q / 0.6, 2);
+          if (q >= 0 && q <= 1) a *= (0.86 + 0.14 * (0.5 + 0.5 * Math.sin(p.x * 140 + fy * 31))) * (1 - 0.15 * smooth(0.7, 1, q));
+        }
+        return a;
+      },
+    });
+    return { fab, skin, trim, robings: mergeGeometries(robings), pet };
   });
 }
 
@@ -891,10 +1002,23 @@ function maskMaterial(type) {
 
 // ---------------------------------------------------------------- materials
 
+// pale silks for the petticoats under the gowns
+const PETTICOATS = [0xb8a888, 0x9a8292, 0x8a96a2, 0xb09868, 0xa89a8a];
+
+// the same fabric, shaded by the baked occlusion in a mesh's vertex colours
+function shaded(mat) {
+  return cached(matCache, 'vs-' + mat.uuid, () => {
+    const m = mat.clone();
+    m.vertexColors = true;
+    m.name = mat.name + '-vs';
+    return m;
+  });
+}
+
 function fabric(color, kind = 'velvet') {
   return cached(matCache, `${kind}-${color}`, () => {
     const c = new THREE.Color(color);
-    const sheen = c.clone().lerp(new THREE.Color(0xffffff), kind === 'satin' ? 0.4 : 0.16);
+    const sheen = c.clone().lerp(new THREE.Color(0xffffff), kind === 'satin' ? 0.22 : 0.16);
     const brocade = kind === 'brocade';
     const map = kind === 'velvet' ? texView('velour_velvet', 'grey', 3) : brocade ? texView('quatrefoil_jacquard_fabric', 'pattern', 2.5) : texView('rough_linen', 'grey', 4);
     const normalMap = kind === 'velvet' ? texView('velour_velvet', 'nor', 3) : brocade ? texView('quatrefoil_jacquard_fabric', 'nor', 2.5) : texView('rough_linen', 'nor', 4);
@@ -902,14 +1026,15 @@ function fabric(color, kind = 'velvet') {
       color: c.clone().multiplyScalar(map ? (brocade ? 1.9 : 1.25) : 1),
       map,
       normalMap,
-      roughness: kind === 'satin' ? 0.42 : brocade ? 0.5 : kind === 'wool' ? 0.8 : 0.72,
+      roughness: kind === 'satin' ? 0.5 : brocade ? 0.5 : kind === 'wool' ? 0.8 : 0.72,
       // wool is matte: a faint, broad sheen; velvet and satin a strong rim
       sheen: kind === 'wool' ? 0.3 : 1,
       sheenColor: sheen,
       sheenRoughness: kind === 'satin' ? 0.3 : kind === 'wool' ? 0.75 : 0.32,
-      envMapIntensity: kind === 'satin' ? 0.8 : kind === 'wool' ? 0.3 : 0.45,
+      envMapIntensity: kind === 'satin' ? 0.5 : kind === 'wool' ? 0.3 : 0.45,
     });
     if (normalMap) mat.normalScale.setScalar(kind === 'velvet' ? 0.6 : 0.4);
+    mat.name = `${kind}-${c.getHexString()}`;
     return mat;
   });
 }
@@ -1178,6 +1303,7 @@ export function createCharacter(opts = {}) {
   const seed = (seedCounter++ % 4) * 1.7 + 0.4;
   const cloth = fabric(o.robe, o.build === 'gown' ? (o.brocade ? 'brocade' : 'satin') : 'velvet');
   let garment = cloth;
+  let petticoat = null, robing = null;
   const white = o.mask === 'bauta' && o.headwear === 'tricorn';
   const glove = gloveMaterial(white || (o.build === 'gown' && new THREE.Color(o.robe).getHSL({}).l > 0.25));
   const skin = skinMaterial(o.skin);
@@ -1185,9 +1311,15 @@ export function createCharacter(opts = {}) {
 
   if (o.build === 'gown') {
     const g = gownGeometry(Math.round(seed));
-    body.add(new THREE.Mesh(g.fab, cloth));
+    garment = shaded(cloth);
+    body.add(new THREE.Mesh(g.fab, garment));
     body.add(new THREE.Mesh(g.skin, skin));
     body.add(new THREE.Mesh(g.trim, o.trim ? fabric(o.trim, 'satin') : m.gold));
+    // the petticoat in a paler silk brocade, and the robings in the trimming
+    petticoat = shaded(fabric(o.petticoat || PETTICOATS[Math.floor(seed * 7) % PETTICOATS.length], 'brocade'));
+    robing = o.trim ? fabric(o.trim, 'satin') : fabric(new THREE.Color(o.robe).lerp(new THREE.Color(0xc8a868), 0.35).getHex(), 'satin');
+    body.add(new THREE.Mesh(g.pet, petticoat));
+    body.add(new THREE.Mesh(g.robings, robing));
     // ribbon at the waist
     const sash = new THREE.Mesh(geo('sash', () => {
       const pts = [];
@@ -1737,6 +1869,12 @@ export function createCharacter(opts = {}) {
   };
   const swayMat = swayMaterial(garment, sway);
   for (const c of body.children) if (c.isMesh && c.material === garment) c.material = swayMat;
+  // the petticoat and robings swing with the robe
+  for (const mat of [petticoat, robing]) {
+    if (!mat) continue;
+    const sm = swayMaterial(mat, sway);
+    for (const c of body.children) if (c.isMesh && c.material === mat) c.material = sm;
+  }
   bake(head, new Set());
   for (const limb of [...arms, ...legs]) {
     const { elbow, knee, ankle } = limb.userData;
