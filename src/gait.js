@@ -42,20 +42,22 @@ export class Gait {
   // look: {yaw, pitch} the head should turn toward, relative to the body
   update(dt, t, { speed, moving, mode, facing, look }) {
     const ch = this.ch;
-    const v = moving ? speed : 0;
-    this.w = damp(this.w, v > 0.15 ? 1 : 0, v > 0.15 ? 7 : 5, dt);
-    this.run = damp(this.run, sm(2.6, 4.2, v), 4, dt);
-    this.crouch = damp(this.crouch, mode === 'sneak' ? 1 : 0, 6, dt);
     if (this.lastFacing === null) this.lastFacing = facing;
     const yawRate = wrapAngle(facing - this.lastFacing) / Math.max(dt, 1e-4);
     this.lastFacing = facing;
     this.turn = damp(this.turn, clamp(yawRate, -4, 4), 6, dt);
+    // turning on the spot, the feet step round rather than spin in place
+    const turnStep = clamp(Math.abs(this.turn) / 2.5, 0, 1) * (1 - clamp((moving ? speed : 0) / 0.8, 0, 1));
+    const v = Math.max(moving ? speed : 0, turnStep * 1.1);
+    this.w = damp(this.w, v > 0.15 ? 1 : 0, v > 0.15 ? 7 : 5, dt);
+    this.run = damp(this.run, sm(2.6, 4.2, v), 4, dt);
+    this.crouch = damp(this.crouch, mode === 'sneak' ? 1 : 0, 6, dt);
 
     const run = this.run, cr = this.crouch, w = this.w;
     // sneaking: long, slow, careful steps, each foot down a long while
-    const S = lerp(clamp(0.35 + 0.25 * v, 0.45, 0.86), 0.92, run) * (1 + cr * 0.08);
+    const S = lerp(clamp(0.35 + 0.25 * v, 0.45, 0.86), 0.92, run) * (1 + cr * 0.08) * (1 - turnStep * 0.8);
     const duty = lerp(lerp(0.6, 0.3, run), 0.68, cr);
-    const freq = Math.max(0.55, (v * duty) / S);
+    const freq = lerp(Math.max(0.55, (v * duty) / S), 1.7, turnStep);
     const prevP = this.p;
     this._freq = freq;
     if (w > 0.01) this.p = (this.p + dt * freq) % 1;
