@@ -614,31 +614,65 @@ function footGeometry() {
 
 // ---------------------------------------------------------------- hands & sleeves
 
-function handGeometry() {
-  return geo('hand', () => {
+// A gloved hand, the wrist at the origin and the fingers along -y, the
+// back of the hand toward +z. Each finger is jointed in three phalanges,
+// curling toward the palm (`curl` 0 open .. 1 gripping), the little finger
+// most and the index least, the thumb set across the palm.
+function handGeometry(curl = 0.45) {
+  return geo('hand-' + curl, () => {
     const parts = [];
-    const palm = new THREE.SphereGeometry(0.045, 14, 10);
-    palm.scale(0.95, 1.15, 0.42);
+    const palm = new THREE.SphereGeometry(0.045, 16, 10);
+    palm.scale(0.95, 1.12, 0.4);
     palm.translate(0, -0.045, 0);
     parts.push(palm);
-    const fingers = [[-0.03, 0.05, 0.85], [-0.01, 0.056, 1], [0.01, 0.054, 0.97], [0.029, 0.046, 0.8]];
-    for (const [x, len, k] of fingers) {
-      const f = new THREE.CapsuleGeometry(0.0085, len * k, 3, 8);
-      f.translate(0, -len * k / 2, 0);
-      f.rotateX(0.35);
-      f.translate(x, -0.09, 0.004);
-      parts.push(f);
+    // knuckles: a soft ridge across the back of the hand
+    const ridge = new THREE.CapsuleGeometry(0.011, 0.05, 3, 8);
+    ridge.rotateZ(Math.PI / 2);
+    ridge.translate(0, -0.084, 0.004);
+    parts.push(ridge);
+    const fingers = [[-0.03, 0.05, 0.85, 1.15], [-0.01, 0.056, 1, 1.0], [0.01, 0.054, 0.97, 0.9], [0.029, 0.046, 0.8, 0.8]];
+    for (const [x, len, k, bend] of fingers) {
+      const L = len * k;
+      const segs = [0.45, 0.31, 0.24].map((f) => f * L);
+      const ang = [0.25 + 0.45 * curl, 0.95 * curl, 0.75 * curl].map((a) => a * bend);
+      const pts = [new THREE.Vector3(x, -0.082, 0.003)];
+      let a = 0;
+      for (let i = 0; i < 3; i++) {
+        a += ang[i];
+        const p = pts[i];
+        pts.push(new THREE.Vector3(x * (1 + 0.06 * (i + 1)), p.y - Math.cos(a) * segs[i], p.z - Math.sin(a) * segs[i]));
+      }
+      const r0 = 0.0092, r1 = 0.0074;
+      const tube = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'centripetal'), 10, 1, 7, false);
+      // taper toward the tip
+      const tp = tube.attributes.position, tuv = tube.attributes.uv;
+      const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
+      for (let i = 0; i < tp.count; i++) {
+        const t = tuv.getX(i);
+        const c = curve.getPointAt(t);
+        const rr = r0 + (r1 - r0) * t;
+        tp.setXYZ(i, c.x + (tp.getX(i) - c.x) * rr, c.y + (tp.getY(i) - c.y) * rr, c.z + (tp.getZ(i) - c.z) * rr);
+      }
+      tube.computeVertexNormals();
+      parts.push(tube);
+      const tip = new THREE.SphereGeometry(r1, 8, 6);
+      tip.translate(pts[3].x, pts[3].y, pts[3].z);
+      parts.push(tip);
     }
-    const th = new THREE.CapsuleGeometry(0.01, 0.04, 3, 8);
-    th.translate(0, -0.02, 0);
-    th.rotateZ(0.9);
-    th.rotateX(0.5);
-    th.translate(-0.038, -0.035, 0.012);
+    const th = new THREE.CapsuleGeometry(0.0105, 0.042, 3, 8);
+    th.translate(0, -0.021, 0);
+    th.rotateZ(0.9 - 0.3 * curl);
+    th.rotateX(0.5 + 0.5 * curl);
+    th.translate(-0.038, -0.035, 0.008);
     parts.push(th);
     const cuff = new THREE.CylinderGeometry(0.036, 0.04, 0.04, 14);
     cuff.translate(0, 0.012, 0);
     parts.push(cuff);
-    return mergeGeometries(parts.map((g) => g.toNonIndexed()));
+    return mergeGeometries(parts.map((g) => {
+      const n = g.index ? g.toNonIndexed() : g;
+      for (const k of Object.keys(n.attributes)) if (!['position', 'normal', 'uv'].includes(k)) n.deleteAttribute(k);
+      return n;
+    }));
   });
 }
 
@@ -1729,7 +1763,7 @@ export function setDissolve(ch, f) {
 // musicians): a sleeve from the shoulder to the elbow, another to the wrist,
 // and a gloved hand, posed each frame by reachArm. Added after the body is
 // baked, so they stay separate meshes. Index 0 is the right arm (-x).
-export function reachingArms(ch, { white = true } = {}) {
+export function reachingArms(ch, { white = true, gripping = false } = {}) {
   const o = ch.opts, gown = o.build === 'gown';
   const cloth = fabric(o.robe, gown ? (o.brocade ? 'brocade' : 'satin') : 'velvet');
   const glove = gloveMaterial(gown ? new THREE.Color(o.robe).getHSL({}).l > 0.25 : white);
@@ -1746,13 +1780,16 @@ export function reachingArms(ch, { white = true } = {}) {
       }
     } else {
       upper = new THREE.Mesh(sleeveGeometry('reachUpper', [[0, 0.03, 0], [0, -0.15, 0.004], [0, -0.3, 0]], 0.058, 0.06), cloth);
-      fore = new THREE.Mesh(sleeveGeometry('reachFore', [[0, 0.02, 0], [0, -0.13, 0], [0, -0.25, 0]], 0.05, 0.07), cloth);
+      fore = new THREE.Mesh(sleeveGeometry('reachFore', [[0, 0.02, 0], [0, -0.13, 0], [0, -0.25, 0]], 0.052, 0.062), cloth);
     }
-    const hand = new THREE.Mesh(handGeometry(), glove);
+    // the bend of the elbow, closing the seam between the two sleeves
+    const elbow = new THREE.Mesh(geo('reachElbow' + (gown ? 'G' : ''), () => new THREE.SphereGeometry(gown ? 0.044 : 0.056, 14, 10)), cloth);
+    ch.body.add(elbow);
+    const hand = new THREE.Mesh(handGeometry(gripping ? 0.85 : 0.5), glove);
     hand.scale.setScalar(gown ? 0.84 : 0.92);
     ch.body.add(upper, fore, hand);
     const shoulder = gown ? new THREE.Vector3(s * 0.14, 1.36, -0.01) : new THREE.Vector3(s * 0.17, 1.32, 0.07);
-    return { s, shoulder, upper, fore, hand, L1: gown ? 0.27 : 0.3, L2: gown ? 0.24 : 0.27, wrist: new THREE.Vector3() };
+    return { s, shoulder, upper, fore, hand, elbow, L1: gown ? 0.27 : 0.3, L2: gown ? 0.24 : 0.27, wrist: new THREE.Vector3() };
   });
 }
 
@@ -1774,6 +1811,7 @@ export function reachArm(arm, target, pole, dir, up) {
   arm.upper.position.copy(S);
   arm.upper.quaternion.setFromUnitVectors(DOWN, _rb.subVectors(_re, S).normalize());
   arm.fore.position.copy(_re);
+  if (arm.elbow) arm.elbow.position.copy(_re);
   arm.fore.quaternion.setFromUnitVectors(DOWN, _rb.subVectors(arm.wrist, _re).normalize());
   orientHand(arm.hand, arm.wrist, dir, up);
   return arm.wrist;

@@ -56,7 +56,7 @@ export function seatMusician(npc, kind, offset = 0) {
   ch.body.add(inst);
   const bow = bowMesh(h.bow);
   ch.body.add(bow);
-  const [right, left] = reachingArms(ch);
+  const [right, left] = reachingArms(ch, { gripping: true });
   // where the hair meets the strings, and the line of the stroke, running
   // out toward the bow hand on the player's right
   const contact = origin.clone().addScaledVector(fy, g.bridgeY + g.length * 0.08).addScaledVector(fz, g.top + g.length * 0.075);
