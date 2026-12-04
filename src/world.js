@@ -571,7 +571,7 @@ function furnishLibrary(ctx) {
   }
   F.book(ctx, -17.2, 0.81, -14.4, 0.3, { w: 0.3, t: 0.06, d: 0.4 });
   F.book(ctx, -17.25, 0.87, -14.38, 0.55, { w: 0.24, t: 0.045, d: 0.32, mat: m.blackWood });
-  b.add(new THREE.PlaneGeometry(0.5, 0.35), m.paper, mtx(-16.6, 0.815, -14.7, -Math.PI / 2, -0.2, 0));
+  b.add(new THREE.PlaneGeometry(0.5, 0.3), m.mapSheet, mtx(-16.6, 0.815, -14.7, -Math.PI / 2, -0.2, 0));
   // lectern with the chained Codex
   const lx = -17, lz = -21.5;
   F.lectern(ctx, lx, lz, 0);
@@ -603,7 +603,7 @@ function furnishStudy(ctx) {
   F.chair(ctx, dx, dz + 1.0, Math.PI, { mat: m.leather });
   F.deskLamp(ctx, dx - 0.8, 0.86, dz - 0.15);
   F.candelabra(ctx, dx + 0.7, dz - 0.2, { y: 0.86, arms: 3, height: 0.4, floor: false, intensity: 2.5 });
-  b.add(new THREE.PlaneGeometry(0.4, 0.3), m.paper, mtx(dx - 0.1, 0.865, dz, -Math.PI / 2, 0.4, 0));
+  b.add(new THREE.PlaneGeometry(0.3, 0.4), m.letterPaper, mtx(dx - 0.1, 0.865, dz, -Math.PI / 2, 0.4, 0));
   b.put(P('inkwell', () => new THREE.CylinderGeometry(0.04, 0.05, 0.07, 8)), m.blackWood, dx + 0.2, 0.9, dz - 0.3);
   // portrait of the Baron on the south wall
   const ps = wallPoint(R, 's', -15);
@@ -685,13 +685,21 @@ function furnishArchive(ctx) {
   shelfOnWall(ctx, R, 's', 17.8, 3.6, 3.8);
   shelfOnWall(ctx, R, 'n', 10.0, 2.8, 3.8);
   shelfOnWall(ctx, R, 'n', 17.4, 4.2, 3.8);
-  // clerks' standing desks with open ledgers
+  // clerks' slant-top standing desks, ledgers open, quills in the ink
   for (const z of [-2.6, 1.6]) {
-    F.table(ctx, 11.6, z, Math.PI / 2, { w: 2.2, d: 0.8, h: 1.05, mat: m.darkWood });
-    ctx.b.add(new THREE.PlaneGeometry(0.7, 0.45), m.paper, mtx(11.6, 1.09, z, -Math.PI / 2, Math.PI / 2, 0));
-    F.candle(ctx, 11.4, 1.08, z + 0.7);
-    ctx.lights.addSource(ctx.room, V(11.5, 1.6, z + 0.6), { intensity: 2.2, range: 5, flicker: 0.12 });
+    F.clerkDesk(ctx, 11.6, z, -Math.PI / 2, { w: 2.0 });
+    ctx.lights.addSource(ctx.room, V(11.7, 1.7, z + 0.1), { intensity: 2.2, range: 5, flicker: 0.12 });
   }
+  // pigeonholed cartonniers on the west wall, a plan chest, and papers
+  // stacked wherever there was floor
+  F.cartonnier(ctx, wallPoint(R, 'w', 0, 0.3).x, -4.4, Math.PI / 2, { w: 1.8, h: 2.8, cols: 5, rows: 7, seed: 3 });
+  F.cartonnier(ctx, wallPoint(R, 'w', 0, 0.3).x, 3.1, Math.PI / 2, { w: 1.6, h: 2.6, cols: 4, rows: 6, seed: 8 });
+  F.planChest(ctx, 16.6, 2.5, Math.PI);
+  F.paperStack(ctx, 13.1, 4.25, 0.3, { n: 6, seed: 2 });
+  F.paperStack(ctx, 16.0, 4.3, -0.4, { n: 4, seed: 5, sheets: 2 });
+  F.paperStack(ctx, 9.0, -2.0, 1.1, { n: 5, seed: 9 });
+  F.paperStack(ctx, 18.3, -3.6, 0.2, { n: 3, seed: 12, sheets: 4 });
+  F.paperStack(ctx, 9.1, 1.9, 0.7, { n: 2, seed: 15, sheets: 2 });
   F.table(ctx, 15.0, -0.5, 0, { w: 2.6, d: 1.4, mat: m.blackWood });
   // ledgers stacked on the counting table
   for (let i = 0; i < 5; i++) {

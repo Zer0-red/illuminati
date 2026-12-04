@@ -10,6 +10,7 @@ import { owlGeometry, gildedMaterial, effigyGeometry, effigyMaterial } from './s
 import { sweep, sideToward, PROFILES } from './archi.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { paintedSky } from './textures.js';
+import { mulberry32 } from './util.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -1309,12 +1310,100 @@ export function sarcophagus(ctx, x, z, ry, { pall = false, len = 2.2, wid = 1.0 
   addCollider(x - hw, z - hd, x + hw, z + hd, { tall: false });
 }
 
-export function globe(ctx, x, z) {
+// A library floor globe of the 1780s: three cabriole legs on brass toes, a
+// turned column, four quadrant brackets carrying the horizon ring with its
+// printed calendar, and the brass meridian holding the sphere on its axis,
+// tilted to the latitude of Paris.
+const GLOBE_R = 0.3, GLOBE_Y = 0.9;
+// a swept tube whose radius follows `rad(t)` along the curve
+function taperedTube(curve, rad, seg = 28, sides = 10) {
+  const g = new THREE.TubeGeometry(curve, seg, 1, sides, false);
+  const p = g.attributes.position;
+  for (let i = 0; i <= seg; i++) {
+    const c = curve.getPointAt(i / seg), r = rad(i / seg);
+    for (let j = 0; j <= sides; j++) {
+      const k = i * (sides + 1) + j;
+      p.setXYZ(k, c.x + (p.getX(k) - c.x) * r, c.y + (p.getY(k) - c.y) * r, c.z + (p.getZ(k) - c.z) * r);
+    }
+  }
+  return g;
+}
+function globeGeometry() {
+  return P('globe-stand', () => {
+    const wood = [], brass = [];
+    const lat = (pts, n = 32) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), n);
+    // cabriole legs: knee out, ankle in, a scroll toe on a brass cap
+    for (let i = 0; i < 3; i++) {
+      const a = i / 3 * Math.PI * 2 + Math.PI / 6;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const at = (r, y) => new THREE.Vector3(ca * r, y, sa * r);
+      const curve = new THREE.CatmullRomCurve3([at(0.05, 0.46), at(0.13, 0.43), at(0.21, 0.33), at(0.235, 0.21), at(0.25, 0.1), at(0.31, 0.045), at(0.36, 0.04)]);
+      wood.push(taperedTube(curve, (t) => 0.034 - 0.016 * t + 0.008 * Math.sin(t * Math.PI) - (t > 0.8 ? (t - 0.8) * 0.02 : 0)));
+      const toe = lat([[0, 0], [0.026, 0], [0.03, 0.012], [0.022, 0.03], [0, 0.034]], 14);
+      toe.translate(ca * 0.36, 0, sa * 0.36);
+      brass.push(toe);
+    }
+    // the hub where the legs meet, and the vase-turned column above it
+    wood.push(lat([[0, 0.36], [0.05, 0.36], [0.075, 0.38], [0.08, 0.42], [0.07, 0.47], [0.05, 0.49], [0.04, 0.51], [0.055, 0.55], [0.068, 0.6],
+      [0.058, 0.64], [0.035, 0.67], [0.03, 0.69], [0.05, 0.705], [0.05, 0.72], [0, 0.72]]));
+    brass.push(lat([[0, 0.345], [0.03, 0.345], [0.036, 0.36], [0.02, 0.37], [0, 0.37]], 16));
+    // four quadrant brackets from the column head up to the horizon ring
+    for (let i = 0; i < 4; i++) {
+      const a = i / 4 * Math.PI * 2 + Math.PI / 4;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const at = (r, y) => new THREE.Vector3(ca * r, y, sa * r);
+      const curve = new THREE.CatmullRomCurve3([at(0.04, 0.69), at(0.12, 0.7), at(0.24, 0.74), at(0.33, 0.8), at(0.36, GLOBE_Y - 0.03)]);
+      wood.push(taperedTube(curve, (t) => 0.016 + 0.006 * Math.sin(t * Math.PI), 20, 8));
+    }
+    // the horizon ring, its moulded rim in wood; the printed face is separate
+    const hr = lat([[0.318, GLOBE_Y + 0.012], [0.318, GLOBE_Y - 0.014], [0.39, GLOBE_Y - 0.014], [0.405, GLOBE_Y - 0.01], [0.41, GLOBE_Y],
+      [0.405, GLOBE_Y + 0.01], [0.4, GLOBE_Y + 0.013]], 72);
+    wood.push(hr);
+    // the brass meridian, a flat ring standing in the x-y plane
+    const ring = new THREE.Shape();
+    ring.absarc(0, 0, 0.33, 0, Math.PI * 2, false);
+    const hole = new THREE.Path();
+    hole.absarc(0, 0, 0.314, 0, Math.PI * 2, true);
+    ring.holes.push(hole);
+    const mer = new THREE.ExtrudeGeometry(ring, { depth: 0.012, bevelEnabled: false, curveSegments: 72 });
+    mer.translate(0, GLOBE_Y, -0.006);
+    brass.push(mer);
+    // the cradle under the meridian, and the axis pins and hour circle
+    brass.push(lat([[0, 0.565], [0.03, 0.565], [0.024, 0.585], [0.012, 0.6], [0, 0.6]], 12));
+    const tilt = (90 - 48.85) * Math.PI / 180;
+    const ax = new THREE.Vector3(Math.sin(tilt), Math.cos(tilt), 0);
+    for (const s of [-1, 1]) {
+      const pin = new THREE.CylinderGeometry(0.007, 0.007, 0.05, 8);
+      pin.applyMatrix4(new THREE.Matrix4().makeRotationZ(-tilt));
+      pin.translate(ax.x * s * 0.322, GLOBE_Y + ax.y * s * 0.322, 0);
+      brass.push(pin);
+    }
+    const hour = new THREE.CylinderGeometry(0.04, 0.04, 0.004, 32);
+    hour.applyMatrix4(new THREE.Matrix4().makeRotationZ(-tilt));
+    hour.translate(ax.x * 0.344, GLOBE_Y + ax.y * 0.344, 0);
+    brass.push(hour);
+    // the paper face of the horizon ring
+    const face = new THREE.RingGeometry(0.318, 0.4, 96, 1);
+    face.rotateX(-Math.PI / 2);
+    face.translate(0, GLOBE_Y + 0.0132, 0);
+    // the sphere, its pole raised to the latitude
+    const sphere = new THREE.SphereGeometry(GLOBE_R, 72, 48);
+    sphere.rotateY(2.2);
+    sphere.rotateZ(-tilt);
+    sphere.translate(0, GLOBE_Y, 0);
+    return { wood: stripAttrs(wood), brass: stripAttrs(brass), face, sphere };
+  });
+}
+
+export function globe(ctx, x, z, ry = 0) {
   const m = materials();
-  ctx.b.put(G.cyl8(), m.darkWood, x, 0.4, z, 0, 0, 0, 0.05, 0.8, 0.05);
-  ctx.b.put(G.ring(), m.brass, x, 1.05, z, 0, 0, 0.4, 0.36, 0.36, 0.36);
-  ctx.b.put(G.ball(), m.globe, x, 1.05, z, 0, 0, 0.4, 0.32);
-  addCollider(x - 0.35, z - 0.35, x + 0.35, z + 0.35, { tall: false });
+  const g = globeGeometry();
+  const at = mtx(x, 0, z, 0, ry, 0);
+  ctx.b.add(g.wood, m.darkWood, at);
+  ctx.b.add(g.brass, m.brass, at);
+  ctx.b.add(g.face, m.horizon, at);
+  ctx.b.add(g.sphere, m.globe, at);
+  addCollider(x - 0.42, z - 0.42, x + 0.42, z + 0.42, { tall: false });
 }
 
 export function deskLamp(ctx, x, y, z) {
@@ -2415,4 +2504,286 @@ export function orchestra(ctx, cx, cz, { w = 4.6, d = 3.0, h = 0.4 } = {}) {
       candle(ctx, x + p.x, h + 1.072, z + p.z, { tall: 0.12 });
     }
   }
+}
+
+// ---------------------------------------------------------------- the archive
+// merge a part list, or null when a seed left it empty
+const merged = (list) => (list.length ? stripAttrs(list) : null);
+const addAll = (b, M, pairs) => { for (const [g, mat] of pairs) if (g) b.add(g, mat, M); };
+const rbox = (w, h, d, r = 0.006) => new RoundedBoxGeometry(w, h, d, 1, Math.min(r, w / 2.2, h / 2.2, d / 2.2));
+const at = (list, g, x, y, z, ry = 0, rx = 0, rz = 0) => { g.applyMatrix4(mtx(x, y, z, rx, ry, rz)); list.push(g); return g; };
+// a square leg that tapers towards the floor
+function taperLeg(w, h, foot = 0.7) {
+  const g = new THREE.BoxGeometry(w, h, w);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) if (p.getY(i) < 0) { p.setX(i, p.getX(i) * foot); p.setZ(i, p.getZ(i) * foot); }
+  g.translate(0, h / 2, 0);
+  g.computeVertexNormals();
+  return g;
+}
+
+// An open ledger: boards, and two page blocks dipping to the gutter.
+function openLedger(list, paper, w, d, open = 0.08) {
+  at(list, rbox(w + 0.02, 0.008, d + 0.02, 0.003), 0, 0.004, 0);
+  for (const s of [-1, 1]) {
+    at(paper, rbox(w / 2 - 0.008, 0.016, d - 0.012, 0.004), s * (w / 4 + 0.002), 0.016, 0, 0, 0, s * open);
+  }
+}
+
+// The inkwell (glass, a brass cap) with a goose quill standing in it.
+function inkwellQuill(glass, brass, quill, x, y, z) {
+  at(glass, new THREE.LatheGeometry([[0, 0], [0.032, 0], [0.036, 0.008], [0.036, 0.034], [0.024, 0.046], [0.014, 0.05], [0.014, 0.058], [0, 0.058]].map(([r, h]) => new THREE.Vector2(r, h)), 16), x, y, z);
+  at(brass, new THREE.LatheGeometry([[0, 0.058], [0.017, 0.058], [0.018, 0.064], [0.012, 0.068], [0, 0.068]].map(([r, h]) => new THREE.Vector2(r, h)), 12), x, y, z);
+  // shaft, then a vane drawn along it, the whole leaning back
+  const sh = new THREE.CylinderGeometry(0.0022, 0.0035, 0.3, 6);
+  sh.translate(0, 0.15, 0);
+  const vane = new THREE.Shape();
+  vane.moveTo(0, 0.08);
+  vane.bezierCurveTo(0.03, 0.14, 0.035, 0.26, 0.004, 0.33);
+  vane.bezierCurveTo(-0.012, 0.26, -0.016, 0.16, 0, 0.08);
+  const vg = new THREE.ShapeGeometry(vane, 8);
+  const qq = stripAttrs([sh, vg]);
+  qq.applyMatrix4(mtx(x + 0.01, y + 0.03, z, -0.42, 0.6, 0.12));
+  quill.push(qq);
+}
+
+function clerkDeskGeometry(W) {
+  return P('clerkDesk-' + W, () => {
+    const wood = [], top = [], paper = [], sheets = [], cover = [], glass = [], brass = [], quill = [];
+    const D = 0.62, legH = 0.86, front = 1.0, back = 1.13, shelf = 0.15;
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) at(wood, taperLeg(0.06, legH), sx * (W / 2 - 0.05), 0, sz * (D / 2 - 0.05));
+    // stretchers low between the legs
+    at(wood, rbox(W - 0.1, 0.04, 0.035), 0, 0.16, -(D / 2 - 0.05));
+    for (const sx of [-1, 1]) at(wood, rbox(0.035, 0.04, D - 0.1), sx * (W / 2 - 0.05), 0.16, 0);
+    // the box, and a wedge carcass under the sloping lid
+    at(wood, rbox(W, front - legH, D, 0.01), 0, (legH + front) / 2, 0);
+    const wedge = new THREE.Shape();
+    const zf = D / 2, zb = -D / 2 + shelf;
+    wedge.moveTo(-zf, 0); wedge.lineTo(-zb, 0); wedge.lineTo(-zb, back - front); wedge.lineTo(-zf, 0.0);
+    const wg = new THREE.ExtrudeGeometry(wedge, { depth: W - 0.01, bevelEnabled: false });
+    wg.rotateY(Math.PI / 2); wg.translate(-(W - 0.01) / 2, front, 0);
+    wood.push(wg);
+    // back shelf with a low gallery board
+    at(top, rbox(W + 0.03, 0.025, shelf + 0.02), 0, back + 0.0125, -D / 2 + shelf / 2);
+    at(wood, rbox(W + 0.03, 0.06, 0.02), 0, back + 0.055, -D / 2 + 0.01);
+    // the sloping lid and the pen ledge at its foot
+    const L = Math.hypot(D - shelf, back - front), th = Math.atan2(back - front, D - shelf);
+    const ym = (front + back) / 2 + 0.013, zm = (zf + zb) / 2;
+    at(top, rbox(W + 0.03, 0.025, L + 0.02, 0.008), 0, ym, zm, 0, th);
+    at(wood, rbox(W + 0.03, 0.035, 0.022), 0, front + 0.03, zf + 0.005);
+    // things on the slope, in its own frame
+    const onSlope = (list, g, x, z, ry = 0) => {
+      g.applyMatrix4(mtx(x, 0, z, 0, ry, 0));
+      g.applyMatrix4(mtx(0, ym + 0.013, zm, th, 0, 0));
+      list.push(g);
+    };
+    const ledgerCover = [], ledgerPages = [];
+    openLedger(ledgerCover, ledgerPages, 0.5, 0.36);
+    onSlope(cover, stripAttrs(ledgerCover), -W / 4, 0.02, 0.04);
+    onSlope(paper, stripAttrs(ledgerPages), -W / 4, 0.02, 0.04);
+    if (W > 1.4) {
+      const c2 = [], p2 = [];
+      openLedger(c2, p2, 0.46, 0.34, 0.05);
+      onSlope(cover, stripAttrs(c2), W / 4, 0.0, -0.05);
+      onSlope(paper, stripAttrs(p2), W / 4, 0.0, -0.05);
+    }
+    for (const [x, z, r] of [[0.02, 0.06, 0.2], [W / 2 - 0.24, 0.08, -0.15]]) {
+      const s = new THREE.PlaneGeometry(0.21, 0.29); s.rotateX(-Math.PI / 2); s.translate(0, 0.002, 0);
+      onSlope(sheets, s, x, z, r);
+    }
+    inkwellQuill(glass, brass, quill, -0.12, back + 0.025, -D / 2 + 0.08);
+    if (W > 1.4) inkwellQuill(glass, brass, quill, W / 2 - 0.3, back + 0.025, -D / 2 + 0.08);
+    return { wood: stripAttrs(wood), top: stripAttrs(top), paper: stripAttrs(paper), sheets: stripAttrs(sheets), cover: stripAttrs(cover), glass: stripAttrs(glass), brass: stripAttrs(brass), quill: stripAttrs(quill), h: back + 0.025, D };
+  });
+}
+
+export function clerkDesk(ctx, x, z, ry, { w = 2.0 } = {}) {
+  const m = materials();
+  const g = clerkDeskGeometry(w);
+  const M = mtx(x, 0, z, 0, ry, 0);
+  ctx.b.add(g.wood, m.darkWood, M);
+  ctx.b.add(g.top, m.blackWood, M);
+  ctx.b.add(g.paper, m.ledgerPaper, M);
+  ctx.b.add(g.sheets, m.letterPaper, M);
+  ctx.b.add(g.cover, m.leather, M);
+  ctx.b.add(g.glass, m.inkGlass, M);
+  ctx.b.add(g.brass, m.brass, M);
+  ctx.b.add(g.quill, m.bone, M);
+  const c = Math.cos(ry), s = Math.sin(ry);
+  const hw = Math.abs(c) * w / 2 + Math.abs(s) * g.D / 2, hd = Math.abs(s) * w / 2 + Math.abs(c) * g.D / 2;
+  addCollider(x - hw, z - hd, x + hw, z + hd, { tall: false });
+  // a candle on the back shelf
+  const lx = 0.12, lz = -g.D / 2 + 0.08;
+  candle(ctx, x + lx * c + lz * s, g.h, z - lx * s + lz * c, { tall: 0.16 });
+  return { top: g.h };
+}
+
+// A cartonnier: a cupboard base and, above, a grid of pigeonholes holding
+// leather document boxes with brass label plates and ring pulls, tied
+// bundles and rolled papers, a few boxes drawn out, a few holes empty.
+function cartonnierGeometry(W, H, cols, rows, seed) {
+  return P(`cartonnier-${W}-${H}-${cols}-${rows}-${seed}`, () => {
+    const wood = [], boxA = [], boxB = [], brass = [], paper = [], ribbon = [], dark = [];
+    const D = 0.46, t = 0.022;
+    const r = mulberry32(seed);
+    // base cupboard
+    at(wood, rbox(W + 0.04, 0.1, D + 0.04), 0, 0.05, 0);
+    at(wood, rbox(W, 0.78, D, 0.01), 0, 0.49, 0);
+    for (const sx of [-1, 1]) {
+      at(wood, rbox(W / 2 - 0.05, 0.66, 0.02, 0.008), sx * W / 4, 0.49, D / 2 + 0.01);
+      at(wood, rbox(W / 2 - 0.15, 0.5, 0.012, 0.01), sx * W / 4, 0.49, D / 2 + 0.024);
+      at(brass, rbox(0.025, 0.05, 0.006, 0.002), sx * 0.06, 0.56, D / 2 + 0.023);
+    }
+    at(wood, rbox(W + 0.05, 0.045, D + 0.05), 0, 0.9, 0);
+    // the pigeonhole case
+    const y0 = 0.925, y1 = H - 0.12, CH = (y1 - y0) / rows, CW = (W - t) / cols;
+    at(dark, new THREE.BoxGeometry(W, y1 - y0, 0.012), 0, (y0 + y1) / 2, -D / 2 + 0.006);
+    for (const sx of [-1, 1]) at(wood, rbox(t + 0.01, y1 - y0 + 0.02, D, 0.004), sx * (W / 2 - t / 2), (y0 + y1) / 2, 0);
+    for (let i = 0; i <= rows; i++) at(wood, rbox(W, t, D, 0.003), 0, y0 + i * CH, 0);
+    for (let j = 1; j < cols; j++) at(wood, rbox(t * 0.8, y1 - y0, D - 0.01, 0.003), -W / 2 + t / 2 + j * CW, (y0 + y1) / 2, -0.005);
+    // cornice
+    at(wood, rbox(W + 0.06, 0.05, D + 0.05), 0, y1 + 0.035, 0);
+    at(wood, rbox(W + 0.1, 0.045, D + 0.08), 0, y1 + 0.08, 0.005);
+    at(wood, rbox(W + 0.02, 0.03, 0.02), 0, y1 + 0.005, D / 2 + 0.005);
+    // the contents of each hole
+    for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) {
+      const cx = -W / 2 + t / 2 + (j + 0.5) * CW, cy = y0 + i * CH + t / 2;
+      const iw = CW - t, ih = CH - t, k = r();
+      if (k < 0.08) continue;
+      if (k < 0.2) {
+        // tied bundles of papers, stacked
+        let y = cy;
+        for (let n = 0; n < 3 && y < cy + ih - 0.07; n++) {
+          const bh = 0.05 + r() * 0.025, bw = iw * (0.78 + r() * 0.15), off = (r() - 0.5) * 0.02;
+          at(paper, rbox(bw, bh, D * 0.8, 0.008), cx + off, y + bh / 2, 0.02 + r() * 0.03, (r() - 0.5) * 0.12);
+          at(ribbon, new THREE.BoxGeometry(0.025, bh + 0.004, D * 0.8 + 0.004), cx + off, y + bh / 2, 0.02, 0);
+          y += bh + 0.002;
+        }
+        continue;
+      }
+      if (k < 0.3) {
+        // rolled papers lying in the hole
+        for (let n = 0; n < 3; n++) {
+          const rr = 0.022 + r() * 0.012;
+          const roll = new THREE.CylinderGeometry(rr, rr, D * (0.85 + r() * 0.3), 12, 1, false);
+          roll.rotateX(Math.PI / 2);
+          at(paper, roll, cx + (n - 1) * (iw / 3.2), cy + rr, 0.04 + r() * 0.06);
+          at(ribbon, new THREE.CylinderGeometry(rr + 0.002, rr + 0.002, 0.02, 12).rotateX(Math.PI / 2), cx + (n - 1) * (iw / 3.2), cy + rr, 0.1);
+        }
+        continue;
+      }
+      const pull = k > 0.86 ? 0.06 + r() * 0.1 : r() * 0.012;
+      const bw = iw - 0.012, bh = ih - 0.014, bd = D - 0.05;
+      const bz = -D / 2 + 0.02 + bd / 2 + pull;
+      at(k < 0.6 ? boxA : boxB, rbox(bw, bh, bd, 0.006), cx, cy + bh / 2 + 0.002, bz);
+      const fz = bz + bd / 2;
+      at(brass, rbox(Math.min(0.085, bw * 0.55), 0.038, 0.004, 0.0015), cx, cy + bh * 0.62, fz + 0.002);
+      at(paper, new THREE.PlaneGeometry(Math.min(0.07, bw * 0.45), 0.026), cx, cy + bh * 0.62, fz + 0.0045);
+      const ring = new THREE.TorusGeometry(0.014, 0.0025, 4, 12);
+      at(brass, ring, cx, cy + bh * 0.3, fz + 0.004);
+    }
+    return { wood: merged(wood), boxA: merged(boxA), boxB: merged(boxB), brass: merged(brass), paper: merged(paper), ribbon: merged(ribbon), dark: merged(dark), D };
+  });
+}
+
+export function cartonnier(ctx, x, z, ry, { w = 1.7, h = 2.7, cols = 5, rows = 6, seed = 1 } = {}) {
+  const m = materials();
+  const g = cartonnierGeometry(w, h, cols, rows, seed);
+  const M = mtx(x, 0, z, 0, ry, 0);
+  addAll(ctx.b, M, [[g.wood, m.darkWood], [g.boxA, m.leather], [g.boxB, m.blackWood], [g.brass, m.brass], [g.paper, m.paper], [g.ribbon, m.redWax], [g.dark, m.void]]);
+  const c = Math.cos(ry), s = Math.sin(ry);
+  const hw = Math.abs(c) * w / 2 + Math.abs(s) * g.D / 2, hd = Math.abs(s) * w / 2 + Math.abs(c) * g.D / 2;
+  addCollider(x - hw, z - hd, x + hw, z + hd);
+}
+
+// A plan chest of six shallow drawers with bail pulls and label frames; on
+// top, rolled maps and one spread out under brass weights.
+function planChestGeometry(W, D, H) {
+  return P(`planChest-${W}-${D}-${H}`, () => {
+    const wood = [], top = [], brass = [], paper = [], ribbon = [], map = [];
+    at(wood, rbox(W + 0.02, 0.09, D + 0.02), 0, 0.045, 0);
+    at(wood, rbox(W, H - 0.13, D, 0.01), 0, 0.09 + (H - 0.13) / 2, 0);
+    at(top, rbox(W + 0.06, 0.04, D + 0.06, 0.012), 0, H - 0.02, 0);
+    const n = 6, y0 = 0.11, dh = (H - 0.06 - y0) / n;
+    for (let i = 0; i < n; i++) {
+      const yc = y0 + (i + 0.5) * dh;
+      at(wood, rbox(W - 0.05, dh - 0.014, 0.022, 0.005), 0, yc, D / 2 + 0.008);
+      for (const sx of [-1, 1]) {
+        const px = sx * W * 0.3;
+        at(brass, rbox(0.1, 0.01, 0.01, 0.003), px, yc - 0.008, D / 2 + 0.034);
+        for (const e of [-1, 1]) at(brass, rbox(0.012, 0.022, 0.012, 0.003), px + e * 0.045, yc + 0.002, D / 2 + 0.026);
+      }
+      at(brass, rbox(0.1, 0.045, 0.004, 0.0015), 0, yc, D / 2 + 0.021);
+      at(paper, new THREE.PlaneGeometry(0.085, 0.032), 0, yc, D / 2 + 0.0235);
+    }
+    // a map spread on the top, held by four brass weights
+    const sheet = new THREE.PlaneGeometry(0.9, 0.5);
+    sheet.rotateX(-Math.PI / 2);
+    at(map, sheet, -0.12, H + 0.002, 0.08, 0.06);
+    for (const [wx, wz] of [[-0.52, -0.13], [0.3, -0.14], [-0.55, 0.3], [0.28, 0.32]]) {
+      at(brass, new THREE.LatheGeometry([[0, 0], [0.028, 0], [0.03, 0.01], [0.022, 0.03], [0.01, 0.05], [0.014, 0.058], [0, 0.062]].map(([r, h]) => new THREE.Vector2(r, h)), 12), wx, H, wz);
+    }
+    // rolled maps along the back
+    const r = mulberry32(5);
+    for (let i = 0; i < 4; i++) {
+      const rr = 0.03 + r() * 0.015, len = 0.8 + r() * 0.35;
+      const roll = new THREE.CylinderGeometry(rr, rr, len, 14);
+      roll.rotateZ(Math.PI / 2);
+      const y = H + rr + (i === 3 ? 0.07 : 0), z = -D / 2 + 0.08 + (i % 3) * 0.075;
+      at(paper, roll, 0.05 + (r() - 0.5) * 0.2, y, z, (r() - 0.5) * 0.15);
+      const band = new THREE.CylinderGeometry(rr + 0.002, rr + 0.002, 0.025, 14);
+      band.rotateZ(Math.PI / 2);
+      at(ribbon, band, 0.05 + len * 0.18, y, z);
+    }
+    return { wood: stripAttrs(wood), top: stripAttrs(top), brass: stripAttrs(brass), paper: stripAttrs(paper), ribbon: stripAttrs(ribbon), map: stripAttrs(map) };
+  });
+}
+
+export function planChest(ctx, x, z, ry, { w = 1.5, d = 0.95, h = 0.9 } = {}) {
+  const m = materials();
+  const g = planChestGeometry(w, d, h);
+  const M = mtx(x, 0, z, 0, ry, 0);
+  ctx.b.add(g.wood, m.darkWood, M);
+  ctx.b.add(g.top, m.blackWood, M);
+  ctx.b.add(g.brass, m.brass, M);
+  ctx.b.add(g.paper, m.paper, M);
+  ctx.b.add(g.ribbon, m.redWax, M);
+  ctx.b.add(g.map, m.mapSheet, M);
+  const c = Math.cos(ry), s = Math.sin(ry);
+  const hw = Math.abs(c) * w / 2 + Math.abs(s) * d / 2, hd = Math.abs(s) * w / 2 + Math.abs(c) * d / 2;
+  addCollider(x - hw, z - hd, x + hw, z + hd, { tall: false });
+}
+
+// Tied bundles and ledgers stacked on the floor, and a few loose sheets.
+export function paperStack(ctx, x, z, ry, { n = 5, seed = 1, sheets = 3 } = {}) {
+  const m = materials();
+  const g = P(`paperStack-${n}-${seed}-${sheets}`, () => {
+    const paper = [], ribbon = [], cover = [], sheets = [];
+    const r = mulberry32(seed);
+    let y = 0;
+    for (let i = 0; i < n; i++) {
+      const ledger = r() < 0.4;
+      const w = 0.3 + r() * 0.08, d = 0.22 + r() * 0.08, h = ledger ? 0.06 + r() * 0.02 : 0.07 + r() * 0.05;
+      const ox = (r() - 0.5) * 0.05, oz = (r() - 0.5) * 0.05, rot = (r() - 0.5) * 0.5;
+      if (ledger) {
+        at(cover, rbox(w, h, d, 0.008), ox, y + h / 2, oz, rot);
+        at(paper, new THREE.BoxGeometry(w - 0.012, h - 0.014, d - 0.006), ox + 0.004 * Math.cos(rot), y + h / 2, oz, rot);
+      } else {
+        at(paper, rbox(w, h, d, 0.01), ox, y + h / 2, oz, rot);
+        at(ribbon, new THREE.BoxGeometry(0.02, h + 0.004, d + 0.004), ox, y + h / 2, oz, rot);
+        at(ribbon, new THREE.BoxGeometry(w + 0.004, h + 0.004, 0.02), ox, y + h / 2, oz, rot);
+      }
+      y += h;
+    }
+    for (let i = 0; i < sheets; i++) {
+      const s = new THREE.PlaneGeometry(0.21, 0.29);
+      s.rotateX(-Math.PI / 2);
+      const a = r() * Math.PI * 2, rad = 0.3 + r() * 0.35;
+      at(sheets, s, Math.cos(a) * rad, 0.002 + i * 0.001, Math.sin(a) * rad, r() * Math.PI);
+    }
+    return { paper: merged(paper), ribbon: merged(ribbon), cover: merged(cover), sheets: merged(sheets) };
+  });
+  const M = mtx(x, 0, z, 0, ry, 0);
+  addAll(ctx.b, M, [[g.paper, m.paper], [g.ribbon, m.redWax], [g.cover, m.leather], [g.sheets, m.letterPaper]]);
+  addCollider(x - 0.22, z - 0.22, x + 0.22, z + 0.22, { tall: false });
 }

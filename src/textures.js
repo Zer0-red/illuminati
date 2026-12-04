@@ -591,6 +591,386 @@ export function fringe() {
   });
 }
 
+// ---------------------------------------------------------------- the globe
+// An engraved and hand-coloured terrestrial globe of about 1780: continents
+// (as the engravers then knew them) with a wash of colour along each coast,
+// water-lining in the seas, the graticule, ecliptic and tropics, a compass
+// rose and a cartouche, all under a yellowed and finely crazed varnish.
+const LANDS = [
+  // [lon, lat, rx, ry, wash]  in degrees; wash is the colourist's tint
+  [-100, 52, 30, 14, 0], [-98, 38, 22, 10, 0], [-150, 63, 15, 7, 0], [-118, 60, 14, 9, 0], [-104, 23, 8, 8, 0], [-90, 15, 6, 5, 0], [-83, 9, 4, 3, 0],
+  [-81, 28, 2, 4.5, 0], [-76, 64, 9, 6, 0], [-68, 52, 8, 6, 0], [-42, 72, 12, 9, 6], [-20, 65, 3, 2, 6],
+  [-60, -10, 18, 14, 1], [-64, -30, 9, 14, 1], [-70, -47, 4, 8, 1], [-70, 5, 9, 6, 1], [-40, -8, 6, 6, 1],
+  [14, 50, 14, 7, 2], [-4, 40, 6, 4.2, 2], [12, 43, 2.4, 5, 2], [18, 64, 6, 8, 2], [-2, 54, 2.4, 4, 2], [-8, 53, 1.6, 2, 2], [36, 55, 15, 8, 2], [24, 40, 5, 3, 2],
+  [16, 8, 23, 14, 3], [25, -14, 13, 17, 3], [41, 8, 8, 5, 3], [47, -19, 2.4, 6, 3], [10, 25, 22, 9, 3], [-10, 15, 8, 7, 3],
+  [90, 50, 45, 14, 4], [100, 66, 40, 8, 4], [78, 21, 8, 10, 4], [108, 30, 18, 11, 4], [46, 25, 10, 8, 4], [104, 14, 6, 8, 4], [138, 37, 2.6, 6, 4],
+  [113, 0, 9, 4, 4], [125, -5, 6, 3, 4], [122, 12, 2.4, 5, 4], [160, 62, 12, 6, 4], [60, 40, 12, 8, 4], [140, 52, 3, 6, 4],
+  [134, -25, 17, 10, 5], [146, -42, 2, 2, 5], [173, -41, 2.4, 5, 5], [143, -6, 7, 3, 5],
+];
+const WASH = ['#c98a86', '#b9bc7c', '#d4a66e', '#d3c27a', '#9fb88a', '#c98a86', '#c8c0a8'];
+
+export function globeMap() {
+  return cached('globe-map', () => {
+    const W = 1024, H = 512;
+    const c = canvas(W, H), x = c.getContext('2d');
+    const n1 = wrapNoise(71, 24, 12), n2 = wrapNoise(72, 24, 12), n3 = wrapNoise(73, 96, 48);
+    const land = new Int8Array(W * H).fill(-1);
+    for (let py = 0; py < H; py++) {
+      const lat0 = 90 - (py + 0.5) / H * 180;
+      for (let px = 0; px < W; px++) {
+        const lon0 = (px + 0.5) / W * 360 - 180;
+        const u = px / W, v = py / H;
+        const lon = lon0 + (n1(u * 24, v * 12) - 0.5) * 9, lat = lat0 + (n2(u * 24, v * 12) - 0.5) * 7;
+        let best = -9, who = -1;
+        for (let i = 0; i < LANDS.length; i++) {
+          const L = LANDS[i];
+          let dl = lon - L[0];
+          if (dl > 180) dl -= 360; else if (dl < -180) dl += 360;
+          const f = 1 - (dl / L[2]) ** 2 - ((lat - L[1]) / L[3]) ** 2;
+          if (f > best) { best = f; who = L[4]; }
+        }
+        // Antarctica, and a ragged edge on every coast
+        const ant = (-70 - lat0) / 6 + (n3(u * 96, v * 48) - 0.5) * 0.8;
+        if (ant > best) { best = ant; who = 6; }
+        if (best + (n3(u * 96, v * 48) - 0.5) * 0.55 > 0) land[py * W + px] = who;
+      }
+    }
+    // distance to the nearest coast, in pixels (two-pass chamfer, wrapping in longitude)
+    const dist = (inside) => {
+      const d = new Float32Array(W * H);
+      for (let i = 0; i < d.length; i++) d[i] = (land[i] >= 0) === inside ? 1e6 : 0;
+      const at = (px, py) => d[py * W + ((px + W) % W)];
+      for (let py = 0; py < H; py++) for (let px = 0; px < W; px++) {
+        const i = py * W + px; if (!d[i]) continue;
+        let m = d[i];
+        m = Math.min(m, at(px - 1, py) + 1);
+        if (py > 0) m = Math.min(m, at(px, py - 1) + 1, at(px - 1, py - 1) + 1.414, at(px + 1, py - 1) + 1.414);
+        d[i] = m;
+      }
+      for (let py = H - 1; py >= 0; py--) for (let px = W - 1; px >= 0; px--) {
+        const i = py * W + px; if (!d[i]) continue;
+        let m = d[i];
+        m = Math.min(m, at(px + 1, py) + 1);
+        if (py < H - 1) m = Math.min(m, at(px, py + 1) + 1, at(px + 1, py + 1) + 1.414, at(px - 1, py + 1) + 1.414);
+        d[i] = m;
+      }
+      return d;
+    };
+    const sea = dist(false), shore = dist(true);
+    const img = x.createImageData(W, H), D = img.data;
+    const ocean = hex3('#a9b6a0'), deep = hex3('#93a592'), paper = hex3('#e2d2aa'), ink = hex3('#3b2a1a');
+    const washes = WASH.map(hex3);
+    for (let i = 0; i < W * H; i++) {
+      const who = land[i];
+      let r, g, b;
+      if (who >= 0) {
+        const w = washes[who], s = shore[i];
+        const t = s < 1.5 ? 0.9 : s < 7 ? 0.78 - (s - 1.5) * 0.06 : 0.38;
+        r = paper[0] + (w[0] - paper[0]) * t; g = paper[1] + (w[1] - paper[1]) * t; b = paper[2] + (w[2] - paper[2]) * t;
+        if (s < 1.6) { const k = 0.85 * (1.6 - s) / 1.6 + 0.15; r += (ink[0] - r) * k; g += (ink[1] - g) * k; b += (ink[2] - b) * k; }
+      } else {
+        const s = sea[i], t = Math.min(1, s / 60);
+        r = ocean[0] + (deep[0] - ocean[0]) * t; g = ocean[1] + (deep[1] - ocean[1]) * t; b = ocean[2] + (deep[2] - ocean[2]) * t;
+        if (s < 1.4) { r += (ink[0] - r) * 0.8; g += (ink[1] - g) * 0.8; b += (ink[2] - b) * 0.8; }
+        // engraved water-lining hugging the coasts, fading out to sea
+        for (const [d0, a] of [[3.5, 0.5], [6.5, 0.38], [10.5, 0.26], [16, 0.16]]) {
+          const k = Math.max(0, 1 - Math.abs(s - d0) / 0.75) * a;
+          r += (ink[0] - r) * k; g += (ink[1] - g) * k; b += (ink[2] - b) * k;
+        }
+      }
+      const o = i * 4;
+      D[o] = r * 255; D[o + 1] = g * 255; D[o + 2] = b * 255; D[o + 3] = 255;
+    }
+    x.putImageData(img, 0, 0);
+
+    const X = (lon) => (lon + 180) / 360 * W, Y = (lat) => (90 - lat) / 180 * H;
+    x.lineCap = 'round';
+    // graticule every fifteen degrees
+    x.strokeStyle = 'rgba(59,42,26,0.32)'; x.lineWidth = 0.8;
+    for (let lon = -180; lon <= 180; lon += 15) { x.beginPath(); x.moveTo(X(lon), 0); x.lineTo(X(lon), H); x.stroke(); }
+    for (let lat = -75; lat <= 75; lat += 15) { x.beginPath(); x.moveTo(0, Y(lat)); x.lineTo(W, Y(lat)); x.stroke(); }
+    // equator: a chequered degree scale
+    x.fillStyle = '#e6d7b0'; x.fillRect(0, Y(0) - 2.5, W, 5);
+    x.fillStyle = 'rgba(40,28,16,0.9)';
+    for (let lon = -180; lon < 180; lon += 5) if (((lon + 180) / 5) % 2 === 0) x.fillRect(X(lon), Y(0) - 2.5, W / 72, 2.5);
+    for (let lon = -180; lon < 180; lon += 5) if (((lon + 180) / 5) % 2 === 1) x.fillRect(X(lon), Y(0), W / 72, 2.5);
+    x.strokeStyle = 'rgba(40,28,16,0.9)'; x.lineWidth = 0.7; x.strokeRect(-1, Y(0) - 2.5, W + 2, 5);
+    // tropics and polar circles, dashed; the ecliptic in red with its ticks
+    x.setLineDash([4, 3]); x.strokeStyle = 'rgba(59,42,26,0.6)'; x.lineWidth = 0.9;
+    for (const lat of [23.44, -23.44, 66.56, -66.56]) { x.beginPath(); x.moveTo(0, Y(lat)); x.lineTo(W, Y(lat)); x.stroke(); }
+    x.setLineDash([]);
+    x.strokeStyle = 'rgba(140,40,30,0.85)'; x.lineWidth = 2.2;
+    x.beginPath();
+    for (let px = 0; px <= W; px += 2) { const lon = px / W * 360 - 180; const lat = 23.44 * Math.sin((lon + 180) * Math.PI / 180); px ? x.lineTo(px, Y(lat)) : x.moveTo(px, Y(lat)); }
+    x.stroke();
+    // a compass rose in the Pacific and another in the Indian Ocean
+    const rose = (lon, lat, R) => {
+      const cx = X(lon), cy = Y(lat);
+      x.save(); x.translate(cx, cy);
+      for (let i = 0; i < 32; i++) {
+        const a = i / 32 * Math.PI * 2, main = i % 8 === 0, mid = i % 4 === 0;
+        const L = main ? R : mid ? R * 0.72 : i % 2 === 0 ? R * 0.52 : R * 0.38;
+        x.strokeStyle = 'rgba(59,42,26,0.25)'; x.lineWidth = 0.6;
+        x.beginPath(); x.moveTo(0, 0); x.lineTo(Math.cos(a) * R * 3.2, Math.sin(a) * R * 3.2); x.stroke();
+        const w = L * 0.13;
+        for (const half of [-1, 1]) {
+          x.fillStyle = half > 0 ? (main ? '#8a2a1e' : '#3b2a1a') : '#e8dab6';
+          x.beginPath(); x.moveTo(0, 0);
+          x.lineTo(Math.cos(a + half * Math.PI / 2) * w, Math.sin(a + half * Math.PI / 2) * w);
+          x.lineTo(Math.cos(a) * L, Math.sin(a) * L); x.closePath(); x.fill();
+        }
+      }
+      x.strokeStyle = '#3b2a1a'; x.lineWidth = 0.8;
+      x.beginPath(); x.arc(0, 0, R * 0.2, 0, Math.PI * 2); x.stroke();
+      x.fillStyle = '#b08a3a'; x.beginPath(); x.arc(0, 0, R * 0.09, 0, Math.PI * 2); x.fill();
+      x.restore();
+    };
+    rose(-135, 8, 26); rose(80, -28, 20);
+    // the cartouche, scrolled, with its dedication
+    const ctx2 = x;
+    ctx2.save(); ctx2.translate(X(-118), Y(-42));
+    ctx2.fillStyle = '#e2d2a6'; ctx2.strokeStyle = '#3b2a1a'; ctx2.lineWidth = 1.2;
+    ctx2.beginPath(); ctx2.ellipse(0, 0, 58, 26, 0, 0, Math.PI * 2); ctx2.fill(); ctx2.stroke();
+    ctx2.lineWidth = 0.6; ctx2.beginPath(); ctx2.ellipse(0, 0, 53, 22, 0, 0, Math.PI * 2); ctx2.stroke();
+    for (const s of [-1, 1]) {
+      ctx2.beginPath(); ctx2.arc(s * 60, -14, 7, 0, Math.PI * 1.6 * s, s < 0); ctx2.stroke();
+      ctx2.beginPath(); ctx2.arc(s * 60, 14, 7, Math.PI, Math.PI * (1 - 1.6 * s), s > 0); ctx2.stroke();
+    }
+    ctx2.fillStyle = '#2a1c10'; ctx2.textAlign = 'center';
+    ctx2.font = 'italic 10px Georgia, serif'; ctx2.fillText('Globus Terrestris', 0, -6);
+    ctx2.font = '7px Georgia, serif'; ctx2.fillText('ex Officina Oculi', 0, 5);
+    ctx2.fillText('Parisiis  MDCCLXXXI', 0, 14);
+    ctx2.restore();
+    // names, engraved
+    x.fillStyle = 'rgba(42,28,16,0.85)'; x.textAlign = 'center';
+    const name = (t, lon, lat, size = 9, it = false, spacing = 2) => {
+      x.font = `${it ? 'italic ' : ''}${size}px Georgia, serif`;
+      const letters = t.split('');
+      const wd = letters.reduce((s, l) => s + x.measureText(l).width + spacing, 0);
+      let px = X(lon) - wd / 2;
+      for (const l of letters) { const lw = x.measureText(l).width; x.fillText(l, px + lw / 2, Y(lat)); px += lw + spacing; }
+    };
+    name('AMERICA SEPTENTRIONALIS', -100, 45, 9); name('AMERICA MERIDIONALIS', -62, -14, 8);
+    name('EUROPA', 18, 52, 9); name('AFRICA', 18, 6, 11); name('ASIA', 92, 50, 13, false, 6);
+    name('NOVA HOLLANDIA', 134, -24, 8); name('TERRA AUSTRALIS INCOGNITA', 0, -78, 8, false, 4);
+    name('MARE  PACIFICUM', -150, -12, 10, true, 4); name('OCEANUS ATLANTICUS', -35, 22, 9, true, 3);
+    name('OCEANUS INDICUS', 75, -10, 9, true, 3); name('MARE DEL SUR', -110, -25, 8, true, 3);
+    name('Tartaria', 95, 62, 8, true, 1); name('Sinae', 108, 32, 8, true, 1); name('India', 78, 22, 7, true, 1);
+    name('Brasilia', -50, -8, 7, true, 1); name('Canada', -78, 50, 7, true, 1); name('Aethiopia', 25, -6, 7, true, 1);
+    name('Arabia', 46, 24, 7, true, 1); name('Groenlandia', -42, 72, 7, true, 1); name('Peru', -72, -10, 6, true, 1);
+    // tiny towns along the coasts: a ring and a dot
+    const r = mulberry32(77);
+    for (let i = 0; i < 160; i++) {
+      const px = r() * W, py = H * 0.12 + r() * H * 0.72, k = (py | 0) * W + (px | 0);
+      if (land[k] < 0 || shore[k] > 10) continue;
+      x.strokeStyle = 'rgba(42,28,16,0.75)'; x.lineWidth = 0.6;
+      x.beginPath(); x.arc(px, py, 1.4, 0, Math.PI * 2); x.stroke();
+      x.fillStyle = 'rgba(42,28,16,0.6)';
+      x.fillRect(px + 3, py - 1, 4 + r() * 10, 1.2);
+    }
+
+    // the varnish: yellowed, darker where hands have turned it, and crazed
+    const im2 = x.getImageData(0, 0, W, H), E = im2.data;
+    const vn = wrapNoise(81, 16, 8);
+    const cell = 9, cw = Math.ceil(W / cell), ch = Math.ceil(H / cell);
+    const pts = new Float32Array(cw * ch * 2);
+    const rr = mulberry32(83);
+    for (let i = 0; i < cw * ch; i++) { pts[i * 2] = rr(); pts[i * 2 + 1] = rr(); }
+    for (let py = 0; py < H; py++) for (let px = 0; px < W; px++) {
+      const gx = Math.floor(px / cell), gy = Math.floor(py / cell);
+      let d1 = 1e9, d2 = 1e9;
+      for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) {
+        const cxg = (gx + ox + cw) % cw, cyg = gy + oy;
+        if (cyg < 0 || cyg >= ch) continue;
+        const fx = (gx + ox + pts[(cyg * cw + cxg) * 2]) * cell, fy = (cyg + pts[(cyg * cw + cxg) * 2 + 1]) * cell;
+        const d = Math.hypot(px - fx, py - fy);
+        if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+      }
+      const crack = Math.max(0, 1 - (d2 - d1) / 0.9) * 0.22;
+      const age = 0.82 + 0.22 * vn(px / W * 16, py / H * 8);
+      const o = (py * W + px) * 4;
+      E[o] = E[o] * age * (1 - crack) * 0.98;
+      E[o + 1] = E[o + 1] * age * (1 - crack) * 0.9;
+      E[o + 2] = E[o + 2] * age * (1 - crack) * 0.7;
+    }
+    x.putImageData(im2, 0, 0);
+    return finish(c, { aniso: 8 });
+  });
+}
+
+// The paper of the horizon ring: degrees, the zodiac and the calendar, with
+// the ring's own radii mapped onto a square (RingGeometry's planar UVs).
+export function horizonRing(inner = 0.79) {
+  return cached('horizon-ring', () => {
+    const S = 1024, c = canvas(S), x = c.getContext('2d'), R = S / 2;
+    x.translate(R, R);
+    const ri = R * inner;
+    x.fillStyle = '#d6c59a'; x.beginPath(); x.arc(0, 0, R, 0, Math.PI * 2); x.arc(0, 0, ri - 4, 0, Math.PI * 2, true); x.fill();
+    const band = (r0, r1) => { x.beginPath(); x.arc(0, 0, r0, 0, Math.PI * 2); x.stroke(); x.beginPath(); x.arc(0, 0, r1, 0, Math.PI * 2); x.stroke(); };
+    const span = R - ri;
+    const b0 = ri, b1 = ri + span * 0.2, b2 = ri + span * 0.48, b3 = ri + span * 0.78, b4 = R - 3;
+    x.strokeStyle = '#2e2014'; x.lineWidth = 1.4;
+    band(b0 + 1, b1); band(b2, b3); band(b4, b4 - 1);
+    // alternating colour washes in the zodiac band
+    for (let i = 0; i < 12; i++) {
+      x.fillStyle = ['rgba(180,90,70,0.28)', 'rgba(120,140,90,0.28)', 'rgba(190,150,80,0.3)'][i % 3];
+      x.beginPath(); x.arc(0, 0, b2, i / 12 * Math.PI * 2, (i + 1) / 12 * Math.PI * 2); x.arc(0, 0, b1, (i + 1) / 12 * Math.PI * 2, i / 12 * Math.PI * 2, true); x.fill();
+    }
+    x.lineWidth = 1;
+    // degree ticks in the inner band
+    for (let i = 0; i < 360; i++) {
+      const a = i / 360 * Math.PI * 2, L = i % 10 === 0 ? 1 : i % 5 === 0 ? 0.6 : 0.35;
+      x.beginPath(); x.moveTo(Math.cos(a) * b0, Math.sin(a) * b0); x.lineTo(Math.cos(a) * (b0 + (b1 - b0) * L), Math.sin(a) * (b0 + (b1 - b0) * L)); x.stroke();
+    }
+    // day ticks in the calendar band
+    for (let i = 0; i < 365; i++) {
+      const a = i / 365 * Math.PI * 2, L = i % 5 === 0 ? 0.35 : 0.18;
+      x.beginPath(); x.moveTo(Math.cos(a) * b3, Math.sin(a) * b3); x.lineTo(Math.cos(a) * (b3 - (b3 - b2) * L), Math.sin(a) * (b3 - (b3 - b2) * L)); x.stroke();
+    }
+    const write = (txt, r, a, size, it) => {
+      x.save(); x.rotate(a); x.translate(0, -r);
+      x.font = `${it ? 'italic ' : ''}${size}px Georgia, serif`; x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.fillStyle = '#2a1c10'; x.fillText(txt, 0, 0); x.restore();
+    };
+    const zod = ['ARIES', 'TAURUS', 'GEMINI', 'CANCER', 'LEO', 'VIRGO', 'LIBRA', 'SCORPIO', 'SAGITTAR.', 'CAPRIC.', 'AQUARIUS', 'PISCES'];
+    zod.forEach((z, i) => write(z, (b1 + b2) / 2, (i + 0.5) / 12 * Math.PI * 2, 17, false));
+    const months = ['Januarius', 'Februarius', 'Martius', 'Aprilis', 'Maius', 'Junius', 'Julius', 'Augustus', 'September', 'October', 'November', 'December'];
+    months.forEach((mo, i) => write(mo, b3 - (b3 - b2) * 0.62, (i + 0.5) / 12 * Math.PI * 2 + 0.35, 15, true));
+    for (let i = 0; i < 36; i++) write(String(i * 10 % 90 || 90), (b3 + b4) / 2, i / 36 * Math.PI * 2, 13, false);
+    for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; x.beginPath(); x.moveTo(Math.cos(a) * b1, Math.sin(a) * b1); x.lineTo(Math.cos(a) * b2, Math.sin(a) * b2); x.stroke(); }
+    // foxing and age
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    grain(x, S, S, 14, 91);
+    const r = mulberry32(93);
+    for (let i = 0; i < 40; i++) {
+      const a = r() * Math.PI * 2, rad = ri + r() * span;
+      const g = x.createRadialGradient(R + Math.cos(a) * rad, R + Math.sin(a) * rad, 0, R + Math.cos(a) * rad, R + Math.sin(a) * rad, 4 + r() * 14);
+      g.addColorStop(0, 'rgba(110,70,30,0.22)'); g.addColorStop(1, 'rgba(110,70,30,0)');
+      x.fillStyle = g; x.fillRect(0, 0, S, S);
+    }
+    return finish(c, { aniso: 8 });
+  });
+}
+
+// ---------------------------------------------------------------- writing
+// A page in an iron-gall hand: each word one looping stroke (a cycloid whose
+// loops vary per letter, with the odd ascender and descender), on laid paper
+// browned at the edges. 'ledger' pages are ruled into date, entry and sum
+// columns; 'letter' pages run in paragraphs to a signature and a seal.
+function cursiveWord(x, cx, cy, len, h, r) {
+  const n = Math.max(2, Math.round(len / (h * 0.62)));
+  x.beginPath();
+  let px = cx, first = true;
+  for (let i = 0; i <= n * 10; i++) {
+    const t = i / 10, k = Math.floor(t);
+    const seedL = Math.sin(k * 12.9898 + cx * 0.37) * 43758.5453;
+    const f = seedL - Math.floor(seedL);
+    const tall = f > 0.82 ? 1.9 : f < 0.1 ? -1.6 : 1;
+    const ph = t * Math.PI * 2;
+    const yy = cy - Math.max(0, -Math.cos(ph)) * h * 0.5 * (tall > 1 ? tall : 1) + Math.max(0, Math.cos(ph)) * h * 0.5 * (tall < 0 ? -tall : 1);
+    const xx = cx + t * (len / n) + Math.sin(ph) * h * 0.22;
+    if (first) { x.moveTo(xx, yy); first = false; } else x.lineTo(xx, yy);
+    px = xx;
+  }
+  x.stroke();
+  return px;
+}
+
+export function scriptPage(kind = 'letter', seed = 1) {
+  return cached(`script-${kind}-${seed}`, () => {
+    const W = 512, H = 720;
+    const c = canvas(W, H), x = c.getContext('2d');
+    const r = mulberry32(seed * 31 + (kind === 'ledger' ? 7 : 3));
+    x.fillStyle = '#d9cba8'; x.fillRect(0, 0, W, H);
+    // laid lines and chain lines in the paper
+    x.strokeStyle = 'rgba(120,100,70,0.06)'; x.lineWidth = 1;
+    for (let y = 0; y < H; y += 3) { x.beginPath(); x.moveTo(0, y); x.lineTo(W, y); x.stroke(); }
+    x.strokeStyle = 'rgba(120,100,70,0.08)';
+    for (let xx = 30; xx < W; xx += 62) { x.beginPath(); x.moveTo(xx, 0); x.lineTo(xx, H); x.stroke(); }
+    x.lineCap = 'round'; x.lineJoin = 'round';
+    const ink = () => `rgba(${38 + r() * 20},${24 + r() * 10},${14 + r() * 8},${0.72 + r() * 0.2})`;
+    const line = (x0, x1, y, h) => {
+      let px = x0;
+      while (px < x1 - 20) {
+        const len = 18 + r() * 60;
+        if (px + len > x1) break;
+        x.strokeStyle = ink(); x.lineWidth = 1.1 + r() * 0.5;
+        cursiveWord(x, px, y + (r() - 0.5) * 1.5, len, h, r);
+        px += len + 8 + r() * 6;
+      }
+    };
+    if (kind === 'ledger') {
+      // red ruling: margins, columns, and the sum column
+      x.strokeStyle = 'rgba(150,40,30,0.55)'; x.lineWidth = 1.5;
+      for (const xx of [44, 112, 400, 460]) { x.beginPath(); x.moveTo(xx, 40); x.lineTo(xx, H - 30); x.stroke(); }
+      x.beginPath(); x.moveTo(20, 84); x.lineTo(W - 20, 84); x.stroke();
+      x.strokeStyle = 'rgba(80,90,120,0.22)'; x.lineWidth = 1;
+      for (let y = 110; y < H - 30; y += 26) { x.beginPath(); x.moveTo(20, y); x.lineTo(W - 20, y); x.stroke(); }
+      x.strokeStyle = ink(); x.lineWidth = 1.6;
+      line(150, 380, 66, 16);
+      x.font = 'italic 17px Georgia, serif';
+      for (let y = 104; y < H - 40; y += 26) {
+        if (r() < 0.1) continue;
+        x.fillStyle = ink();
+        x.fillText(String(1 + Math.floor(r() * 28)), 66, y);
+        line(120, 395, y - 4, 10);
+        const sum = Math.floor(r() * 9000) + 100;
+        x.fillText(sum.toLocaleString('fr-FR'), 404 - (String(sum).length - 3) * 9 + 8, y);
+        x.fillText(String(Math.floor(r() * 20)), 470, y);
+      }
+      x.strokeStyle = ink(); x.lineWidth = 1.4;
+      x.beginPath(); x.moveTo(400, H - 52); x.lineTo(500, H - 52); x.stroke();
+      x.beginPath(); x.moveTo(400, H - 48); x.lineTo(500, H - 48); x.stroke();
+    } else {
+      // a letter: date, salutation, paragraphs, a signature with a flourish
+      x.strokeStyle = ink(); x.lineWidth = 1.3;
+      line(300, 470, 70, 12);
+      line(50, 220, 130, 14);
+      let y = 172;
+      for (let p = 0; p < 3; p++) {
+        const lines = 3 + Math.floor(r() * 4);
+        for (let i = 0; i < lines && y < H - 150; i++) {
+          line(i === 0 ? 90 : 50, i === lines - 1 ? 200 + r() * 240 : 470, y, 11);
+          y += 27;
+        }
+        y += 14;
+      }
+      x.lineWidth = 1.8;
+      line(280, 460, H - 112, 18);
+      x.beginPath(); x.moveTo(270, H - 92); x.bezierCurveTo(340, H - 70, 420, H - 110, 480, H - 84); x.stroke();
+      // a red wax seal at the foot
+      if (r() < 0.6) {
+        const sx = 110, sy = H - 96;
+        const g = x.createRadialGradient(sx - 6, sy - 6, 2, sx, sy, 30);
+        g.addColorStop(0, '#9a2a24'); g.addColorStop(0.7, '#6a1414'); g.addColorStop(1, '#3a0a0a');
+        x.fillStyle = g;
+        x.beginPath();
+        for (let i = 0; i <= 24; i++) { const a = i / 24 * Math.PI * 2, rr = 26 + (r() - 0.5) * 5; i ? x.lineTo(sx + Math.cos(a) * rr, sy + Math.sin(a) * rr) : x.moveTo(sx + Math.cos(a) * rr, sy + Math.sin(a) * rr); }
+        x.fill();
+        x.strokeStyle = 'rgba(30,5,5,0.6)'; x.lineWidth = 1.5;
+        x.beginPath(); x.arc(sx, sy, 16, 0, Math.PI * 2); x.stroke();
+        x.beginPath(); x.ellipse(sx, sy, 9, 5, 0, 0, Math.PI * 2); x.stroke();
+        x.beginPath(); x.arc(sx, sy, 2.5, 0, Math.PI * 2); x.stroke();
+      }
+    }
+    // browning towards the edges, foxing, and the fold
+    const v = x.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.72);
+    v.addColorStop(0, 'rgba(120,80,30,0)'); v.addColorStop(1, 'rgba(110,70,25,0.4)');
+    x.fillStyle = v; x.fillRect(0, 0, W, H);
+    for (let i = 0; i < 18; i++) {
+      const fx = r() * W, fy = r() * H, fr = 3 + r() * 12;
+      const g = x.createRadialGradient(fx, fy, 0, fx, fy, fr);
+      g.addColorStop(0, 'rgba(130,80,35,0.25)'); g.addColorStop(1, 'rgba(130,80,35,0)');
+      x.fillStyle = g; x.fillRect(fx - fr, fy - fr, fr * 2, fr * 2);
+    }
+    if (kind === 'letter') {
+      x.fillStyle = 'rgba(80,60,30,0.08)'; x.fillRect(0, H / 3 - 1, W, 2); x.fillRect(0, 2 * H / 3 - 1, W, 2);
+    }
+    grain(x, W, H, 10, seed + 400);
+    return finish(c, { aniso: 8 });
+  });
+}
+
 // ---------------------------------------------------------------- walls
 
 export function damask(base = '#3a070c', ink = 'rgba(150,100,45,0.32)', key = 'damask-red') {
