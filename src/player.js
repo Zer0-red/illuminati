@@ -6,6 +6,8 @@ import { moveCircle, raycastOccluders } from './collision.js';
 import { clamp, damp, dampAngle, wrapAngle } from './util.js';
 import { ROOMS, roomAt } from './world.js';
 
+const smoothstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+
 export class Input {
   constructor(canvas) {
     this.keys = new Set();
@@ -123,9 +125,21 @@ export class Player {
       this.speed = damp(this.speed, 0, 10, dt);
     }
     this.room = roomAt(this.pos.x, this.pos.z) || this.room;
-    this.look.yaw = wrapAngle(camYaw - this.facing);
-    this.look.pitch = camPitch - 0.2;
+    // turning to whatever was just used, eyes on it; walking off ends it
+    const G = this.gesture;
+    if (G && (this.moving || G.t > G.dur)) this.gesture = null;
+    else if (G) this.facing = dampAngle(this.facing, G.yaw, 7, dt);
+    this.look.yaw = this.gesture ? 0 : wrapAngle(camYaw - this.facing);
+    this.look.pitch = this.gesture ? clamp((1.5 - G.h) / Math.max(G.d, 0.6), -0.3, 0.9) : camPitch - 0.2;
     this.animate(dt);
+  }
+
+  // Turn to a thing at (x, z) and, if it is within reach, put out a hand
+  // to it at about `height`.
+  gestureTo(x, z, { reach = true, height = 1.05 } = {}) {
+    const dx = x - this.pos.x, dz = z - this.pos.z, d = Math.hypot(dx, dz);
+    reach = reach && d < 1.3;
+    this.gesture = { t: 0, dur: reach ? 1.6 : 1.1, yaw: Math.atan2(dx, dz), reach, h: height, d };
   }
 
   animate(dt) {
@@ -135,6 +149,23 @@ export class Player {
     ch.root.rotation.y = this.facing;
     this.gait.update(dt, this.t, { speed: this.speed, moving: this.moving, mode: this.mode, facing: this.facing, look: this.look });
     this.crouch = this.gait.crouch;
+    const G = this.gesture;
+    if (G) {
+      G.t += dt;
+      if (G.reach) {
+        // the right hand goes out, rests a moment, and comes back
+        const u = G.t / G.dur;
+        const e = smoothstep(0, 0.32, u) * (1 - smoothstep(0.72, 1, u));
+        const arm = ch.arms.find((a) => a.position.x < 0);
+        if (arm) {
+          const up = clamp((G.h - 0.8) / 0.8, 0, 1);
+          arm.rotation.x += (-(0.8 + 0.7 * up) - arm.rotation.x) * e;
+          arm.rotation.z += (0.14 - arm.rotation.z) * e;
+          const el = arm.userData.elbow;
+          if (el) el.rotation.x += (-0.32 - el.rotation.x) * e;
+        }
+      }
+    }
   }
 
   headPos(out = new THREE.Vector3()) {

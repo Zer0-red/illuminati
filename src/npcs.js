@@ -361,28 +361,45 @@ export class NPCManager {
 
   // ---------------------------------------------------------- behaviour
 
-  walkTo(n, target, speed, dt) {
+  // Walk toward a mark: turn to it first, ease into the pace and, at the
+  // last mark of a path (`arrive`), ease out onto it, always moving the
+  // way the figure faces rather than sliding sideways.
+  walkTo(n, target, speed, dt, arrive = true) {
     const dx = target.x - n.pos.x, dz = target.z - n.pos.z;
     const d = Math.hypot(dx, dz);
     if (d < 0.15) return true;
-    const step = Math.min(d, speed * dt);
+    const want = Math.atan2(dx, dz);
+    n.facing = dampAngle(n.facing, want, 6, dt);
+    const off = Math.abs(wrapAngle(want - n.facing));
+    let goal = speed * Math.max(0.15, Math.min(1, 1.2 - off));
+    if (arrive) goal = Math.min(goal, 0.3 + d * 1.5);
+    n.vel = damp(n.vel || 0, goal, goal > (n.vel || 0) ? 4 : 7, dt);
+    const step = Math.min(d, n.vel * dt);
+    const mx = Math.sin(n.facing) * 0.6 + (dx / d) * 0.4, mz = Math.cos(n.facing) * 0.6 + (dz / d) * 0.4;
+    const ml = Math.hypot(mx, mz) || 1;
     const old = { x: n.pos.x, z: n.pos.z };
-    moveCircle(n.pos, (dx / d) * step, (dz / d) * step, 0.3);
-    n.facing = dampAngle(n.facing, Math.atan2(dx, dz), 6, dt);
+    moveCircle(n.pos, (mx / ml) * step, (mz / ml) * step, 0.3);
     n.speed = Math.hypot(n.pos.x - old.x, n.pos.z - old.z) / Math.max(dt, 1e-4);
-    n.stuck = n.speed < speed * 0.15 ? (n.stuck || 0) + dt : 0;
+    n.stuck = n.vel > 0.25 && n.speed < n.vel * 0.3 ? (n.stuck || 0) + dt : 0;
     return false;
   }
 
-  followPath(n, speed, dt) {
+  followPath(n, speed, dt, arrive = true) {
     if (!n.path.length) return true;
-    if (this.walkTo(n, n.path[0], speed, dt)) n.path.shift();
-    if (n.stuck > 1.2) {
-      // nudge around obstacles
-      n.pos.x += (Math.random() - 0.5) * 0.4;
-      n.pos.z += (Math.random() - 0.5) * 0.4;
-      n.stuck = 0;
-    }
+    if (this.walkTo(n, n.path[0], speed, dt, arrive && n.path.length === 1)) n.path.shift();
+    if (n.stuck > 0.5 && n.path.length) {
+      // blocked: side-step along whatever is in the way, then the other way
+      n.side ||= Math.random() < 0.5 ? -1 : 1;
+      const tg = n.path[0];
+      const a = Math.atan2(tg.x - n.pos.x, tg.z - n.pos.z) + n.side * Math.PI / 2;
+      moveCircle(n.pos, Math.sin(a) * 0.8 * dt, Math.cos(a) * 0.8 * dt, 0.3);
+      if (n.stuck > 2.5) { n.side = -n.side; n.stuck = 0.6; n.unstick = (n.unstick || 0) + 1; }
+      if (n.unstick > 3) {
+        n.pos.x += (Math.random() - 0.5) * 0.4;
+        n.pos.z += (Math.random() - 0.5) * 0.4;
+        n.unstick = 0;
+      }
+    } else if (!n.stuck) n.side = 0;
     return n.path.length === 0;
   }
 
@@ -396,21 +413,33 @@ export class NPCManager {
     return !sightBlocked(n.pos.x, n.pos.z, target.x, target.z);
   }
 
+  // Robed and gowned figures walk without legs to show: the steps are
+  // read in the body (a dip as each foot takes the weight, the hips over
+  // the standing foot, the shoulders turning against the stride) and in
+  // the hem, which each knee pushes out as it comes through. The steps are
+  // paced by the ground covered, and a figure turning on the spot shuffles.
   animateWalk(n, dt) {
-    const sp = Math.min(1, (n.speed || 0) / 1.5);
-    n.walkAmt = damp(n.walkAmt || 0, sp, 8, dt);
-    n.phase += dt * 6 * n.walkAmt;
+    const v = Math.min(n.speed || 0, 4);
+    const turn = n.lastFacing === undefined ? 0 : Math.abs(wrapAngle(n.facing - n.lastFacing)) / Math.max(dt, 1e-4);
+    n.lastFacing = n.facing;
+    const shuffle = Math.min(0.5, turn * 0.3) * (1 - Math.min(1, v / 0.4));
+    n.walkAmt = damp(n.walkAmt || 0, Math.max(Math.min(1, v / 1.1), shuffle), 6, dt);
+    n.phase += ((v * dt) / (0.5 + 0.12 * Math.min(v, 2)) + Math.min(turn, 3) * dt * 0.35 * (1 - Math.min(1, v / 0.4))) * Math.PI;
+    const ph = n.phase, w = n.walkAmt;
     const b = n.char.body;
-    b.position.y = (n.baseBodyY || 0) + Math.abs(Math.sin(n.phase)) * 0.025 * n.walkAmt;
-    b.rotation.z = Math.sin(n.phase) * 0.03 * n.walkAmt;
-    b.rotation.x = (n.baseLean || 0) + 0.03 * n.walkAmt;
-    // the knees, felt through the cloth: front panels pushed out in turn
+    b.position.y = (n.baseBodyY || 0) + (Math.abs(Math.sin(ph)) - 0.6) * 0.024 * w;
+    b.position.x = Math.sin(ph) * 0.016 * w;
+    b.rotation.z = -Math.sin(ph) * 0.018 * w;
+    b.rotation.y = Math.cos(ph) * 0.03 * w;
+    b.rotation.x = (n.baseLean || 0) + 0.03 * w;
+    // the knees, felt through the cloth: the leading side of the hem pushed
+    // out, the trailing side drawn back
     const sw = n.char.sway;
-    const k = Math.sin(n.phase) * 0.16 * n.walkAmt;
-    sw.legs.value.x = k;
-    sw.legs.value.y = -k;
-    sw.lag.value.set(0, -0.05 * n.walkAmt, 0, 0);
-    sw.ripple.value.set(0.006 + 0.008 * n.walkAmt, n.phase * 0.5, 0.004 * n.walkAmt, 0);
+    const k = Math.cos(ph) * 0.15 * w;
+    sw.legs.value.y = k;
+    sw.legs.value.x = -k;
+    sw.lag.value.set(0, -0.05 * Math.min(1, v / 1.1), 0, 0);
+    sw.ripple.value.set(0.006 + 0.008 * w, ph * 0.5, 0.004 * w, 0);
   }
 
   // Standing guests breathe, shift their weight, glance about; in a
@@ -421,6 +450,7 @@ export class NPCManager {
     const breath = Math.sin(t * 1.3 * tp + k);
     const shift = Math.sin(t * 0.29 * tp + k) * 0.8 + Math.sin(t * 0.71 * tp + k * 2.3) * 0.2;
     b.rotation.z = shift * 0.016;
+    b.rotation.y *= Math.exp(-dt * 4); // settling from the last stride
     b.position.x = shift * 0.012;
     b.position.y = (n.baseBodyY || 0) + breath * 0.0035;
     let lean = 0;
@@ -655,7 +685,7 @@ export class NPCManager {
             game.bark(n, '"…Gone."');
           }
         }
-        this.followPath(n, 3.4, dt);
+        this.followPath(n, 3.4, dt, false); // no slowing as he closes on you
         if (n.pos.distanceTo(ppos) < 0.95 && sees) {
           n.state = 'return';
           n.path = [];

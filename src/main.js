@@ -1357,6 +1357,12 @@ class Game {
     const it = this.currentInteractable;
     if (!it) return;
     this.audio.sfx('select');
+    if (!it.npc && it.x !== undefined) {
+      // things to look at are looked at; things to handle get a hand put out
+      const label = it.label ? it.label() : '';
+      const look = /^(Look|Watch|Read|Climb|Descend)|portrait/i.test(label);
+      this.player.gestureTo(it.x, it.z, { reach: !look, height: it.reachH ?? 1.05 });
+    }
     it.action();
   }
 

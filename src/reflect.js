@@ -143,7 +143,11 @@ export const PLANAR_FRAG = /* glsl */ `
     // diffuse, easing off toward grazing angles where it is strong already
     float nv = saturate( dot( normal, geometryViewDir ) );
     float gain = mix( uReflGain, 1.0, pow( 1.0 - nv, 3.0 ) );
-    radiance = mix( radiance, rc.rgb / max( rc.a, 1e-3 ) * gain, a );
+    // ...but only the dim: the polish that brings up the room's shadows
+    // would turn every white mask and glove into a lamp on the floor
+    vec3 refl = rc.rgb / max( rc.a, 1e-3 );
+    refl /= 1.0 + dot( refl, vec3( 0.2126, 0.7152, 0.0722 ) ) * 0.8 * ( gain - 1.0 ) / max( uReflGain - 1.0, 1.0 );
+    radiance = mix( radiance, refl * gain, a );
   }
   #endif
 `;
