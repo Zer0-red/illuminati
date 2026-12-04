@@ -311,7 +311,8 @@ kbd { font-family: var(--caps); font-size: 0.75em; border: 1px solid var(--gold-
 #card.show { opacity: 1; }
 #card .big { display: block; font-family: var(--caps); font-style: normal; letter-spacing: 0.3em; color: var(--gold); font-size: 1.8rem; margin-bottom: 1rem; }
 
-#ending { z-index: 45; }
+#ending { z-index: 45; background: radial-gradient(ellipse at 50% 45%, rgba(8, 3, 4, 0.8) 0%, rgba(5, 2, 3, 0.93) 60%, rgba(2, 1, 1, 0.98) 100%); }
+#ending-title::after { content: ''; display: block; width: 46%; height: 1px; margin: 1.1rem auto 0; background: linear-gradient(90deg, transparent, var(--gold-dim), transparent); }
 .ending-inner { max-width: 720px; text-align: center; padding: 2rem; animation: rise 2.4s ease both; max-height: 100vh; overflow: auto; }
 .kicker { font-family: var(--caps); letter-spacing: 0.4em; color: var(--gold-dim); font-size: 0.8rem; margin: 0; }
 #ending-title { font-family: var(--caps); font-weight: 400; letter-spacing: 0.3em; color: var(--gold); font-size: clamp(2rem, 5vw, 3.2rem); margin: 0.4rem 0 1.4rem; }
