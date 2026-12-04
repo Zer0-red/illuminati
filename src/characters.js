@@ -123,7 +123,7 @@ function cloakPoint(u, v, seed, flare = 1) {
   const k = 1 + (1 - smooth(0, 0.9, y)) * (flare - 1);
   x *= k; z *= k;
   // folds fall from the shoulders and deepen toward the hem
-  const amp = 0.034 * (1 - smooth(0.2, 1.3, y)) + 0.006 * (1 - smooth(1.1, 1.4, y));
+  const amp = 0.04 * (1 - smooth(0.1, 1.2, y)) + 0.007 * (1 - smooth(1.1, 1.4, y));
   const tw = theta > Math.PI ? theta - Math.PI * 2 : theta;
   const front = 1 - 0.55 * Math.exp(-(((tw / 0.5)) ** 2));
   let dr = amp * folds(theta, y, seed) * front;
@@ -140,16 +140,97 @@ function cloakPoint(u, v, seed, flare = 1) {
 
 function cloakGeometry(seed, flare) {
   return geo(`cloak-${seed}-${flare}`, () => {
-    const g = gridSurface((u, v) => cloakPoint(u, v, seed, flare), 96, 64, { uvScale: [5, 4] });
+    const g = gridSurface((u, v) => cloakPoint(u, v, seed, flare), 128, 72, {
+      uvScale: [5, 4],
+      // dark in the valleys of the folds, toward the floor, and in the
+      // shade of the shoulder cape that hangs over the cloak's upper half
+      shade: (u, v, p) => {
+        const theta = u * Math.PI * 2, y = p.y;
+        const f = folds(theta, y, seed);
+        const deep = 1 - smooth(0.2, 1.2, y);
+        const hem = capeHem(theta);
+        const under = smooth(hem - 0.2, hem - 0.01, y);
+        return (1 - 0.34 * deep * (0.5 - 0.5 * f)) * (0.66 + 0.34 * smooth(0.0, 0.35, y)) * (1 - 0.5 * under);
+      },
+    });
     // turned-back hem showing the cloth's thickness
     const hem = gridSurface((u, v) => {
       const p = cloakPoint(u, 0, seed, flare);
       const k = 1 - v * 0.05;
       return new THREE.Vector3(p.x * k, p.y + v * 0.04, p.z * k);
-    }, 96, 2, { uvScale: [5, 0.1] });
+    }, 128, 2, { uvScale: [5, 0.1], shade: () => 0.5 });
     hem.index.array.reverse();
     hem.computeVertexNormals();
     return mergeGeometries([g, hem]);
+  });
+}
+
+// The shoulder cape: the mantellina of a Venetian tabarro, or a prelate's
+// mozzetta. A short second layer from the collar to the elbows that stands
+// off the cloak over the folded arms, gives the figure its shoulders, and
+// breaks the long fall of cloth with a deep shadow under its hem.
+const CAPE = [
+  [0.96, 0.34, 0.292], [1.05, 0.333, 0.286], [1.15, 0.322, 0.268], [1.25, 0.305, 0.232], [1.33, 0.28, 0.194],
+  [1.39, 0.246, 0.168], [1.44, 0.19, 0.14], [1.48, 0.132, 0.11], [1.52, 0.088, 0.086],
+];
+const CAPE_TOP = 1.52;
+
+// a little longer behind than over the arms in front
+function capeHem(theta) {
+  return 1.045 - 0.05 * (0.5 - 0.5 * Math.cos(theta));
+}
+
+function capePoint(theta, y, seed, off = 0) {
+  const { a, b } = profileAt(CAPE, y);
+  // square across the shoulders, rounding out to the hem
+  const sq = smooth(1.05, 1.36, y) * (1 - smooth(1.44, 1.51, y));
+  const e = 2 / (2 + sq * 1.4);
+  const s = Math.sin(theta), c = Math.cos(theta);
+  const x = Math.sign(s) * Math.pow(Math.abs(s), e) * a;
+  const z = Math.sign(c) * Math.pow(Math.abs(c), e) * b;
+  // folds break from the points of the shoulders and open toward the hem
+  const below = smooth(1.4, 1.08, y);
+  let dr = 0.022 * below * folds(theta, y, seed + 2, 15) + 0.005 * below * Math.sin(theta * 31 + seed + y * 9);
+  // the front closure: one edge lapped over the other, fastened down the chest
+  const tw = theta > Math.PI ? theta - Math.PI * 2 : theta;
+  dr -= 0.008 * Math.exp(-((tw / 0.045) ** 2));
+  dr += 0.005 * Math.exp(-(((tw - 0.06) / 0.025) ** 2));
+  const k = 1 + (dr + off) / Math.hypot(x, z);
+  return new THREE.Vector3(x * k, y, z * k);
+}
+
+function capeGeometry(seed) {
+  return geo('cape-' + seed, () => {
+    const at = (u, v) => {
+      const theta = u * Math.PI * 2;
+      const hem = capeHem(theta);
+      const y = hem + v * (CAPE_TOP - hem);
+      const p = capePoint(theta, y, seed);
+      // the hem rises and falls with the folds
+      if (v < 0.01) p.y += 0.01 * (folds(theta, y, seed + 2, 15) + 1);
+      return p;
+    };
+    const shell = gridSurface(at, 144, 40, {
+      uvScale: [4, 1.2],
+      shade: (u, v, p) => {
+        const theta = u * Math.PI * 2;
+        const below = smooth(1.4, 1.08, p.y);
+        const f = folds(theta, p.y, seed + 2, 15);
+        // the hood or veil lies over the top; the hem's own edge rolls under
+        return (1 - 0.3 * below * (0.5 - 0.5 * f)) * (0.82 + 0.18 * smooth(1.52, 1.44, p.y)) * (0.86 + 0.14 * smooth(0, 0.08, v));
+      },
+    });
+    // the turned edge, showing the thickness of the cloth
+    const lip = gridSurface((u, v) => {
+      const theta = u * Math.PI * 2;
+      const p = at(u, 0);
+      const r = Math.hypot(p.x, p.z);
+      const k = 1 - (0.012 * v) / r;
+      return new THREE.Vector3(p.x * k, p.y + 0.016 * v, p.z * k);
+    }, 144, 2, { uvScale: [4, 0.05], shade: () => 0.55 });
+    lip.index.array.reverse();
+    lip.computeVertexNormals();
+    return mergeGeometries([shell, lip]);
   });
 }
 
@@ -320,7 +401,18 @@ function gownGeometry(seed) {
         return a;
       },
     });
-    return { fab, skin, trim, robings: mergeGeometries(robings), pet };
+    // a lace tucker standing above the neckline, gathered as it was sewn in;
+    // its scalloped edge (the lace's hem, v = 0) uppermost
+    const tucker = gridSurface((u, v) => {
+      const t = (u - 0.5) * 1.9;
+      const y0 = neckline(t) - 0.004;
+      const p = gownPoint(t, y0, seed);
+      const r = Math.hypot(p.x, p.z);
+      const gather = 0.003 * Math.sin(t * 64) * (0.3 + 0.7 * v);
+      const k = 1 + (0.007 + 0.009 * v + gather) / r;
+      return new THREE.Vector3(p.x * k, y0 + v * 0.03, p.z * k);
+    }, 160, 3, { uvFn: (u, v) => [u * 3.2, (1 - v) * 0.15] });
+    return { fab, skin, trim, robings: mergeGeometries(robings), pet, tucker };
   });
 }
 
@@ -780,16 +872,19 @@ function hairGeometry(style) {
 }
 
 // Rolled side curls over the ears, as worn with a queue.
-function sideCurls() {
-  return geo('sideCurls', () => {
+// Dressed high, the same rolls ('buckles') lie higher, along the hairline
+// above the ears, and run a little further back.
+function sideCurls(style = 'short') {
+  const high = style === 'swept';
+  return geo('sideCurls-' + style, () => {
     const parts = [];
     for (const side of [-1, 1]) {
       for (let k = 0; k < 2; k++) {
         const pts = [];
         for (let i = 0; i <= 12; i++) {
           const t = i / 12;
-          const z = 0.03 - t * 0.085;
-          const y = 0.008 - k * 0.024 + 0.006 * Math.sin(t * Math.PI);
+          const z = (high ? 0.036 - k * 0.006 : 0.03) - t * (high ? 0.092 : 0.085);
+          const y = (high ? 0.03 : 0.008) - k * 0.024 + 0.006 * Math.sin(t * Math.PI);
           const dd = new THREE.Vector3(side * 0.9, y / 0.11, z / 0.1).normalize();
           const hp = headPoint(dd, 0.105);
           pts.push(new THREE.Vector3(hp.x + side * (0.008 + 0.004 * Math.sin(t * Math.PI)), y, z));
@@ -1022,7 +1117,7 @@ function maskMaps(type) {
       red: { base: '#7a0c12', gild: 0.3, lips: '#0a0a0a' },
       scholar: { base: '#d8ccb0', gild: 0.2, lips: '#5a3020' },
       colombina: { base: '#141214', gild: 1.2, gems: true },
-      feather: { base: '#f4f0e8', gild: 1.1, gems: true },
+      feather: { base: '#1a2438', gild: 1.4, gems: true },
       silver: { base: '#b8bcc2', metal: 1, paint: '#20232a', gild: 0 },
       gm: { base: '#e0b04a', metal: 1, paint: '#7a0d12', gild: 0, sun: true },
       plague: { base: '#3a2a1c', gild: 0.15 },
@@ -1481,6 +1576,7 @@ export function createCharacter(opts = {}) {
     robing = o.trim ? fabric(o.trim, 'satin') : fabric(new THREE.Color(o.robe).lerp(new THREE.Color(0xc8a868), 0.35).getHex(), 'satin');
     body.add(new THREE.Mesh(g.pet, petticoat));
     body.add(new THREE.Mesh(g.robings, robing));
+    body.add(new THREE.Mesh(g.tucker, laceMaterial()));
     // ribbon at the waist
     const sash = new THREE.Mesh(geo('sash', () => {
       const pts = [];
@@ -1678,7 +1774,9 @@ export function createCharacter(opts = {}) {
     body.add(new THREE.Mesh(jabot, lawn));
   } else {
     const flare = o.scale > 1.04 ? 1.08 : 1;
-    body.add(new THREE.Mesh(cloakGeometry(cloakSeed, flare), cloth));
+    garment = shaded(cloth);
+    body.add(new THREE.Mesh(cloakGeometry(cloakSeed, flare), garment));
+    body.add(new THREE.Mesh(capeGeometry(cloakSeed), garment));
   }
 
   // Trim: gilt or coloured edging down the front and around the hem.
@@ -1689,10 +1787,21 @@ export function createCharacter(opts = {}) {
       const hem = [];
       for (let i = 0; i < 96; i++) hem.push(cloakPoint(i / 96, 0.008, cloakSeed).multiplyScalar(1.004));
       parts.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(hem, true), 192, 0.011, 6, true));
+      // round the cape's hem, just above its turned edge
+      const capeEdge = [];
+      for (let i = 0; i < 144; i++) {
+        const t = (i / 144) * Math.PI * 2;
+        const hy = capeHem(t);
+        const q = capePoint(t, hy + 0.012, cloakSeed, 0.004);
+        q.y += 0.01 * (folds(t, hy, cloakSeed + 2, 15) + 1);
+        capeEdge.push(q);
+      }
+      parts.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(capeEdge, true), 288, 0.008, 6, true));
+      // and down the cloak's front edges from beneath the cape
       for (const side of [-1, 1]) {
         const edge = [];
         for (let k = 0; k <= 24; k++) {
-          const v = (k / 24) * 0.93;
+          const v = (k / 24) * 0.68;
           const u = (side > 0 ? 0.075 : -0.045) / (Math.PI * 2);
           edge.push(cloakPoint((u + 1) % 1, v, cloakSeed).multiplyScalar(1.008));
         }
@@ -1857,7 +1966,7 @@ export function createCharacter(opts = {}) {
     const hairMat = hairMaterial(o.hair);
     const swept = o.build === 'gown' || o.headwear === 'bun';
     head.add(new THREE.Mesh(hairGeometry(swept ? 'swept' : 'short'), hairShellMaterial(o.hair)));
-    if (!swept) head.add(new THREE.Mesh(sideCurls(), hairMat));
+    head.add(new THREE.Mesh(sideCurls(swept ? 'swept' : 'short'), hairMat));
     if (swept) {
       // a chignon: a coil of hair pinned high at the back
       const bun = new THREE.Mesh(geo('chignon', () => {
