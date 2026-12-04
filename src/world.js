@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { Batcher, worldBox, worldPlane, mtx, P } from './builder.js';
-import { materials } from './materials.js';
+import { materials, rugMaterial } from './materials.js';
 import { addCollider, addOccluder } from './collision.js';
 import * as F from './props.js';
 import { place as placeModel } from './models.js';
@@ -581,7 +581,7 @@ function furnishLibrary(ctx) {
     F.candelabra(ctx, lx + sx * 1.1, lz - 0.2, { arms: 3, height: 1.4, intensity: 3.5 });
   }
   F.globe(ctx, -12.6, -15.5);
-  F.rug(ctx, -17, -17.5, 5.5, 9, 0, m.rug);
+  F.rug(ctx, -17, -17.5, 5.5, 9, 0, 'indigo');
   F.pedestalOwl(ctx, -21.6, -18);
   const ct = prop(ctx, 'gothic_coffee_table', -17, -25.0, 0, { width: 1.0 }, { tall: false });
   if (ct) {
@@ -596,7 +596,7 @@ function furnishStudy(ctx) {
   const R = ROOMS.study;
   const m = materials();
   const b = ctx.b;
-  F.rug(ctx, -14.5, -0.5, 6, 6.5, 0, m.rug);
+  F.rug(ctx, -14.5, -0.5, 6, 6.5, 0, 'oxblood');
   // the Baron's desk, facing the library door
   const dx = -15, dz = 1.4;
   F.bureauPlat(ctx, dx, dz, 0, { w: 2.3, d: 1.05, h: 0.82 });
@@ -639,7 +639,7 @@ function furnishGallery(ctx) {
   const runner = new THREE.PlaneGeometry(2.0, 21);
   const uv = runner.attributes.uv;
   for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * 5);
-  b.add(runner, m.carpet, mtx(13.5, 0.012, -18, -Math.PI / 2, 0, 0));
+  b.add(runner, rugMaterial(2.0, 4.2, 'crimson', true), mtx(13.5, 0.012, -18, -Math.PI / 2, 0, 0));
   const people = [
     { seed: 401, coat: '#141018', hair: '#e2dccf', wig: true, sash: '#7a0a10' },
     { seed: 402, coat: '#3a0a12', hair: '#2a1a10', long: true, collar: '#efe8da', bg: '#241a10' },

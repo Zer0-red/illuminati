@@ -74,8 +74,7 @@ export function materials() {
     marbleBlack: std({ map: T.marbleVeins([16, 14, 15], [120, 104, 90], 'veins-black', 5), roughness: 0.2, envMapIntensity: 0.9 }),
     plaster: std({ color: 0x2a2220, roughness: 0.9 }),
     books: std({ map: T.bookSpines(), roughness: 0.8 }),
-    carpet: std({ map: T.carpet(), roughness: 1.0 }),
-    rug: std({ color: 0x2e0a0c, roughness: 1.0 }),
+    fringe: std({ map: T.fringe(), alphaTest: 0.5, roughness: 0.95, side: THREE.DoubleSide }),
     void: new THREE.MeshBasicMaterial({ color: 0x000000 }),
     ember: std({ color: 0x1a0500, emissive: 0xff4a10, emissiveIntensity: 1.6, roughness: 1 }),
     windowGlass: windowMaterial(),
@@ -156,6 +155,26 @@ function shaftMaterial(map, opacity) {
 
 // Portraits start as their painted ground; portraits.js later renders each
 // sitter and swaps in the finished painting.
+// A knotted rug of `w` x `d` metres (a runner: one repeat of `d`), its pile
+// a fine tiling normal over the painted design, with a soft woollen sheen.
+const rugs = new Map();
+export function rugMaterial(w, d, style = 'crimson', runner = false) {
+  const key = `${w}-${d}-${style}-${runner}`;
+  if (!rugs.has(key)) {
+    const pile = T.pileNormal().clone();
+    pile.repeat.set(w / 0.25, d / 0.25);
+    pile.needsUpdate = true;
+    const map = T.rugTexture(w, d, { style, runner });
+    const mat = new THREE.MeshPhysicalMaterial({
+      map, normalMap: pile, roughness: 0.92, metalness: 0, envMapIntensity: 0.3,
+      sheen: 0.7, sheenColor: new THREE.Color(0x8a5a48), sheenRoughness: 0.55,
+    });
+    mat.normalScale.setScalar(0.6);
+    rugs.set(key, mat);
+  }
+  return rugs.get(key);
+}
+
 export function portraitMaterial(opts) {
   if (!portraitCache.has(opts.seed)) {
     // a faint emissive lift stands in for the gallery's picture lights

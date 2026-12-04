@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { P, worldBox, mtx } from './builder.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { materials, portraitMaterial } from './materials.js';
+import { materials, portraitMaterial, rugMaterial } from './materials.js';
 import { addCollider, addOccluder } from './collision.js';
 import { place, cloneModel, blobs, localTips, hideMaterial, bounds } from './models.js';
 import { owlGeometry, gildedMaterial, effigyGeometry, effigyMaterial } from './sculpt.js';
@@ -386,9 +386,26 @@ export function sofa(ctx, x, z, ry, { w = 2.2, kind = 'Sofa_01' } = {}) {
   addCollider(x - hw, z - hd, x + hw, z + hd, { tall: false });
 }
 
-export function rug(ctx, x, z, w, d, ry = 0, mat) {
+// A knotted rug lying flat, with a cotton fringe at each short end.
+export function rug(ctx, x, z, w, d, ry = 0, style = 'crimson') {
   const m = materials();
-  ctx.b.add(new THREE.PlaneGeometry(w, d), mat || m.carpet, mtx(x, 0.012, z, -Math.PI / 2, ry, 0));
+  // a slab of pile 12 mm thick; its sides show the dark overcast selvage
+  const slab = new THREE.BoxGeometry(w, 0.012, d);
+  const nrm = slab.attributes.normal, suv = slab.attributes.uv;
+  for (let i = 0; i < suv.count; i++) if (Math.abs(nrm.getY(i)) < 0.5) suv.setXY(i, 0.002, 0.5);
+  ctx.b.add(slab, rugMaterial(w, d, style), mtx(x, 0.006, z, 0, ry, 0));
+  const at = mtx(x, 0.011, z, -Math.PI / 2, ry, 0);
+  const L = 0.09;
+  for (const end of [-1, 1]) {
+    const g = new THREE.PlaneGeometry(w - 0.06, L);
+    const uv = g.attributes.uv;
+    for (let i = 0; i < uv.count; i++) {
+      uv.setX(i, uv.getX(i) * (w - 0.06) / 0.6);
+      if (end > 0) uv.setY(i, 1 - uv.getY(i));
+    }
+    g.translate(0, end * (d / 2 + L / 2 - 0.004), -0.001);
+    ctx.b.add(g, m.fringe, at);
+  }
 }
 
 // Gold-framed painting on a wall. (x,z) is the wall surface point, ry faces into room.
