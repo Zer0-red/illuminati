@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { TessellateModifier } from 'three/addons/modifiers/TessellateModifier.js';
-import { featherTexture } from './textures.js';
+import { featherTexture, creaseNormal, heightToNormal } from './textures.js';
 import { materials } from './materials.js';
 import { texView } from './assets.js';
 import { mulberry32 } from './util.js';
@@ -1132,45 +1132,42 @@ function maskMaps(type) {
     col.width = col.height = S;
     const met = document.createElement('canvas');
     met.width = met.height = S;
-    const c = col.getContext('2d'), m = met.getContext('2d');
+    const hgt = document.createElement('canvas');
+    hgt.width = hgt.height = S;
+    const c = col.getContext('2d', { willReadFrequently: true }), m = met.getContext('2d', { willReadFrequently: true });
+    const h = hgt.getContext('2d', { willReadFrequently: true });
     const P = (x, y) => [((x + 0.11) / 0.22) * S, (1 - (y + 0.17) / 0.29) * S];
     const st = {
-      volto: { base: '#ece6da', gild: 0.5, lips: '#7a1a20' },
+      volto: { base: '#ece6da', gild: 0.5, lips: '#7a1a20', cheeks: 'rgba(190,80,80,0.10)' },
       player: { base: '#dedad2', gild: 1, lips: null },
       gold: { base: '#d9a845', metal: 1, paint: '#5a0d12', gild: 0 },
       bauta: { base: '#f1ede4', gild: 0.35 },
       sentinel: { base: '#0c0b0c', gild: 0.6, eye: true },
       red: { base: '#7a0c12', gild: 0.3, lips: '#0a0a0a' },
-      scholar: { base: '#d8ccb0', gild: 0.2, lips: '#5a3020' },
+      scholar: { base: '#d8ccb0', gild: 0.2, lips: '#5a3020', brows: 'rgba(58,44,36,0.5)', cheeks: 'rgba(150,70,50,0.10)' },
       colombina: { base: '#141214', gild: 1.2, gems: true },
       feather: { base: '#1a2438', gild: 1.4, gems: true },
       silver: { base: '#b8bcc2', metal: 1, paint: '#20232a', gild: 0 },
       gm: { base: '#e0b04a', metal: 1, paint: '#7a0d12', gild: 0, sun: true },
       plague: { base: '#3a2a1c', gild: 0.15 },
-      sleeper: { base: '#ebe6dc', gild: 0.3, closed: true, lips: '#8a3a3a' },
+      sleeper: { base: '#ebe6dc', gild: 0.3, closed: true, lips: '#8a3a3a', cheeks: 'rgba(190,90,90,0.08)' },
     }[type] || { base: '#ece6da', gild: 0.5 };
     c.fillStyle = st.base;
     c.fillRect(0, 0, S, S);
-    m.fillStyle = st.metal ? '#fff' : '#000';
+    // roughness in green, metalness in blue: a satin-varnished paint, or
+    // burnished leaf; the gilt and the paint over it each keep their own
+    const ROUGH = { gold: 70, gm: 66, silver: 80, sentinel: 92, red: 92, plague: 190, colombina: 105, feather: 105 }[type] ?? 120;
+    m.fillStyle = `rgb(0,${ROUGH},${st.metal ? 255 : 0})`;
     m.fillRect(0, 0, S, S);
-    // fine crackle and mottling, like aged lacquer or porcelain
-    const rnd = mulberry32(type.length * 977);
-    c.globalAlpha = 0.022;
-    for (let i = 0; i < 260; i++) {
-      c.strokeStyle = rnd() < 0.5 ? '#000' : '#fff';
-      c.lineWidth = 0.6;
-      c.beginPath();
-      let x = rnd() * S, y = rnd() * S;
-      c.moveTo(x, y);
-      for (let k = 0; k < 4; k++) { x += (rnd() - 0.5) * 30; y += (rnd() - 0.5) * 30; c.lineTo(x, y); }
-      c.stroke();
-    }
-    c.globalAlpha = 1;
+    h.fillStyle = '#808080';
+    h.fillRect(0, 0, S, S);
     const gold = '#d4a840';
+    // gilt is laid over raised gesso (pastiglia), and stands off the face
     const stroke = (fn, w, color, metalOn) => {
       c.strokeStyle = color; c.lineWidth = w; c.lineCap = 'round';
-      m.strokeStyle = metalOn ? '#fff' : '#000'; m.lineWidth = w; m.lineCap = 'round';
-      for (const ctx of [c, m]) { ctx.beginPath(); fn(ctx); ctx.stroke(); }
+      m.strokeStyle = metalOn ? 'rgb(0,64,255)' : 'rgb(0,150,0)'; m.lineWidth = w; m.lineCap = 'round';
+      h.strokeStyle = metalOn ? '#d0d0d0' : '#8c8c8c'; h.lineWidth = w + 1; h.lineCap = 'round';
+      for (const ctx of [c, m, h]) { ctx.beginPath(); fn(ctx); ctx.stroke(); }
     };
     // eye surrounds
     for (const side of [-1, 1]) {
@@ -1181,6 +1178,16 @@ function maskMaps(type) {
       if (st.closed) {
         stroke((x) => { x.moveTo(ex - rx * 0.8, ey); x.quadraticCurveTo(ex, ey + ry * 0.9, ex + rx * 0.8, ey); }, 2.4, '#3a2a24', false);
         for (let k = -3; k <= 3; k++) stroke((x) => { x.moveTo(ex + k * rx * 0.2, ey + ry * 0.35); x.lineTo(ex + k * rx * 0.24, ey + ry * 0.85); }, 1.2, '#3a2a24', false);
+      }
+      // painted brows on the pale faces, a few quick strokes of the brush
+      if (st.brows) {
+        for (let k = 0; k < 5; k++) {
+          const o = (k - 2) * 1.3;
+          stroke((x) => {
+            x.moveTo(ex - side * rx * 0.95, ey - ry * 1.35 + o);
+            x.quadraticCurveTo(ex + side * rx * 0.1, ey - ry * (1.95 + k * 0.05) + o, ex + side * rx * 1.05, ey - ry * 1.5 + o * 0.6);
+          }, 1.5 + (k === 2 ? 0.8 : 0), st.brows, false);
+        }
       }
     }
     // filigree scrolls rising from the brow
@@ -1201,18 +1208,22 @@ function maskMaps(type) {
       c.beginPath();
       c.ellipse(lx, ly, 0.02 / 0.22 * S, 0.007 / 0.29 * S, 0, 0, Math.PI * 2);
       c.fill();
+      m.fillStyle = 'rgb(0,70,0)';
+      m.beginPath(); m.ellipse(lx, ly, 0.02 / 0.22 * S, 0.007 / 0.29 * S, 0, 0, Math.PI * 2); m.fill();
     }
     if (st.eye) {
       const [bx, by] = P(0, 0.06);
       stroke((x) => { x.moveTo(bx - 22, by); x.quadraticCurveTo(bx, by - 16, bx + 22, by); x.quadraticCurveTo(bx, by + 16, bx - 22, by); }, 3, gold, true);
-      c.fillStyle = gold; m.fillStyle = '#fff';
-      for (const x of [c, m]) { x.beginPath(); x.arc(bx, by, 6, 0, Math.PI * 2); x.fill(); }
+      c.fillStyle = gold; m.fillStyle = 'rgb(0,64,255)'; h.fillStyle = '#d8d8d8';
+      for (const x of [c, m, h]) { x.beginPath(); x.arc(bx, by, 6, 0, Math.PI * 2); x.fill(); }
     }
     if (st.gems) {
       for (const side of [-1, 1]) {
         const [gx, gy] = P(side * 0.075, 0.04);
         c.fillStyle = '#8a0c18';
         c.beginPath(); c.arc(gx, gy, 6, 0, Math.PI * 2); c.fill();
+        h.fillStyle = '#e8e8e8'; h.beginPath(); h.arc(gx, gy, 6.5, 0, Math.PI * 2); h.fill();
+        m.fillStyle = 'rgb(0,20,0)'; m.beginPath(); m.arc(gx, gy, 6, 0, Math.PI * 2); m.fill();
         c.fillStyle = 'rgba(255,220,220,0.8)';
         c.beginPath(); c.arc(gx - 2, gy - 2, 1.6, 0, Math.PI * 2); c.fill();
       }
@@ -1220,6 +1231,14 @@ function maskMaps(type) {
     if (st.sun) {
       const [sx, sy] = P(0, 0.07);
       stroke((x) => { for (let k = 0; k < 12; k++) { const a = (k / 12) * Math.PI * 2; x.moveTo(sx + Math.cos(a) * 10, sy + Math.sin(a) * 10); x.lineTo(sx + Math.cos(a) * 24, sy + Math.sin(a) * 24); } }, 2.5, st.paint, false);
+    }
+    if (st.cheeks) {
+      for (const side of [-1, 1]) {
+        const [qx, qy] = P(side * 0.05, -0.035);
+        const g = c.createRadialGradient(qx, qy, 2, qx, qy, 46);
+        g.addColorStop(0, st.cheeks); g.addColorStop(1, 'rgba(0,0,0,0)');
+        c.fillStyle = g; c.fillRect(qx - 50, qy - 50, 100, 100);
+      }
     }
     // Cavity shading from the carved relief, as the maker's paint and the
     // grime of use settle: darker in the eye sockets, beside the nose, along
@@ -1257,28 +1276,156 @@ function maskMaps(type) {
       c.drawImage(ao, 0, 0, S, S);
       c.restore();
     }
+    // The age of the thing: the varnish crazed into a fine net of cracks
+    // with grime settled in them, the gesso's brushed grain under the
+    // paint, the colour mottled, and the high points rubbed by handling.
+    {
+      const CRACK = { gold: 0.3, gm: 0.25, silver: 0.3, sentinel: 0.55, red: 0.6, colombina: 0.6, feather: 0.6, plague: 0 }[type] ?? 1;
+      const LEATHER = type === 'plague';
+      const crack = craquelure();
+      const rn = mulberry32(type.length * 131 + 7);
+      const blot = new Float32Array(16 * 16).map(() => rn());
+      const B = (x, y) => {
+        const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi;
+        const L = (a, b) => blot[(a & 15) + (b & 15) * 16];
+        const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+        return (L(xi, yi) * (1 - u) + L(xi + 1, yi) * u) * (1 - v) + (L(xi, yi + 1) * (1 - u) + L(xi + 1, yi + 1) * u) * v;
+      };
+      const ci = c.getImageData(0, 0, S, S), mi = m.getImageData(0, 0, S, S), hi = h.getImageData(0, 0, S, S);
+      const cd = ci.data, md = mi.data, hd = hi.data;
+      const metalBase = !!st.metal;
+      for (let j = 0; j < S; j++) {
+        for (let i = 0; i < S; i++) {
+          const q = (j * S + i) * 4;
+          // crazed in patches, where the varnish was thickest or most handled
+          const cr = crack[j * S + i] * CRACK * (0.35 + 0.65 * smooth(0.3, 0.7, B(i / 55 + 5.3, j / 55 + 2.1)));
+          const mot = B(i / 40, j / 40) - 0.5, fine = B(i / 7 + 3.1, j / 7 + 1.7) - 0.5;
+          // brushed gesso: long strokes across the face
+          const brush = Math.sin(j * 0.9 + Math.sin(i * 0.05) * 6 + B(i / 20, j / 3) * 5) * 0.5;
+          const grain = LEATHER ? (B(i / 2.3, j / 2.3) - 0.5) * 2 + (B(i / 9, j / 9) - 0.5) : brush * 0.35 + fine * 0.8;
+          // the gilt (metal in blue, where the base is not metal) wears thin
+          const gilt = !metalBase && md[q + 2] > 128;
+          let k = 1 - cr * (gilt ? 0.2 : 0.3) + mot * 0.1 + fine * 0.05;
+          cd[q] = Math.min(255, cd[q] * k * (1 + mot * 0.04));
+          cd[q + 1] = Math.min(255, cd[q + 1] * k);
+          cd[q + 2] = Math.min(255, cd[q + 2] * k * (1 - mot * 0.05));
+          // rougher in the cracks and the rubbed patches, glossier where the varnish pooled
+          md[q + 1] = Math.max(0, Math.min(255, md[q + 1] + cr * 70 + mot * 50 + fine * 24 + (LEATHER ? grain * 30 : 0)));
+          if (gilt && mot > 0.28) md[q + 2] = Math.max(0, md[q + 2] - (mot - 0.28) * 900);
+          hd[q] = hd[q + 1] = hd[q + 2] = Math.max(0, Math.min(255, hd[q] - cr * 26 + grain * (LEATHER ? 16 : 5)));
+        }
+      }
+      c.putImageData(ci, 0, 0); m.putImageData(mi, 0, 0); h.putImageData(hi, 0, 0);
+    }
     const map = new THREE.CanvasTexture(col);
     map.colorSpace = THREE.SRGBColorSpace;
-    map.anisotropy = 4;
+    map.anisotropy = 8;
     const metal = new THREE.CanvasTexture(met);
-    return { map, metal };
+    const normal = heightToNormal(hgt, 3.2);
+    normal.wrapS = normal.wrapT = THREE.ClampToEdgeWrapping;
+    normal.anisotropy = 8;
+    return { map, metal, normal };
   });
+}
+
+// Craquelure: the varnish's net of cracks, a jittered Voronoi graph whose
+// edges are found where the nearest two cells are nearly equidistant, the
+// lookup bent so that no crack runs dead straight. 0 on the face, 1 in a crack.
+function craquelure() {
+  return cached(matCache, 'craquelure', () => {
+    const S = 512, C = 11, N = Math.ceil(S / C);
+    const r = mulberry32(4271);
+    const pts = new Float32Array(N * N * 2);
+    for (let i = 0; i < N * N; i++) { pts[i * 2] = r(); pts[i * 2 + 1] = r(); }
+    const out = new Float32Array(S * S);
+    for (let j = 0; j < S; j++) {
+      for (let i = 0; i < S; i++) {
+        const wx = i + 2.6 * Math.sin(j * 0.083 + Math.sin(i * 0.031) * 2.0) + 1.4 * Math.sin(j * 0.21 + i * 0.13);
+        const wy = j + 2.6 * Math.sin(i * 0.077 + Math.sin(j * 0.027) * 2.0) + 1.4 * Math.sin(i * 0.19 - j * 0.11);
+        const gx = wx / C, gy = wy / C, cx = Math.floor(gx), cy = Math.floor(gy);
+        let d1 = 9, d2 = 9;
+        for (let b = -1; b <= 1; b++) {
+          for (let a = -1; a <= 1; a++) {
+            const X = cx + a, Y = cy + b;
+            const k = ((X % N + N) % N) + ((Y % N + N) % N) * N;
+            const dx = X + 0.15 + pts[k * 2] * 0.7 - gx, dy = Y + 0.15 + pts[k * 2 + 1] * 0.7 - gy;
+            const d = dx * dx + dy * dy;
+            if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+          }
+        }
+        const e = (Math.sqrt(d2) - Math.sqrt(d1)) * C; // pixels from the edge, roughly
+        out[j * S + i] = Math.max(0, 1 - e / 1.1) ** 1.5;
+      }
+    }
+    return out;
+  });
+}
+
+// Eyes for the dark behind the masks: brown, grey, hazel, near-black.
+const IRISES = [[86, 54, 30], [92, 106, 112], [110, 92, 48], [48, 30, 18]];
+
+// An eyeball's map, the sphere unrolled with the front pole along the top
+// edge: pupil, an iris of radial fibres with a paler collarette and a dark
+// limbal ring, then a sclera greying toward the lids and the back.
+function eyeTexture([r0, g0, b0]) {
+  const W = 128, H = 256;
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const ctx = c.getContext('2d');
+  const img = ctx.createImageData(W, H);
+  const rnd = mulberry32(r0 * 7 + g0);
+  const fib = new Float32Array(W).map(() => rnd());
+  for (let x = 1; x < W; x++) fib[x] = fib[x] * 0.6 + fib[x - 1] * 0.4;
+  for (let y = 0; y < H; y++) {
+    const th = (y / H) * 180; // degrees from the front
+    for (let x = 0; x < W; x++) {
+      let r, g, b;
+      if (th < 8.5) { r = g = b = 6; }
+      else if (th < 30) {
+        const t = (th - 8.5) / 21.5; // 0 at the pupil, 1 at the rim
+        const f = 0.7 + 0.6 * fib[x] + 0.25 * Math.sin(x * 1.7 + th * 0.4);
+        const collar = 1 + 0.45 * Math.exp(-(((t - 0.28) / 0.1) ** 2));
+        const rim = 1 - 0.75 * smooth(0.72, 1, t);
+        const k = f * collar * rim * (0.85 + 0.3 * t);
+        r = r0 * k; g = g0 * k; b = b0 * k;
+      } else {
+        const t = smooth(30, 34, th);
+        const lid = 1 - 0.5 * smooth(40, 90, th);
+        const vein = 0.08 * Math.max(0, Math.sin(x * 0.9 + th * 0.3) * Math.sin(x * 0.23 - th * 0.11) - 0.6) * 5;
+        r = (196 - 160 * (1 - t)) * lid; g = (188 - 160 * (1 - t)) * lid * (1 - vein); b = (178 - 155 * (1 - t)) * lid * (1 - vein);
+      }
+      const q = (y * W + x) * 4;
+      img.data[q] = r; img.data[q + 1] = g; img.data[q + 2] = b; img.data[q + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
 }
 
 function maskMaterial(type) {
   return cached(matCache, 'mask-' + type, () => {
-    const { map, metal } = maskMaps(type);
+    const { map, metal, normal } = maskMaps(type);
     const lacquer = type === 'sentinel' || type === 'red';
     const metallic = type === 'gold' || type === 'gm' || type === 'silver';
-    return new THREE.MeshPhysicalMaterial({
+    const mat = new THREE.MeshPhysicalMaterial({
       map,
       metalnessMap: metal,
       metalness: 1,
-      roughness: metallic ? 0.34 : lacquer ? 0.18 : type === 'plague' ? 0.55 : 0.34,
-      clearcoat: lacquer ? 1 : metallic ? 0.2 : 0.55,
-      clearcoatRoughness: 0.12,
+      roughnessMap: metal,
+      roughness: 1,
+      normalMap: normal,
+      // a thin coat of varnish over the paint, crazed with it
+      clearcoat: lacquer ? 0.9 : metallic ? 0.15 : type === 'plague' ? 0 : 0.35,
+      clearcoatRoughness: lacquer ? 0.1 : 0.22,
+      clearcoatNormalMap: normal,
       envMapIntensity: metallic ? 1.25 : 1.0,
     });
+    mat.normalScale.setScalar(type === 'plague' ? 1.0 : 0.8);
+    mat.clearcoatNormalScale.setScalar(0.9);
+    return mat;
   });
 }
 
@@ -1290,7 +1437,7 @@ const PETTICOATS = [0xb8a888, 0x9a8292, 0x8a96a2, 0xb09868, 0xa89a8a];
 // the same fabric, shaded by the baked occlusion in a mesh's vertex colours
 function shaded(mat) {
   return cached(matCache, 'vs-' + mat.uuid, () => {
-    const m = mat.clone();
+    const m = cloneMat(mat);
     m.vertexColors = true;
     m.name = mat.name + '-vs';
     return m;
@@ -1315,10 +1462,39 @@ function fabric(color, kind = 'velvet') {
       sheenRoughness: kind === 'satin' ? 0.3 : kind === 'wool' ? 0.75 : 0.32,
       envMapIntensity: kind === 'satin' ? 0.5 : kind === 'wool' ? 0.3 : 0.45,
     });
-    if (normalMap) mat.normalScale.setScalar(kind === 'velvet' ? 0.6 : 0.4);
+    if (normalMap) {
+      mat.normalScale.setScalar(kind === 'velvet' ? 0.6 : 0.4);
+      // the creases, a tile to each unit of the garments' UVs whatever the
+      // weave's repeat; heavier cloth folds deeper and rounder
+      const uCrease = { value: new THREE.Vector2(1 / normalMap.repeat.x, kind === 'satin' ? 0.75 : kind === 'wool' ? 0.6 : brocade ? 0.5 : 0.85) };
+      const uCreaseMap = { value: creaseNormal() };
+      mat.onBeforeCompile = (sh) => {
+        Object.assign(sh.uniforms, { uCrease, uCreaseMap });
+        sh.fragmentShader = sh.fragmentShader
+          .replace('#include <common>', `#include <common>
+            uniform vec2 uCrease;
+            uniform sampler2D uCreaseMap;`)
+          .replace('#include <normal_fragment_maps>', CREASE_CHUNK);
+      };
+      mat.customProgramCacheKey = () => 'crease';
+    }
     mat.name = `${kind}-${c.getHexString()}`;
     return mat;
   });
+}
+
+const CREASE_CHUNK = THREE.ShaderChunk.normal_fragment_maps.replace(
+  'mapN.xy *= normalScale;',
+  `mapN.xy *= normalScale;
+  mapN.xy += ( texture2D( uCreaseMap, vNormalMapUv * uCrease.x ).xy * 2.0 - 1.0 ) * uCrease.y;`,
+);
+
+// A material's copy that keeps its shader hooks, which clone() drops.
+function cloneMat(mat) {
+  const m = mat.clone();
+  m.onBeforeCompile = mat.onBeforeCompile;
+  m.customProgramCacheKey = mat.customProgramCacheKey;
+  return m;
 }
 
 // Skin lets light in: the diffuse term wraps past the terminator, red
@@ -1396,10 +1572,8 @@ function hairMaterial(color) {
 function hairShellMaterial(color) {
   return cached(matCache, 'hairShell-' + color, () => {
     const base = hairMaterial(color);
-    const mat = base.clone();
+    const mat = cloneMat(base);
     mat.vertexColors = true;
-    mat.onBeforeCompile = base.onBeforeCompile;
-    mat.customProgramCacheKey = base.customProgramCacheKey;
     return mat;
   });
 }
@@ -1470,7 +1644,9 @@ function gloveMaterial(white) {
 // partner standing in front (lag.w: the furthest the hem may reach).
 function swayMaterial(base, u) {
   const m = base.clone();
-  m.onBeforeCompile = (sh) => {
+  const hook = base.onBeforeCompile, key = base.customProgramCacheKey();
+  m.onBeforeCompile = (sh, r) => {
+    hook.call(base, sh, r);
     Object.assign(sh.uniforms, { uLag: u.lag, uLegs: u.legs, uRipple: u.ripple, uHip: u.hip });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
@@ -1498,7 +1674,7 @@ function swayMaterial(base, u) {
           }
         }`);
   };
-  m.customProgramCacheKey = () => 'sway-' + base.type;
+  m.customProgramCacheKey = () => key + '|sway-' + base.type;
   return m;
 }
 
@@ -1704,7 +1880,7 @@ export function createCharacter(opts = {}) {
     body.add(cameo);
   } else if (o.build === 'coat') {
     const wool = cached(matCache, 'coat-' + o.robe, () => {
-      const c = fabric(o.robe, 'wool').clone();
+      const c = cloneMat(fabric(o.robe, 'wool'));
       c.side = THREE.DoubleSide;
       return c;
     });
@@ -2209,11 +2385,23 @@ export function createCharacter(opts = {}) {
 
   // Eyes glinting in the dark behind the mask openings
   if (o.mask !== 'sleeper') {
-    const eyeMat = cached(matCache, 'eye', () => new THREE.MeshPhysicalMaterial({ color: 0x0a0706, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.07 }));
+    const iris = Math.round((seed - 0.4) / 1.7) % IRISES.length;
+    const eyeMat = cached(matCache, 'eye-' + iris, () => new THREE.MeshPhysicalMaterial({
+      map: eyeTexture(IRISES[iris]), roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 0.8,
+    }));
     for (const side of [-1, 1]) {
-      const eye = new THREE.Mesh(geo('eyeball', () => new THREE.SphereGeometry(0.013, 16, 12)), eyeMat);
+      // the pole looks forward, so the iris and pupil are caps about it
+      const eye = new THREE.Mesh(geo('eyeball2', () => new THREE.SphereGeometry(0.013, 28, 20).rotateX(Math.PI / 2)), eyeMat);
       eye.position.set(side * 0.034, 0.004, 0.084);
       head.add(eye);
+      // lids, so the eye shows as an almond and not a stare: the upper lid
+      // over the top of the iris, the lower one at its rim
+      const lid = new THREE.Mesh(geo('eyelids', () => mergeGeometries([
+        new THREE.SphereGeometry(0.0137, 20, 8, 0, Math.PI, 0, Math.PI / 2 - 0.42),
+        new THREE.SphereGeometry(0.0136, 20, 6, 0, Math.PI, Math.PI / 2 + 0.46, Math.PI / 2 - 0.46),
+      ])), skin);
+      lid.position.copy(eye.position);
+      head.add(lid);
     }
   }
 

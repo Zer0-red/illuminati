@@ -38,8 +38,45 @@ function grain(ctx, w, h, amount, seed = 1) {
   ctx.putImageData(img, 0, 0);
 }
 
+// Creases at the scale of a hand's breadth, the ones no weave map carries:
+// long folds wandering down the fall of the cloth (v), crossed here and
+// there by the shallow diagonal drag of the weight hanging from them, and
+// slackening in patches. One tile spans a base UV unit, ~0.4 m on the robes.
+export function creaseNormal() {
+  return cached('creases', () => {
+    const S = 256, TAU = Math.PI * 2;
+    const c = canvas(S);
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    const img = ctx.createImageData(S, S);
+    const fold = (f, k) => Math.sign(f) * Math.pow(Math.abs(f), k);
+    for (let j = 0; j < S; j++) {
+      const v = j / S;
+      for (let i = 0; i < S; i++) {
+        const u = i / S;
+        // integer frequencies throughout, so the tile wraps
+        const f1 = Math.sin(TAU * 5 * u + 1.4 * Math.sin(TAU * (v + 0.3)) + 0.8 * Math.sin(TAU * (2 * v + u) + 0.6));
+        const f2 = Math.sin(TAU * (9 * u - v) + 2.1 * Math.sin(TAU * 2 * v + 1.0) + 0.5 * Math.sin(TAU * 3 * u));
+        const f3 = Math.sin(TAU * (3 * u + 2 * v) + 1.2 * Math.sin(TAU * (u - 3 * v) + 2.0));
+        const f4 = Math.sin(TAU * (13 * u + 2 * v) + 2.4 * Math.sin(TAU * (3 * v + 2 * u) + 0.4));
+        const env = 0.55 + 0.45 * Math.sin(TAU * (u + 2 * v) + 1.7 * Math.sin(TAU * (2 * u - v)));
+        // round on the ridges, pinched in the valleys
+        let h = 0.5 * fold(f1, 0.75) + 0.3 * fold(f2, 0.85) * env + 0.18 * f3 + 0.1 * f4 * (1 - env);
+        h -= 0.22 * Math.pow(Math.max(0, -f2), 6) * env;
+        const g = Math.max(0, Math.min(255, Math.round(128 + h * 120)));
+        const q = (j * S + i) * 4;
+        img.data[q] = img.data[q + 1] = img.data[q + 2] = g;
+        img.data[q + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    const t = heightToNormal(c, 2.2);
+    t.generateMipmaps = true;
+    return t;
+  });
+}
+
 // Converts a greyscale height canvas into a tangent-space normal map.
-function heightToNormal(src, strength = 2) {
+export function heightToNormal(src, strength = 2) {
   const w = src.width, h = src.height;
   const sctx = src.getContext('2d');
   const hd = sctx.getImageData(0, 0, w, h).data;

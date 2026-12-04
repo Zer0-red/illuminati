@@ -249,7 +249,7 @@ export class CameraRig {
     // a camera crowded against the player's head sees past them: the
     // figure dissolves out through the dither as the lens closes in, and
     // back as it draws away, but is never left standing half-drawn
-    const lo = this.focus ? 0.9 : 0.5;
+    const lo = this.focus ? 0.9 : 0.72;
     this.crowded = this.curDist < lo + (this.crowded ? 0.24 : 0.12);
     this.fade = clamp((this.fade ?? 1) + (this.crowded ? -dt * 5 : dt * 3.5), 0, 1);
     player.char.root.visible = this.fade > 0.02;
