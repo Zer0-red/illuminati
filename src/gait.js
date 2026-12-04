@@ -52,8 +52,9 @@ export class Gait {
     this.turn = damp(this.turn, clamp(yawRate, -4, 4), 6, dt);
 
     const run = this.run, cr = this.crouch, w = this.w;
-    const S = lerp(clamp(0.35 + 0.25 * v, 0.45, 0.86), 0.92, run) * (1 - cr * 0.22);
-    const duty = lerp(0.6, 0.3, run);
+    // sneaking: long, slow, careful steps, each foot down a long while
+    const S = lerp(clamp(0.35 + 0.25 * v, 0.45, 0.86), 0.92, run) * (1 + cr * 0.08);
+    const duty = lerp(lerp(0.6, 0.3, run), 0.68, cr);
     const freq = Math.max(0.55, (v * duty) / S);
     const prevP = this.p;
     this._freq = freq;
@@ -67,9 +68,13 @@ export class Gait {
     const breath = Math.sin(t * 1.35);
     const shift = Math.sin(t * 0.37) * 0.022 + Math.sin(t * 0.83 + 1.3) * 0.006;
     const body = ch.body;
-    body.position.y = w * lerp(walkBob, runBob, run) * (1 - cr * 0.5) - cr * 0.12 + (1 - w) * breath * 0.003;
+    // the sneak bends at the hips, the pelvis staying over the feet; a run
+    // leans the whole body from the ground
+    const hipLean = cr * 0.3;
+    body.position.y = w * lerp(walkBob, runBob, run) * (1 - cr * 0.5) - cr * 0.13 + this.hipY * (1 - Math.cos(hipLean)) + (1 - w) * breath * 0.003;
+    body.position.z = -this.hipY * Math.sin(hipLean);
     body.position.x = w * Math.sin(TAU * (p + 0.08)) * -0.022 * (1 - run * 0.6) + (1 - w) * shift;
-    body.rotation.x = cr * 0.24 + w * lerp(0.04, 0.22, run) + (1 - w) * breath * 0.006;
+    body.rotation.x = hipLean + w * lerp(0.04, 0.22, run) + (1 - w) * breath * 0.006;
     body.rotation.z = w * Math.sin(TAU * p) * 0.025 + (1 - w) * shift * -0.5 - this.turn * 0.035 * Math.min(1, v / 2);
     body.rotation.y = w * Math.sin(TAU * p) * lerp(0.05, 0.1, run);
     body.updateMatrix();
@@ -113,7 +118,8 @@ export class Gait {
       const left = ch.legs[0].position.x < 0 ? 0 : 1;
       sw.legs.value.x = this.feet[left].z * 0.6;
       sw.legs.value.y = this.feet[1 - left].z * 0.6;
-      sw.lag.value.set(-this.turn * 0.12 * Math.min(1, v / 2), -(0.06 * w + 0.5 * run), 0.04 * run, 0);
+      // bent at the hips the skirts would swing out behind: they hang instead
+      sw.lag.value.set(-this.turn * 0.12 * Math.min(1, v / 2), -(0.06 * w + 0.5 * run) + Math.sin(hipLean) * 0.4, 0.04 * run, 0);
       sw.ripple.value.set(0.012 * w + 0.05 * run, t * (2 + 4 * run), 0.006 * w + 0.02 * run, 0);
     }
 
@@ -122,12 +128,14 @@ export class Gait {
       const side = Math.sign(arm.position.x);
       const legI = ch.legs.findIndex((l) => Math.sign(l.position.x) === side);
       const fz = legI >= 0 ? this.feet[legI].z : 0;
-      const swing = (fz / (S * 0.5 + 1e-3)) * w * lerp(0.32, 0.65, run);
-      arm.rotation.x = swing - cr * 0.25 + (1 - w) * Math.sin(t * 1.35 + i) * 0.015;
-      arm.rotation.z = side * (0.09 + run * 0.12 + cr * 0.05);
+      // the arms pump in a run; in a sneak they barely move, held a little
+      // forward and out for balance
+      const swing = (fz / (S * 0.5 + 1e-3)) * w * lerp(0.32, 0.85, run) * (1 - cr * 0.65);
+      arm.rotation.x = swing - cr * 0.42 + (1 - w) * Math.sin(t * 1.35 + i) * 0.015;
+      arm.rotation.z = side * (0.09 + run * 0.12 + cr * 0.14);
       arm.position.y = this.armBase[i].y + (1 - w) * breath * 0.0035;
       const elbow = arm.userData.elbow;
-      if (elbow) elbow.rotation.x = -(0.18 + w * (0.12 + Math.max(0, -swing) * 0.6) + run * 1.15 + cr * 0.55);
+      if (elbow) elbow.rotation.x = -(0.18 + w * (0.12 + Math.max(0, -swing) * 0.6) + run * 1.25 + cr * 0.7);
     });
 
     // ---- head: steadied against the bob, eyes on where the camera looks
