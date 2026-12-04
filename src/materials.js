@@ -46,7 +46,7 @@ export function materials() {
 
   M = {
     marble: pbr('marble_checker', { color: 0xd6cec4, roughness: 2.4, envMapIntensity: 0.9, normalScale: 0.6 }, { map: T.marbleChecker(), roughness: 0.3, envMapIntensity: 0.7 }),
-    parquet: pbr('herringbone_parquet', { color: 0x7a5440, roughness: 2.1, envMapIntensity: 0.6, rep: 1.4 }, { map: T.parquet(), roughness: 0.45, envMapIntensity: 0.5 }),
+    parquet: pbr('herringbone_parquet', { color: 0xa47058, roughness: 2.1, envMapIntensity: 0.6, rep: 1.4 }, { map: T.parquet(), roughness: 0.45, envMapIntensity: 0.5 }),
     stoneFloor: pbr('stone_tiles_02', { color: 0x9a9088, envMapIntensity: 0.4, normalScale: 1.2 }, { map: stoneF.map, normalMap: stoneF.normal, roughness: 0.85 }),
     flagstone: pbr('monastery_stone_floor', { color: 0x8a8078, envMapIntensity: 0.4, normalScale: 1.4 }, { map: stoneF.map, normalMap: stoneF.normal, roughness: 0.85 }),
     // dressed limestone for the piers, ribs and arches below ground
