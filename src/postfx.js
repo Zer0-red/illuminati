@@ -104,13 +104,16 @@ const VolumeShader = /* glsl */ `
       float h = sqrt(h2 + 0.03);
       float haze = (atan((b - t0) / h) - atan((a - t0) / h)) / h;
       float I = dot(vCol[i], vec3(0.3, 0.5, 0.2));
-      float r = 0.22 + 0.055 * sqrt(I);
+      float r = 0.14 + 0.035 * sqrt(I);
+      // seen from close by, a flame's glow would fill the view: let it go
+      float near = length(oc);
+      float nearHaze = smoothstep(0.25, 1.4, near), nearGlow = smoothstep(0.6, 3.0, near);
       float c = h2 + r * r, hc = sqrt(c);
       float sa = a - t0, sb = b - t0;
       float glow = (sb / (2.0 * c * (c + sb * sb)) + atan(sb / hc) / (2.0 * c * hc)) - (sa / (2.0 * c * (c + sa * sa)) + atan(sa / hc) / (2.0 * c * hc));
       vec3 pc = camPos + rd * clamp(t0, a, b);
       float n = noise(pc * 0.9 + vec3(0.0, -time * 0.18, time * 0.06));
-      scat += vCol[i] * (haze * media.x * (0.6 + 0.8 * n) + glow * glowGain * (0.8 + 0.4 * n));
+      scat += vCol[i] * (haze * media.x * (0.6 + 0.8 * n) * nearHaze + glow * glowGain * (0.8 + 0.4 * n) * nearGlow);
     }
 
     // moonlight shafts

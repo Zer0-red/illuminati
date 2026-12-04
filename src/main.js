@@ -1106,8 +1106,20 @@ class Game {
       o.traverse((c) => {
         if (!c.isMesh) return;
         if (!mirror) {
-          mirror = boxProjected(c.material, P.env, P.min, P.max, P.at, 0.7);
+          mirror = boxProjected(c.material, P.env, P.min, P.max, P.at, 0.42);
           mirror.color.setRGB(0.82, 0.78, 0.72); // old silvering: a little dimmer and warmer
+          // glass that reflects each candle and the chandeliers crisply, not
+          // as a glowing smear across the pane
+          mirror.roughness = 0.12;
+          // The probe already shows the chandeliers in the glass; the punctual
+          // lights' own highlight on near-perfect silvering is a white-hot dot
+          // that the bloom spreads over half the screen, so leave it out.
+          const probeHook = mirror.onBeforeCompile;
+          mirror.onBeforeCompile = (sh, r) => {
+            probeHook(sh, r);
+            sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n\treflectedLight.directSpecular *= 0.03;');
+          };
+          mirror.customProgramCacheKey = () => 'boxprobe-mirror';
         }
         c.material = mirror;
       });
@@ -1400,7 +1412,7 @@ class Game {
     // the air itself: haze around the lights, and mist lying in the vaults
     const media = this.post.vol.material.uniforms.media.value;
     const k = 1 - Math.exp(-1.5 * dt);
-    media.x += ((R.haze ?? 1) * 0.0003 - media.x) * k;
+    media.x += ((R.haze ?? 1) * 0.00022 - media.x) * k;
     media.y += ((R.mist || 0) - media.y) * k;
     media.z += ((R.mistHeight || 0.9) - media.z) * k;
     media.w += ((R.mistGlow || 0.3) - media.w) * k;
