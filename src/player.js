@@ -192,7 +192,11 @@ export class CameraRig {
       // stand on whichever shoulder has room, and from which the speaker
       // can be seen: a wall or pillar on one side would otherwise push the
       // camera into the player's own head, or stand between us and them
-      const BACK = 0.75, SIDE = 1.0;
+      // the closer they stand, the further round the shoulder the lens
+      // swings, so our own head and hat keep to the edge of the frame and
+      // never cross the face we are talking to
+      const close = clamp((2.3 - d) / 1.1, 0, 1);
+      const BACK = 0.75 - 0.3 * close, SIDE = 1.0 + 0.5 * close;
       if (this.shotSide == null) {
         let best = 1, free = -1;
         for (const sd of [1, -1]) {
