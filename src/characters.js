@@ -1100,6 +1100,42 @@ function maskMaps(type) {
       const [sx, sy] = P(0, 0.07);
       stroke((x) => { for (let k = 0; k < 12; k++) { const a = (k / 12) * Math.PI * 2; x.moveTo(sx + Math.cos(a) * 10, sy + Math.sin(a) * 10); x.lineTo(sx + Math.cos(a) * 24, sy + Math.sin(a) * 24); } }, 2.5, st.paint, false);
     }
+    // Cavity shading from the carved relief, as the maker's paint and the
+    // grime of use settle: darker in the eye sockets, beside the nose, along
+    // the lip line and toward the edges; a little lighter on the ridges.
+    {
+      const A = 128;
+      const ao = document.createElement('canvas');
+      ao.width = ao.height = A;
+      const ax = ao.getContext('2d');
+      const img = ax.createImageData(A, A);
+      const rel = type === 'bauta' ? 'bauta' : 'full';
+      const R0 = 0.011;
+      for (let j = 0; j < A; j++) {
+        for (let i = 0; i < A; i++) {
+          const x = ((i + 0.5) / A) * 0.22 - 0.11, y = (1 - (j + 0.5) / A) * 0.29 - 0.17;
+          const z = faceRelief(x, y, rel);
+          let avg = 0;
+          for (let k = 0; k < 10; k++) {
+            const a = (k / 10) * Math.PI * 2;
+            avg += faceRelief(x + Math.cos(a) * R0, y + Math.sin(a) * R0, rel);
+          }
+          avg /= 10;
+          let v = 1 + 46 * (z - avg);
+          v = Math.min(1.1, Math.max(0.5, v));
+          v *= 1 - 0.18 * smooth(0.068, 0.1, Math.abs(x)) - 0.1 * smooth(-0.1, -0.135, y);
+          const q = (j * A + i) * 4;
+          const g = Math.round(Math.min(255, v * 232));
+          img.data[q] = g; img.data[q + 1] = Math.round(g * 0.985); img.data[q + 2] = Math.round(g * 0.96); img.data[q + 3] = 255;
+        }
+      }
+      ax.putImageData(img, 0, 0);
+      c.save();
+      c.globalCompositeOperation = 'multiply';
+      c.imageSmoothingEnabled = true;
+      c.drawImage(ao, 0, 0, S, S);
+      c.restore();
+    }
     const map = new THREE.CanvasTexture(col);
     map.colorSpace = THREE.SRGBColorSpace;
     map.anisotropy = 4;
