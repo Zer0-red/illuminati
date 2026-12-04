@@ -130,7 +130,9 @@ export class Gait {
       const fz = legI >= 0 ? this.feet[legI].z : 0;
       // the arms pump in a run; in a sneak they barely move, held a little
       // forward and out for balance
-      const swing = (fz / (S * 0.5 + 1e-3)) * w * lerp(0.32, 0.85, run) * (1 - cr * 0.65);
+      const sw0 = (fz / (S * 0.5 + 1e-3)) * w * lerp(0.32, 0.85, run) * (1 - cr * 0.65);
+      // (forward only to the chest in a run, the elbow doing the rest)
+      const swing = sw0 < 0 ? sw0 * lerp(1, 0.7, run) : sw0;
       arm.rotation.x = swing - cr * 0.42 + (1 - w) * Math.sin(t * 1.35 + i) * 0.015;
       arm.rotation.z = side * (0.09 + run * 0.12 + cr * 0.14);
       arm.position.y = this.armBase[i].y + (1 - w) * breath * 0.0035;
