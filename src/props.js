@@ -1161,27 +1161,65 @@ export function suitOfArmor(ctx, x, z, ry) {
 // A black-marble tomb chest on a plinth, panelled in gilt bronze, under a
 // moulded white lid; on it lies a carved effigy — or, for a bier, a velvet
 // pall with a gold fringe.
+// The chest of a tomb, wid across x and len along z: a moulded base and a
+// cornice run round it, pilasters stand at the corners, and the faces carry
+// gilt bolection-moulded panels (two on each long side, one at each end).
+function tombChestGeometry(wid, len) {
+  return P(`tombChest-${wid}-${len}`, () => {
+    const stone = [], gilt = [];
+    const UP = V(0, 1, 0);
+    const y0 = 0.185, y1 = 0.775;
+    const core = new THREE.BoxGeometry(wid, y1 - y0, len);
+    core.translate(0, (y0 + y1) / 2, 0);
+    stone.push(core);
+    const rect = (y, o = 0) => [V(-wid / 2 - o, y, -len / 2 - o), V(wid / 2 + o, y, -len / 2 - o), V(wid / 2 + o, y, len / 2 + o), V(-wid / 2 - o, y, len / 2 + o)];
+    const round = (prof, y, list) => {
+      const path = rect(y);
+      list.push(sweep(prof, path, { up: UP, closed: true, side: sideToward(path, UP, V(0, y, -40)) }));
+    };
+    const torus = [];
+    for (let i = 0; i <= 8; i++) { const a = -Math.PI / 2 + (i / 8) * Math.PI; torus.push([0.036 + Math.cos(a) * 0.021, 0.027 + Math.sin(a) * 0.021]); }
+    round([[0, 0], [0.036, 0], ...torus.slice(1), [0.03, 0.048], [0.018, 0.06], [0.013, 0.078], [0.007, 0.09], [0, 0.093]], y0, stone);
+    round(PROFILES.cornice.map(([a, c]) => [a * 0.14, c * 0.14]), y1, stone);
+    const bead = [[0, -0.009], [0.006, -0.007], [0.009, 0], [0.006, 0.007], [0, 0.009]];
+    round(bead, y1 - 0.11, gilt);
+    round(bead, y0 + 0.11, gilt);
+    // pilasters at the corners
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      const pl = new RoundedBoxGeometry(0.075, y1 - y0 - 0.22, 0.075, 2, 0.01);
+      pl.translate(sx * (wid / 2 - 0.01), (y0 + y1) / 2 - 0.02, sz * (len / 2 - 0.01));
+      stone.push(pl);
+    }
+    // gilt bolection panels
+    const py0 = y0 + 0.15, py1 = y1 - 0.2;
+    const panel = (pw, c, place) => {
+      const loop = [V(c - pw / 2, py0, 0), V(c + pw / 2, py0, 0), V(c + pw / 2, py1, 0), V(c - pw / 2, py1, 0)];
+      const g = sweep(PROFILES.bolection.map(([a, b]) => [a * 0.32, b * 0.32]), loop, { up: V(0, 0, 1), closed: true, side: sideToward(loop, V(0, 0, 1), V(c, -5, 0)) });
+      place(g);
+      gilt.push(g);
+    };
+    for (const c of [-len * 0.22, len * 0.22]) {
+      panel(len * 0.34, c, (g) => g.rotateY(Math.PI / 2).translate(wid / 2, 0, 0));
+      panel(len * 0.34, c, (g) => g.rotateY(-Math.PI / 2).translate(-wid / 2, 0, 0));
+    }
+    panel(wid * 0.58, 0, (g) => g.translate(0, 0, len / 2));
+    panel(wid * 0.58, 0, (g) => g.rotateY(Math.PI).translate(0, 0, -len / 2));
+    return { stone: stripAttrs(stone), gilt: stripAttrs(gilt) };
+  });
+}
+
 export function sarcophagus(ctx, x, z, ry, { pall = false, len = 2.2, wid = 1.0 } = {}) {
   const m = materials();
   const b = ctx.b;
   const at = (geo, mat, lx, ly, lz, rx = 0, rry = 0) => b.add(geo, mat, mtx(x, 0, z, 0, ry, 0).multiply(mtx(lx, ly, lz, rx, rry, 0)));
   at(P(`tombBase-${wid}-${len}`, () => new RoundedBoxGeometry(wid + 0.18, 0.14, len + 0.18, 3, 0.02)), m.marbleBlack, 0, 0.07, 0);
   at(P(`tombBase2-${wid}-${len}`, () => new RoundedBoxGeometry(wid + 0.08, 0.05, len + 0.08, 3, 0.018)), m.marbleBlack, 0, 0.16, 0);
-  at(worldBox(wid, 0.58, len, 1), m.marbleBlack, 0, 0.47, 0);
-  // gilt panel frames on the long sides and the ends
-  const frame = (w, h, cx, cy, cz, rot) => {
-    for (const [fw, fh, ox, oy] of [[w, 0.018, 0, h / 2], [w, 0.018, 0, -h / 2], [0.018, h, w / 2, 0], [0.018, h, -w / 2, 0]]) {
-      at(worldBox(fw, fh, 0.012, 1), m.oldGold, cx + Math.cos(rot) * ox, cy + oy, cz - Math.sin(rot) * ox, 0, rot);
-    }
-  };
-  for (const sd of [-1, 1]) {
-    for (const k of [-1, 1]) frame(len * 0.4, 0.34, sd * (wid / 2 + 0.006), 0.47, k * len * 0.24, Math.PI / 2);
-    frame(wid * 0.7, 0.34, 0, 0.47, sd * (len / 2 + 0.006), 0);
-  }
-  at(worldBox(wid + 0.02, 0.02, len + 0.02, 1), m.oldGold, 0, 0.77, 0);
+  const chest = tombChestGeometry(wid, len);
+  at(chest.stone, m.marbleBlack, 0, 0, 0);
+  at(chest.gilt, m.oldGold, 0, 0, 0);
   if (pall) {
     // velvet pall over the top, falling in folds down each side
-    at(worldBox(wid + 0.1, 0.05, len + 0.1, 1), m.velvet, 0, 0.805, 0);
+    at(worldBox(wid + 0.17, 0.05, len + 0.12, 1), m.velvet, 0, 0.805, 0);
     const drop = P('pallSide-' + len, () => {
       const g = new THREE.PlaneGeometry(len + 0.1, 0.3, 64, 3);
       const p = g.attributes.position;
@@ -1193,10 +1231,10 @@ export function sarcophagus(ctx, x, z, ry, { pall = false, len = 2.2, wid = 1.0 
       return g;
     });
     for (const sd of [-1, 1]) {
-      at(drop, m.velvet, sd * (wid / 2 + 0.05), 0.68, 0, 0, sd * Math.PI / 2);
+      at(drop, m.velvet, sd * (wid / 2 + 0.085), 0.68, 0, 0, sd * Math.PI / 2);
       for (let i = 0; i < 30; i++) {
         const lz = -len / 2 + (i + 0.5) * (len / 30);
-        at(P('tassel', () => new THREE.CylinderGeometry(0.006, 0.011, 0.07, 6)), m.gold, sd * (wid / 2 + 0.06), 0.5, lz);
+        at(P('tassel', () => new THREE.CylinderGeometry(0.006, 0.011, 0.07, 6)), m.gold, sd * (wid / 2 + 0.095), 0.5, lz);
       }
     }
   } else {
