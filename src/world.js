@@ -1077,6 +1077,8 @@ export function buildWorld(scene, lights) {
       sanctumDoor.leaves.push(pivot);
     }
     sanctumDoor.collider = addCollider(-1.5, -29.3, 1.5, -28.9);
+    // shut, the leaves stop the camera as the wall does
+    sanctumDoor.occluder = addOccluder(-1.5, 0, -29.3, 1.5, 5, -28.8);
   }
   const vaultDoor = { leaves: [], open: 0, target: 0, collider: null, door: DOORS.find((d) => d.id === 'archive-vault') };
   {
@@ -1091,6 +1093,7 @@ export function buildWorld(scene, lights) {
     roomGroups.archive.add(pivot);
     vaultDoor.leaves.push(pivot);
     vaultDoor.collider = addCollider(19.6, -2.1, 20.0, 0.1);
+    vaultDoor.occluder = addOccluder(19.5, 0, -2.1, 20.0, 2.6, 0.1);
   }
 
   const animateDoors = (dt) => {
@@ -1098,6 +1101,8 @@ export function buildWorld(scene, lights) {
       if (D.open === D.target) continue;
       D.open += Math.sign(D.target - D.open) * dt * 0.45;
       D.open = Math.max(0, Math.min(1, D.open));
+      // the camera may look through once the leaves have swung most of the way
+      D.occluder.active = D.open < 0.6;
       const e = D.open * D.open * (3 - 2 * D.open);
       if (D === sanctumDoor) {
         for (const p of D.leaves) p.rotation.y = -p.userData.sx * e * 1.45;

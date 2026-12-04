@@ -1431,17 +1431,22 @@ class Game {
     }
     this.playerLight.intensity = 3.5 - 1.3 * kb;
     // guests standing where the conversation camera sits, or between it and
-    // the speaker, step out of shot
+    // the speaker, step out of shot; while walking, one the camera has
+    // backed into, or who stands just in front of the lens hiding the
+    // player, is not drawn either
     const cam = this.camera.position, foc = this.rig.focus;
-    const sx = foc ? foc.x - cam.x : 0, sz = foc ? foc.z - cam.z : 0;
+    const talk = this.rig.blend > 0.05;
+    const aim = talk ? foc : this.player.pos;
+    const sx = aim ? aim.x - cam.x : 0, sz = aim ? aim.z - cam.z : 0;
     const sl = sx * sx + sz * sz || 1;
     for (const n of this.npcs.all) {
       const dx = n.pos.x - cam.x, dz = n.pos.z - cam.z;
       let block = false;
-      if (this.rig.blend > 0.05 && !(this.dlg && n === this.dlg.npc) && n !== this.sceneFocus) {
+      if (!(this.dlg && n === this.dlg.npc) && n !== this.sceneFocus && cam.y < 2.4) {
         const t = (dx * sx + dz * sz) / sl;
         const ex = dx - sx * t, ez = dz - sz * t;
-        block = dx * dx + dz * dz < 0.5 || (foc && t > 0 && t < 0.9 && ex * ex + ez * ez < 0.42 * 0.42);
+        if (talk) block = dx * dx + dz * dz < 0.5 || (foc && t > 0 && t < 0.9 && ex * ex + ez * ez < 0.42 * 0.42);
+        else block = dx * dx + dz * dz < 0.3 || (t > 0 && t < 0.8 && dx * dx + dz * dz < 2.2 * 2.2 && ex * ex + ez * ez < 0.32 * 0.32);
       }
       if (block && n.char.root.visible) { n.char.root.visible = false; n.camHidden = true; }
       else if (!block && n.camHidden) { n.char.root.visible = true; n.camHidden = false; }
