@@ -1138,7 +1138,7 @@ function hoodGeometry(R = 0.15, peakAmt = 0.045, key = 'hood') {
     // an ellipse, and the cloth runs back over the head to the nape.
     const fn = (u, v) => {
       const beta = u * Math.PI * 2; // around the opening
-      const gx = 0.98, gy = Math.sin(beta) < 0 ? 0.9 : 0.72; // wider below, toward the chin
+      const gx = 0.98, gy = Math.sin(beta) < 0 ? 0.7 : 0.72; // closing just under the chin
       const g0 = 1 / Math.sqrt((Math.cos(beta) / gx) ** 2 + (Math.sin(beta) / gy) ** 2);
       const gamma = g0 + (Math.PI - g0) * v;
       const d = new THREE.Vector3(Math.sin(gamma) * Math.cos(beta), Math.sin(gamma) * Math.sin(beta), Math.cos(gamma));
@@ -1160,6 +1160,14 @@ function hoodGeometry(R = 0.15, peakAmt = 0.045, key = 'hood') {
       p.x += Math.sin(a) * f;
       p.z += Math.cos(a) * f;
       p.z -= 0.012;
+      // below the face the cloth does not tuck in under the jaw: it falls
+      // from the chin in front of the throat onto the breast, a cowl
+      const under = smooth(-0.1, -0.16, p.y) * smooth(-0.06, 0.04, p.z) * smooth(0.6, 0.95, Math.abs(Math.sin(beta))) * (Math.sin(beta) < 0 ? 1 : 0);
+      if (under > 0) {
+        const zf = 0.08 + 0.3 * Math.max(0, -p.y - 0.13);
+        p.z += (Math.max(p.z, zf) - p.z) * under;
+        p.y -= 0.04 * under * v;
+      }
       return p;
     };
     const shell = gridSurface(fn, 72, 40, { uvScale: [3, 2] });
@@ -1413,8 +1421,8 @@ function stomacherMaterial(accent) {
 }
 
 // Painted decoration in the same face coordinates as maskGeometry's UVs.
-function maskMaps(type) {
-  return cached(matCache, 'maskmaps-' + type, () => {
+function maskMaps(type, mouthY = -0.082) {
+  return cached(matCache, 'maskmaps-' + type + mouthY, () => {
     const S = 512;
     const col = document.createElement('canvas');
     col.width = col.height = S;
@@ -1491,13 +1499,39 @@ function maskMaps(type) {
       }
     }
     if (st.lips) {
-      const [lx, ly] = P(0, -0.082);
-      c.fillStyle = st.lips;
-      c.beginPath();
-      c.ellipse(lx, ly, 0.02 / 0.22 * S, 0.007 / 0.29 * S, 0, 0, Math.PI * 2);
-      c.fill();
-      m.fillStyle = 'rgb(0,70,0)';
-      m.beginPath(); m.ellipse(lx, ly, 0.02 / 0.22 * S, 0.007 / 0.29 * S, 0, 0, Math.PI * 2); m.fill();
+      // painted lips over the moulded mouth: the upper lip drawn up into a
+      // bow, darker, the fuller lower lip lighter with a varnished gleam,
+      // and a fine dark line where they part
+      const Y = mouthY, w = 0.021;
+      const pt = (x, y) => P(x, Y + y);
+      const upper = (x) => {
+        x.moveTo(...pt(-w, 0));
+        x.bezierCurveTo(...pt(-0.014, 0.0022), ...pt(-0.0105, 0.0068), ...pt(-0.0055, 0.0069));
+        x.quadraticCurveTo(...pt(-0.0022, 0.0068), ...pt(0, 0.0049));
+        x.quadraticCurveTo(...pt(0.0022, 0.0068), ...pt(0.0055, 0.0069));
+        x.bezierCurveTo(...pt(0.0105, 0.0068), ...pt(0.014, 0.0022), ...pt(w, 0));
+        x.quadraticCurveTo(...pt(0, -0.0016), ...pt(-w, 0));
+      };
+      const lower = (x) => {
+        x.moveTo(...pt(-w, 0));
+        x.quadraticCurveTo(...pt(0, -0.0016), ...pt(w, 0));
+        x.bezierCurveTo(...pt(0.015, -0.0045), ...pt(0.008, -0.0088), ...pt(0, -0.0089));
+        x.bezierCurveTo(...pt(-0.008, -0.0088), ...pt(-0.015, -0.0045), ...pt(-w, 0));
+      };
+      const base = new THREE.Color(st.lips);
+      const shade = (k) => '#' + base.clone().multiplyScalar(k).getHexString();
+      for (const [shape, k] of [[upper, 0.8], [lower, 1.15]]) {
+        c.fillStyle = shade(k); c.beginPath(); shape(c); c.fill();
+        m.fillStyle = 'rgb(0,72,0)'; m.beginPath(); shape(m); m.fill();
+        h.fillStyle = '#8e8e8e'; h.beginPath(); shape(h); h.fill();
+      }
+      // the gleam on the lower lip
+      const [gx, gy] = pt(0.002, -0.0052);
+      const g = c.createRadialGradient(gx, gy, 0.5, gx, gy, 9);
+      g.addColorStop(0, 'rgba(255,235,230,0.35)'); g.addColorStop(1, 'rgba(255,235,230,0)');
+      c.fillStyle = g; c.beginPath(); lower(c); c.fill();
+      c.strokeStyle = shade(0.35); c.lineWidth = 1.4; c.lineCap = 'round';
+      c.beginPath(); c.moveTo(...pt(-w * 0.96, 0)); c.quadraticCurveTo(...pt(0, -0.0016), ...pt(w * 0.96, 0)); c.stroke();
     }
     if (st.eye) {
       const [bx, by] = P(0, 0.06);
@@ -1693,9 +1727,10 @@ function eyeTexture([r0, g0, b0]) {
   return t;
 }
 
-function maskMaterial(type) {
-  return cached(matCache, 'mask-' + type, () => {
-    const { map, metal, normal } = maskMaps(type);
+function maskMaterial(type, H = null) {
+  const mouthY = H ? H.info.mouth[0] : undefined;
+  return cached(matCache, 'mask-' + type + (H ? '-' + H.key : ''), () => {
+    const { map, metal, normal } = maskMaps(type, mouthY);
     const lacquer = type === 'sentinel' || type === 'red';
     const metallic = type === 'gold' || type === 'gm' || type === 'silver';
     const mat = new THREE.MeshPhysicalMaterial({
@@ -1833,7 +1868,7 @@ const HSKIN_LIGHT = 'float gSkinThin = 0.2;\nvec3 gSkinGeo = vec3( 0.0, 0.0, 1.0
     vec3 L = directLight.direction;
     vec3 ndl = vec3( dot( normalize( mix( geometryNormal, gSkinGeo, 0.7 ) ), L ),
       dot( normalize( mix( geometryNormal, gSkinGeo, 0.35 ) ), L ), dot( geometryNormal, L ) );
-    vec3 w = vec3( 0.5, 0.2, 0.12 ) * ( 0.7 + 0.6 * gSkinThin );
+    vec3 w = vec3( 0.4, 0.17, 0.11 ) * ( 0.7 + 0.6 * gSkinThin );
     vec3 wrapped = saturate( ( ndl + w ) / ( 1.0 + w ) );
     wrapped *= wrapped;
     reflectedLight.directDiffuse += wrapped * directLight.color * diffuseBRDF * ( 1.0 - F );
@@ -1847,19 +1882,28 @@ function humanSkin(H, color) {
     const mat = new THREE.MeshPhysicalMaterial({
       color: new THREE.Color(color).lerp(new THREE.Color(0xf2e6e0), 0.25),
       map: H.col, normalMap: H.nrm, aoMap: H.rao, roughnessMap: H.rao, roughness: 1,
-      ior: 1.4, sheen: 0.2, sheenColor: new THREE.Color(0xffb8a0), sheenRoughness: 0.55,
+      ior: 1.4, sheen: 0.22, sheenColor: new THREE.Color(0xffe4d8), sheenRoughness: 0.5,
       clearcoat: 0.14, clearcoatRoughness: 0.62, clearcoatRoughnessMap: H.rao, envMapIntensity: 0.55,
     });
     const rep = (H.info.uvMetres || 0.5) / 0.035;
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uPores = { value: H.pores };
+      shader.uniforms.uMicro = { value: H.micro };
       shader.uniforms.uPore = { value: new THREE.Vector2(rep, 0.35) };
-      shader.fragmentShader = 'uniform sampler2D uPores;\nuniform vec2 uPore;\n' + shader.fragmentShader
+      shader.fragmentShader = 'uniform sampler2D uPores, uMicro;\nuniform vec2 uPore;\n' + shader.fragmentShader
         .replace('#include <lights_physical_pars_fragment>', HSKIN_LIGHT)
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  gSkinThin = texture2D( roughnessMap, vRoughnessMapUv ).b;')
         .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace(
           'mapN.xy *= normalScale;',
-          'mapN.xy *= normalScale;\n  mapN.xy += ( texture2D( uPores, vNormalMapUv * uPore.x ).xy * 2.0 - 1.0 ) * uPore.y;') + '\n  gSkinGeo = nonPerturbedNormal;');
+          `mapN.xy *= normalScale;
+  // pores and the fine crossing lines at two scales: the fine ones below a
+  // pixel at conversation distance, which still break the highlight up
+  // (each pore's rim scatters it: rougher there), and coarser ones, the
+  // open pores of the nose and cheeks
+  vec3 pA = texture2D( uPores, vNormalMapUv * uPore.x ).xyz * 2.0 - 1.0;
+  vec3 pB = texture2D( uMicro, vNormalMapUv * uPore.x * 0.29 ).xyz * 2.0 - 1.0;
+  mapN.xy += pA.xy * uPore.y + pB.xy * uPore.y * 0.5;
+  roughnessFactor = clamp( roughnessFactor + ( length( pA.xy ) + 0.7 * length( pB.xy ) ) * 0.3, 0.0, 1.0 );`) + '\n  gSkinGeo = nonPerturbedNormal;');
     };
     mat.customProgramCacheKey = () => 'hskin';
     return mat;
@@ -3137,7 +3181,7 @@ export function createCharacter(opts = {}) {
   }
 
   // The mask
-  const mask = new THREE.Mesh(maskGeometry(o.mask, H), maskMaterial(o.mask));
+  const mask = new THREE.Mesh(maskGeometry(o.mask, H), maskMaterial(o.mask, H));
   mask.position.set(0, 0.004, 0.0);
   head.add(mask);
   if (H) {

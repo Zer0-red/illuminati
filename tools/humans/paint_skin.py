@@ -8,7 +8,8 @@
 #   <key>_nrm.webp  the tangent-space normal map
 #   <key>_rao.webp  R occlusion, G roughness, B how thin the flesh is (light
 #                   passes through ears and nostrils)
-# and once, skin_pores.webp: a tiling normal map of pores and fine lines.
+# and once, skin_pores.webp: a tiling normal map of pores and fine lines,
+# and skin_micro.webp, a coarser one of open pores and unevenness.
 #
 #   python3 paint_skin.py BAKEDIR OUTDIR
 import sys, json, os
@@ -177,7 +178,10 @@ def paint(key):
         nonlocal col
         a = amount[..., None]
         col = col * (1 - a + a * np.array(c, np.float32))
-    tint(0.7 * mott + 0.4 * blotch, [1.0, 0.84, 0.84])
+    tint(0.9 * mott + 0.55 * blotch, [1.0, 0.83, 0.83])
+    # faint freckling and the redness that collects about the nostrils
+    freck = np.clip((lattice_noise(P, 0.0028, 43) - 0.72) * 4, 0, 1) * smooth(0.45, 0.7, fbm(P, 0.04, 44, 2))
+    tint(0.22 * freck * front, [0.9, 0.76, 0.7])
     # below the neck: the breast flushed where the stays push it up, the
     # collarbones and the points of the shoulders reddened, blue veins
     # showing faintly through pale skin at the throat and breast
@@ -190,6 +194,8 @@ def paint(key):
     tint(np.clip(0.22 * veins, 0, 0.3), [0.82, 0.88, 1.0])
     tint(np.clip(0.35 * cheeks * (1.6 if female else 1.0), 0, 1), [1.0, 0.7, 0.72] if female else [1.0, 0.8, 0.8])
     tint(0.3 * nose, [1.0, 0.78, 0.76])
+    alae = gauss((ax - 0.017) / 0.008, (y - yN + 0.012) / 0.009) * front
+    tint(0.35 * alae, [1.0, 0.74, 0.74])
     tint(0.45 * ears, [1.0, 0.72, 0.7])
     tint(0.15 * chin, [1.0, 0.85, 0.85])
     tint(0.25 * eyes, [0.86, 0.8, 0.86])
@@ -198,18 +204,48 @@ def paint(key):
     tint(0.15 * neck, [1.02, 0.98, 0.95])
     tint(0.25 * scalp, [0.92, 0.9, 0.9])
     tint(0.22 * spots, [0.85, 0.72, 0.65])
-    lipc = [0.74, 0.36, 0.38] if female else [0.86, 0.6, 0.58]
+    # the lips a cool rose rather than coral, deepest toward the parting and
+    # paling at the border, the vermilion edge catching a lighter rim
+    lipc = [0.54, 0.19, 0.26] if female else [0.76, 0.46, 0.48]
+    inner = 1 - smooth(0.0, 0.7, e)
     tint(lips, lipc)
+    tint(0.25 * lips * inner, [0.85, 0.75, 0.78])
+    rim = gauss((e - 0.92) / 0.09) * front * smooth(zface - 0.03, zface - 0.012, z)
+    tint(0.18 * rim, [1.08, 1.0, 0.98])
     tint(0.6 * lipLine, [0.55, 0.42, 0.42])
     tint(np.clip(0.35 * cavity, 0, 0.5), [0.72, 0.6, 0.58])
     col *= (0.82 + 0.18 * ao)[..., None]
     col = np.clip(col, 0, 1)
+
+    # --- the lips' fine vertical lines, into the normal map -----------------
+    # on each lip they fan out from a point beyond the mouth, so that they
+    # stand square to the lip's edge and close up toward the corners
+    cy = np.where(y > yM, yM - 0.03, yM + 0.03)
+    s_arc = np.arctan2(x, np.abs(y - cy)) * 0.03
+    s_arc = s_arc + (fbm(P, 0.003, 71, 2) - 0.5) * 0.0014
+    lines = np.power(0.5 + 0.5 * np.cos(s_arc / 0.0011 * 2 * np.pi), 4)
+    # short, broken creases, strongest in the middle of each lip
+    lines *= smooth(0.35, 0.6, fbm(P, 0.0025, 73, 2))
+    keep = lips * (1 - smooth(0.6, 0.98, e)) * smooth(0.0004, 0.0016, np.abs(y - yM))
+    hlip = -0.00005 * lines * keep
+    tu = np.maximum(np.linalg.norm(np.gradient(P, axis=1), axis=-1), 1e-6)
+    tv = np.maximum(np.linalg.norm(np.gradient(P, axis=0), axis=-1), 1e-6)
+    su = np.clip(np.gradient(hlip, axis=1) / tu, -0.6, 0.6)
+    sv = np.clip(np.gradient(hlip, axis=0) / tv, -0.6, 0.6)
+    n2 = nrm * 2 - 1
+    n2[..., 0] -= su
+    n2[..., 1] -= sv
+    n2 /= np.linalg.norm(n2, axis=-1, keepdims=True) + 1e-9
+    nrm = n2 * 0.5 + 0.5
 
     # --- roughness ---------------------------------------------------------
     rough = 0.5 + 0.05 * neck + 0.1 * scalp
     tzone = gauss(x / 0.035, (y - 0.06) / 0.03) * front + nose
     rough = rough - 0.1 * np.clip(tzone, 0, 1) - 0.05 * cheeks - 0.18 * lips + 0.06 * cavity - 0.03 * ridge
     rough += 0.04 * blotch
+    # the lines on the lips dull them; the middle of the lower lip is wet
+    rough += 0.2 * lines * keep
+    rough -= 0.1 * lips * (y < yM) * gauss(x / 0.012)
     rough = np.clip(rough, 0.22, 0.85)
     thin = np.clip(0.2 + 0.8 * ears + 0.4 * nose + 0.4 * lips + 0.25 * eyes, 0, 1)
 
@@ -262,7 +298,40 @@ def pores(R=512):
     Image.fromarray((nm * 255 + 0.5).astype(np.uint8)).save(os.path.join(OUT, 'skin_pores.webp'), 'WEBP', lossless=True)
 
 
-for key in ('f', 'm'):
-    if os.path.exists(os.path.join(SRC, key + '_maps.npz')):
-        paint(key)
-pores()
+def micro(R=512):
+    """A coarser tiling relief, without the fine lines: the open pores of the
+    nose and cheeks, dense and uneven, over a soft isotropic unevenness (the
+    skin is never as smooth as a sculpt), as normals."""
+    r = np.random.default_rng(11)
+    h = np.zeros((R, R), np.float32)
+    n = 7000
+    px, py = r.random(n) * R, r.random(n) * R
+    rad = 0.7 + r.random(n) ** 2 * 1.3
+    dep = 0.3 + r.random(n) * 0.7
+    for cx, cy, rr, d0 in zip(px, py, rad, dep):
+        x0, y0 = int(cx) - 4, int(cy) - 4
+        xs = (np.arange(x0, x0 + 9)) % R
+        ys = (np.arange(y0, y0 + 9)) % R
+        gx = np.arange(x0, x0 + 9) - cx
+        gy = np.arange(y0, y0 + 9) - cy
+        h[np.ix_(ys, xs)] -= d0 * np.exp(-(gy[:, None] ** 2 + gx[None, :] ** 2) / (rr * rr))
+    f = np.fft.fft2(r.standard_normal((R, R)))
+    fy = np.fft.fftfreq(R)[:, None]
+    fx = np.fft.fftfreq(R)[None, :]
+    fr = np.sqrt(fx ** 2 + fy ** 2)
+    h += 0.12 * np.real(np.fft.ifft2(f * np.exp(-((fr - 0.08) / 0.04) ** 2))) / 0.03
+    h += 0.06 * np.real(np.fft.ifft2(f * np.exp(-(fr / 0.015) ** 2))) / 0.015
+    gx = (np.roll(h, -1, 1) - np.roll(h, 1, 1)) * 0.5
+    gy = (np.roll(h, -1, 0) - np.roll(h, 1, 0)) * 0.5
+    k = 0.5
+    nz = 1 / np.sqrt(1 + (k * gx) ** 2 + (k * gy) ** 2)
+    nm = np.stack([-k * gx * nz, k * gy * nz, nz], -1) * 0.5 + 0.5
+    Image.fromarray((nm * 255 + 0.5).astype(np.uint8)).save(os.path.join(OUT, 'skin_micro.webp'), 'WEBP', lossless=True)
+
+
+if not os.environ.get('MICRO_ONLY'):
+    for key in ('f', 'm'):
+        if os.path.exists(os.path.join(SRC, key + '_maps.npz')):
+            paint(key)
+    pores()
+micro()

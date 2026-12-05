@@ -96,11 +96,11 @@ export async function loadAssets(onProgress = () => {}) {
       fetch(dir + key + '.bin').then((r) => r.arrayBuffer()),
       fetch(dir + key + '.json').then((r) => r.json()),
       fetch(dir + key + '_face.bin').then((r) => r.arrayBuffer()),
-      tex(key + '_col.webp', true), tex(key + '_nrm.webp'), tex(key + '_rao.webp'), tex('skin_pores.webp', false, true),
+      tex(key + '_col.webp', true), tex(key + '_nrm.webp'), tex(key + '_rao.webp'), tex('skin_pores.webp', false, true), tex('skin_micro.webp', false, true),
       fetch(dir + 'hair_' + key + '.bin').then((r) => r.arrayBuffer()), tex('hair_lock.webp', true, true), tex('hair_shell.webp', true, true),
-    ]).then(([bin, info, face, col, nrm, rao, pores, hair, lock, shell]) => {
+    ]).then(([bin, info, face, col, nrm, rao, pores, micro, hair, lock, shell]) => {
       A.humans[key] = {
-        key, geometry: humanGeometry(bin), info, face: new Float32Array(face), col, nrm, rao, pores,
+        key, geometry: humanGeometry(bin), info, face: new Float32Array(face), col, nrm, rao, pores, micro,
         hair: hairGeometry(hair), lock, shell,
       };
     }).catch((e) => console.warn('human', key, e)).finally(tick));

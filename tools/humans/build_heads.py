@@ -173,10 +173,19 @@ def build(key, spec):
     img, mat = bake_target(low, key + '-ao')
     bpy.ops.object.select_all(action='DESELECT')
     low.select_set(True)
+    # nothing else in the bundle may shade it: the sculpt it was cut from
+    # still stands in the same place, and its surface, a hair outside the
+    # low mesh's, would black out whole islands
+    hidden = [o for o in scene.objects if o is not low and not o.hide_render]
+    for o in hidden:
+        o.hide_render = True
     scene.cycles.samples = 64
     scene.world = scene.world or bpy.data.worlds.new('w')
     bpy.ops.object.bake(type='AO', margin=10)
     ao = pixels(img)[..., 0]
+    for o in hidden:
+        o.hide_render = False
+    high.hide_render = True
     print(key, 'ao baked %.0fs' % (time.time() - t0))
 
     # each texel's position on the figure and its normal (object space)
