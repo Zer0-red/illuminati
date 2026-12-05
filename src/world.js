@@ -464,6 +464,9 @@ function furnishFoyer(ctx) {
     b.add(leaf.trim, m.oldGold, M);
   }
   const crown = F.grandDoorway(ctx, 0, R.z1 - WALL_T, Math.PI);
+  // the doorcase stands proud of the wall: backed against the doors, the
+  // camera stops in front of its face rather than inside the jamb
+  addOccluder(-2.05, 0, R.z1 - WALL_T - 0.42, 2.05, crown, R.z1 - WALL_T);
   F.gloire(ctx, 0, crown + 0.5, R.z1 - WALL_T - 0.22, Math.PI, 0.9);
   // twin staircases rising to a closed upper floor
   F.stairsDecor(ctx, 2.6, 6.1, Math.PI / 2, { steps: 12, w: 1.5, rise: 0.36, run: 0.4, rope: true });
@@ -574,6 +577,15 @@ function furnishBallroom(ctx) {
         b.put(P('decanter', () => new THREE.CylinderGeometry(0.06, 0.09, 0.3, 10)), m.crystal, gx, 1.05, -8.3 + (i % 2) * 0.2);
       }
     }
+  }
+  // over the banquet, two patrons of the house in full dress look down on
+  // the dancing
+  for (const [sx, opts] of [
+    [-1, { seed: 501, coat: '#120c10', hair: '#e4ddd0', wig: true, sash: '#6a0a10', motif: true, bg: '#2a1a10' }],
+    [1, { seed: 502, coat: '#1a0c12', hair: '#2a1a12', long: true, collar: '#e0d4c0', bg: '#201810' }],
+  ]) {
+    const p = wallPoint(R, 's', sx * 5.8);
+    F.painting(ctx, p.x, 4.7, p.z, p.ry, opts, { w: 1.9, h: 2.5 });
   }
   // seating between columns
   for (const sx of [-1, 1]) {

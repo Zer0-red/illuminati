@@ -16,6 +16,8 @@ const _rot = new THREE.Matrix4();
 const _look = new THREE.Vector3();
 const _cam = new THREE.Vector3();
 const N = new THREE.Vector3(0, 1, 0);
+// 1 while the mirrored scene is drawn, for shaders that must tone themselves down in it
+export const MIRROR_PASS = { value: 0 };
 
 export class FloorReflection {
   constructor(renderer) {
@@ -97,7 +99,9 @@ export class FloorReflection {
     scene.background = null; // where the mirror sees nothing, the probe shows through
     r.setRenderTarget(this.target);
     r.clear();
+    MIRROR_PASS.value = 1;
     r.render(scene, rc);
+    MIRROR_PASS.value = 0;
     scene.background = bg;
     r.setRenderTarget(prevTarget);
     r.setClearColor(_c, prevClear);

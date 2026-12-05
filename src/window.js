@@ -6,6 +6,7 @@
 // a little differently, the leading and mullions frame it, and the warm room
 // glances off the glass at a slant.
 import * as THREE from 'three';
+import { MIRROR_PASS } from './reflect.js';
 
 let mat = null;
 
@@ -32,6 +33,7 @@ export function windowMaterial() {
       }`,
     fragmentShader: /* glsl */ `
       uniform float time;
+      uniform float uMirror;
       varying vec3 vWorld;
       varying vec3 vN;
       varying vec2 vUv;
@@ -81,7 +83,9 @@ export function windowMaterial() {
         float halo = pow(mdot, 400.0) * 0.8 + pow(mdot, 24.0) * 0.07 + pow(mdot, 4.0) * 0.012;
         col += vec3(0.62, 0.7, 0.9) * halo;
         col = mix(col, col * 0.55 + vec3(0.05, 0.06, 0.09) * (0.3 + 2.5 * pow(mdot, 10.0)), cloud * 0.8);
-        col += vec3(1.0, 0.97, 0.9) * 5.0 * disk * (1.0 - cloud * 0.85);
+        // in the polished floor, blurred by its roughness, a full-strength
+        // moon would spread into a white blot: there it shows as a glimmer
+        col += vec3(1.0, 0.97, 0.9) * mix(5.0, 0.6, uMirror) * disk * (1.0 - cloud * 0.85);
 
         // the park: a line of trees forty metres off, a parterre below
         float D = 40.0;
@@ -147,5 +151,6 @@ export function windowMaterial() {
         #include <colorspace_fragment>
       }`,
   });
+  mat.uniforms.uMirror = MIRROR_PASS; // shared, not cloned: the reflection pass flips it
   return mat;
 }
