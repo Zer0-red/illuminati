@@ -32,6 +32,8 @@ const PARAMS = {
 // the baked strides, by build
 const BAKES = { gown: 'gown_walk.bin', robe: 'robe_walk.bin', coat: 'coat_walk.bin' };
 const bakes = {};
+// how far (in the bake's columns round the body) each stride is softened
+const BLUR = { robe: 2.5 };
 
 function bake(build) {
   const file = BAKES[build];
@@ -47,9 +49,27 @@ function bake(build) {
       const NA = dv.getUint32(4, true), NV = dv.getUint32(8, true), F = dv.getUint32(12, true);
       const q = new Int16Array(buf, 16, NA * NV * F * 3);
       const data = new Uint16Array(NA * NV * F * 4);
-      for (let i = 0, n = NA * NV * F; i < n; i++) {
-        for (let c = 0; c < 3; c++) data[i * 4 + c] = THREE.DataUtils.toHalfFloat(q[i * 3 + c] / 8192);
-        data[i * 4 + 3] = 0;
+      // A draped cloak's folds are deeper and closer than anything the
+      // proxy's knees push through: its stride is softened round the body,
+      // so that no two of the cloak's folds are carried across each other.
+      const sig = BLUR[build] || 0;
+      const ker = [];
+      if (sig) for (let d = -Math.ceil(sig * 2.5); d <= Math.ceil(sig * 2.5); d++) ker.push([d, Math.exp(-0.5 * (d / sig) ** 2)]);
+      const kw = ker.reduce((a, [, w]) => a + w, 0);
+      for (let r = 0, rows = NV * F; r < rows; r++) {
+        for (let a = 0; a < NA; a++) {
+          const i = r * NA + a;
+          for (let c = 0; c < 3; c++) {
+            let v = q[i * 3 + c];
+            if (sig) {
+              v = 0;
+              for (const [d, w] of ker) v += w * q[(r * NA + ((a + d + NA) % NA)) * 3 + c];
+              v /= kw;
+            }
+            data[i * 4 + c] = THREE.DataUtils.toHalfFloat(v / 8192);
+          }
+          data[i * 4 + 3] = 0;
+        }
       }
       const tex = new THREE.DataTexture(data, NA, NV * F, THREE.RGBAFormat, THREE.HalfFloatType);
       tex.wrapS = THREE.RepeatWrapping;

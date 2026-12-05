@@ -19,9 +19,54 @@ const build = process.argv[2] || 'gown';
 // below the waist. (Its vent is left closed: the tails, free to part there,
 // flap apart like torn cloth, and the game's coat has nothing inside.)
 const coatAt = (t, y) => { const [x, z] = coatPoint(t, y); return { x, y, z }; };
+// the robe as Blender draped it (drape_robe.py), smoothed of its folds: at
+// each height the mean of the cloth's distance from the body's axis over a
+// window of angle, as an ellipse-like ring
+import { readFileSync } from 'node:fs';
+const drapeAt = (() => {
+  let ring = null;
+  return (t, y) => {
+    if (!ring) {
+      const buf = readFileSync(new URL('../../public/assets/cloth/robe_drape.bin', import.meta.url));
+      const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+      let o = 12;
+      const len = dv.getUint32(o, true); o += 4 + len + ((4 - (len % 4)) % 4);
+      const NA = dv.getUint32(o, true), NR = dv.getUint32(o + 4, true); o += 8;
+      const pos = new Float32Array(buf.buffer.slice(buf.byteOffset + o, buf.byteOffset + o + NA * NR * 12));
+      // per row: its height, and the radius by angle, smoothed
+      ring = [];
+      for (let j = 0; j < NR; j++) {
+        let yy = 0;
+        const rs = new Float64Array(72);
+        const ws = new Float64Array(72);
+        for (let i = 0; i < NA; i++) {
+          const k = (j * NA + i) * 3;
+          const x = pos[k], z = pos[k + 2];
+          yy += pos[k + 1] / NA;
+          const a = Math.atan2(x, z), r = Math.hypot(x, z);
+          for (let b = 0; b < 72; b++) {
+            const d = Math.atan2(Math.sin(a - (b / 72) * Math.PI * 2), Math.cos(a - (b / 72) * Math.PI * 2));
+            const w = Math.exp(-((d / 0.3) ** 2));
+            rs[b] += r * w; ws[b] += w;
+          }
+        }
+        ring.push({ y: yy, r: Array.from(rs, (v, b) => v / ws[b]) });
+      }
+    }
+    // the rows either side of y (they run from the neck down)
+    let j = ring.findIndex((q) => q.y <= y);
+    if (j <= 0) j = j < 0 ? ring.length - 1 : 1;
+    const A = ring[j - 1], B = ring[j], f = Math.min(1, Math.max(0, (A.y - y) / Math.max(1e-6, A.y - B.y)));
+    const ang = ((t % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2), bf = (ang / (Math.PI * 2)) * 72;
+    const b0 = Math.floor(bf) % 72, b1 = (b0 + 1) % 72, g = bf - Math.floor(bf);
+    const rr = (q) => q.r[b0] * (1 - g) + q.r[b1] * g;
+    const r = rr(A) * (1 - f) + rr(B) * f;
+    return { x: Math.sin(t) * r, y, z: Math.cos(t) * r };
+  };
+})();
 const SPEC = {
   gown: { HIP: 1.02, PIN: 0.88, HEM: 0.004, at: (t, y) => gownPoint(t, y, 0, true) },
-  robe: { HIP: 1.15, PIN: 1.0, HEM: 0.004, at: (t, y) => cloakPoint(t / (Math.PI * 2), y / 1.56, 0, 1, true) },
+  robe: { HIP: 1.15, PIN: 1.0, HEM: 0.012, at: (t, y) => drapeAt(t, y) },
   coat: {
     HIP: 1.0, PIN: 0.97, HEM: 0.5, at: coatAt,
     // as coatGeometry cuts it (its v runs from the hem at 0.5 over 1.03 m)

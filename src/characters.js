@@ -237,6 +237,195 @@ function capeGeometry(seed) {
   });
 }
 
+// The robed figures' cloak and shoulder cape as Blender draped them on a
+// body with its arms folded (tools/cloth/drape_robe.py, A.drape): grids round
+// the body from the centre front, neck to hem. Two drapes, each also worn
+// mirrored, give the four seeds. Below the hem a rim shows the wool's
+// thickness, and a band of its inside shows when the hem swings.
+const drapeVariant = (seed) => {
+  const n = Object.keys(A.drape).filter((k) => k.startsWith('cloak')).length;
+  return { v: seed % n, mirror: Math.floor(seed / n) % 2 === 1 };
+};
+
+// The simulation leaves a few crumples finer than the cloth could hold
+// (where layers pressed together at the shoulders): two passes of Taubin
+// smoothing over the grid take them out without shrinking the folds.
+const drapeSmoothed = new Map();
+function smoothDrape(src) {
+  if (drapeSmoothed.has(src)) return drapeSmoothed.get(src);
+  const { NA, NR } = src;
+  let P = Float32Array.from(src.pos);
+  const pass = (k) => {
+    const Q = Float32Array.from(P);
+    for (let j = 1; j < NR; j++) {
+      for (let i = 0; i < NA; i++) {
+        const c = (j * NA + i) * 3;
+        const l = (j * NA + (i + NA - 1) % NA) * 3, r = (j * NA + (i + 1) % NA) * 3;
+        const u = ((j - 1) * NA + i) * 3, d = (Math.min(NR - 1, j + 1) * NA + i) * 3;
+        // (the hem only along itself)
+        const nb = j === NR - 1 ? [l, r] : [l, r, u, d];
+        for (let a = 0; a < 3; a++) {
+          let m = 0;
+          for (const q of nb) m += P[q + a];
+          Q[c + a] = P[c + a] + k * (m / nb.length - P[c + a]);
+        }
+      }
+    }
+    P = Q;
+  };
+  for (let it = 0; it < 2; it++) { pass(0.5); pass(-0.53); }
+  drapeSmoothed.set(src, P);
+  return P;
+}
+
+function drapeSurface(kind, seed, flare = 1) {
+  const { v, mirror } = drapeVariant(seed);
+  const src = A.drape[kind + v];
+  return geo(`drapeS-${kind}-${v}-${mirror}-${flare}`, () => {
+    const { NA, NR, uv, ao } = src;
+    const pos = smoothDrape(src);
+    const at = (i, j) => {
+      const k = j * NA + (i % NA);
+      const y = pos[k * 3 + 1];
+      let f = 1 + (1 - smooth(0, 0.9, y)) * (flare - 1);
+      // under the cape the cloak is drawn in a little, so that nowhere
+      // does it show through the cape lying on it
+      if (kind === 'cloak') f *= 1 - 0.045 * smooth(1.13, 1.22, y) * (1 - smooth(1.47, 1.53, y));
+      return new THREE.Vector3(pos[k * 3] * f * (mirror ? -1 : 1), y, pos[k * 3 + 2] * f);
+    };
+    const below = kind === 'cloak' ? 1.12 : 9;
+    const g = gridSurface((u, w) => at(Math.round(u * NA), Math.round(w * (NR - 1))), NA, NR - 1, {
+      // the cloth's grain, carried on across the closure at the front
+      uvFn: (u, w) => {
+        const i = Math.round(u * NA), j = Math.round(w * (NR - 1)), k = j * NA + (i % NA);
+        let U = uv[k * 2];
+        if (i === NA) U = 2 * uv[(j * NA + NA - 1) * 2] - uv[(j * NA + NA - 2) * 2];
+        return [mirror ? -U : U, uv[k * 2 + 1]];
+      },
+      // occlusion as simulated, and the shadow of the front closure, where
+      // one edge of the cloak laps over the other
+      shade: (u, w, p) => {
+        const i = Math.round(u * NA), j = Math.round(w * (NR - 1));
+        // (the edge lapped over lies to the figure's right of the centre)
+        const d = (i > NA / 2 ? i - NA : i) + 0.5;
+        const seam = p.y < below ? 1 - 0.45 * Math.exp(-((d / 1.2) ** 2)) : 1;
+        return (0.18 + 0.82 * ao[j * NA + (i % NA)] / 255) * seam;
+      },
+    });
+    g.userData.grid = { NA, NR };
+    return g;
+  });
+}
+
+function drapeGeometry(kind, seed, flare = 1) {
+  const { v, mirror } = drapeVariant(seed);
+  return geo(`drape-${kind}-${v}-${mirror}-${flare}`, () => {
+    const outer = drapeSurface(kind, seed, flare);
+    const { NA, NR } = outer.userData.grid;
+    const P = outer.attributes.position, N = outer.attributes.normal, UV = outer.attributes.uv;
+    const cols = NA + 1, last = NR - 1, T = kind === 'cloak' ? 0.005 : 0.004;
+    const rimAt = (i, j, t) => {
+      const k = j * cols + i;
+      return new THREE.Vector3(P.getX(k) - N.getX(k) * t, P.getY(k) - N.getY(k) * t, P.getZ(k) - N.getZ(k) * t);
+    };
+    // the inside, a hand's breadth above the hem
+    const BAND = kind === 'cloak' ? 10 : 4;
+    const inner = gridSurface((u, w) => rimAt(Math.round(u * NA), last - Math.round(w * BAND), T), NA, BAND, {
+      uvFn: (u, w) => { const k = (last - Math.round(w * BAND)) * cols + Math.round(u * NA); return [UV.getX(k), UV.getY(k)]; },
+      shade: (u, w) => 0.22 + 0.12 * w,
+    });
+    inner.index.array.reverse();
+    inner.computeVertexNormals();
+    // the rim, from the outside of the hem to the inside, facing down
+    const rpos = [], ruv = [], rcol = [], ridx = [];
+    for (let i = 0; i <= NA; i++) {
+      for (const t of [0, T]) {
+        const q = rimAt(i, last, t);
+        rpos.push(q.x, q.y, q.z);
+        ruv.push(UV.getX(last * cols + i), UV.getY(last * cols + i) + t * 10);
+        rcol.push(0.5, 0.5, 0.5);
+      }
+    }
+    for (let i = 0; i < NA; i++) {
+      const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
+      ridx.push(a, c, b, b, c, d);
+    }
+    const rim = new THREE.BufferGeometry();
+    rim.setAttribute('position', new THREE.Float32BufferAttribute(rpos, 3));
+    rim.setAttribute('uv', new THREE.Float32BufferAttribute(ruv, 2));
+    rim.setAttribute('color', new THREE.Float32BufferAttribute(rcol, 3));
+    rim.setIndex(ridx);
+    rim.computeVertexNormals();
+    if (rim.attributes.normal.getY(0) > 0) { rim.index.array.reverse(); rim.computeVertexNormals(); }
+    return mergeGeometries([outer, inner, rim]);
+  });
+}
+
+// a row of the drape (its hem, by default) as a closed loop, or a column (the
+// centre front) between two heights, stood off the cloth by `off`
+function drapeRing(kind, seed, flare, off, up = 0, every = 2) {
+  const g = drapeSurface(kind, seed, flare);
+  const { NA, NR } = g.userData.grid, P = g.attributes.position, N = g.attributes.normal;
+  const pts = [];
+  for (let i = 0; i < NA; i += every) {
+    const k = (NR - 1) * (NA + 1) + i;
+    pts.push(new THREE.Vector3(P.getX(k) + N.getX(k) * off, P.getY(k) + N.getY(k) * off + up, P.getZ(k) + N.getZ(k) * off));
+  }
+  return pts;
+}
+
+function drapeFront(kind, seed, flare, off, yTop, yBot) {
+  const g = drapeSurface(kind, seed, flare);
+  const { NA, NR } = g.userData.grid, P = g.attributes.position, N = g.attributes.normal;
+  const pts = [];
+  for (let j = 0; j < NR; j++) {
+    const k = j * (NA + 1);
+    const y = P.getY(k);
+    if (y <= yTop && y >= yBot) pts.push(new THREE.Vector3(P.getX(k) + N.getX(k) * off, y + N.getY(k) * off, P.getZ(k) + N.getZ(k) * off));
+  }
+  return pts;
+}
+
+// where the front of the cape is at height y
+function drapeFrontZ(seed, y) {
+  const pts = drapeFront('cape', seed, 1, 0, 9, -9);
+  for (let k = 1; k < pts.length; k++) {
+    if (pts[k].y <= y) {
+      const a = pts[k - 1], b = pts[k], f = (a.y - y) / Math.max(1e-6, a.y - b.y);
+      return a.z + (b.z - a.z) * f;
+    }
+  }
+  return pts[pts.length - 1].z;
+}
+
+// A galloon laid on the drape: round the cloak's hem, round the cape's, and
+// down the centre front between them, following every fold.
+function drapeTrim(seed, flare, part) {
+  const { v, mirror } = drapeVariant(seed);
+  return geo(`drapeTrim-${part}-${v}-${mirror}-${flare}`, () => {
+    const band = (kind, i0, i1, j0, j1, off) => {
+      const g = drapeSurface(kind, seed, kind === 'cloak' ? flare : 1);
+      const { NA, NR } = g.userData.grid, P = g.attributes.position, N = g.attributes.normal;
+      const jj = (j) => Math.max(0, Math.min(NR - 1, j));
+      return gridSurface((u, w) => {
+        const i = ((Math.round(i0 + u * (i1 - i0)) % NA) + NA) % NA;
+        const k = jj(Math.round(j0 + w * (j1 - j0))) * (NA + 1) + i;
+        return new THREE.Vector3(P.getX(k) + N.getX(k) * off, P.getY(k) + N.getY(k) * off, P.getZ(k) + N.getZ(k) * off);
+      }, i1 - i0, Math.max(1, j1 - j0), { uvScale: [(i1 - i0) / 4, 1] });
+    };
+    const ck = drapeSurface('cloak', seed, flare).userData.grid, cp = drapeSurface('cape', seed).userData.grid;
+    // the rows of the cloak below the cape's hem at the front
+    const capeHemY = drapeFront('cape', seed, 1, 0, 9, -9).at(-1).y;
+    const front = drapeFront('cloak', seed, flare, 0, 9, -9);
+    const jTop = Math.max(0, front.findIndex((p) => p.y < capeHemY + 0.02));
+    const parts = part === 'cape' ? [band('cape', 0, cp.NA, cp.NR - 2, cp.NR - 1, 0.0016)] : [
+      band('cloak', 0, ck.NA, ck.NR - 3, ck.NR - 1, 0.0018),
+      band('cloak', 0, 2, jTop, ck.NR - 3, 0.0024),
+    ];
+    return mergeGeometries(parts.map((g) => g.toNonIndexed()));
+  });
+}
+
 const GOWN = [
   [0.0, 0.62, 0.5], [0.12, 0.6, 0.48], [0.45, 0.5, 0.4], [0.75, 0.38, 0.3], [0.93, 0.25, 0.19], [1.0, 0.145, 0.115],
   [1.04, 0.118, 0.096], [1.12, 0.128, 0.1], [1.22, 0.148, 0.116], [1.3, 0.16, 0.118], [1.37, 0.162, 0.104],
@@ -1784,7 +1973,9 @@ function fabric(color, kind = 'velvet') {
       color: c.clone().multiplyScalar(map ? (brocade ? 1.9 : wool ? 2.6 : 1.25) : 1),
       map,
       normalMap,
-      roughness: kind === 'satin' ? 0.4 : brocade ? 0.48 : kind === 'wool' ? 0.8 : 0.72,
+      roughness: kind === 'satin' ? 0.4 : brocade ? 0.48 : kind === 'wool' ? 0.8 : 0.84,
+      // (velvet's pile hides the weave's own gloss: its light is in the sheen)
+      specularIntensity: kind === 'velvet' ? 0.35 : 1,
       // wool is matte: a faint, broad sheen; velvet and satin a strong rim
       // wool's loose fibres catch the light at a glancing angle, greyer than
       // the dyed cloth
@@ -1802,7 +1993,7 @@ function fabric(color, kind = 'velvet') {
       mat.normalScale.setScalar(kind === 'velvet' ? 0.6 : kind === 'satin' ? 0.18 : wool ? 0.5 : 0.4);
       // the creases, a tile to each unit of the garments' UVs whatever the
       // weave's repeat; heavier cloth folds deeper and rounder
-      const uCrease = { value: new THREE.Vector2(1 / normalMap.repeat.x, kind === 'satin' ? 0.28 : kind === 'wool' ? 0.3 : brocade ? 0.3 : 0.85) };
+      const uCrease = { value: new THREE.Vector2(1 / normalMap.repeat.x, kind === 'satin' ? 0.28 : kind === 'wool' ? 0.3 : brocade ? 0.3 : 0.3) };
       const uCreaseMap = { value: creaseNormal() };
       mat.onBeforeCompile = (sh) => {
         Object.assign(sh.uniforms, { uCrease, uCreaseMap });
@@ -2372,9 +2563,18 @@ function swayMaterial(base, u, band = null) {
           vec3 dA = (vatAt(u + 1.0 / NA, jf) - clothD) / (r * 2.0 * PI / NA);
           float js = jf < rows - 0.5 ? 1.0 : -1.0;
           vec3 dV = (clothD - vatAt(u, jf + js)) / (dy * js);
-          vec3 T1 = normalize(vec3(position.z, 0.0, -position.x) + 1e-5);
-          vec3 T2 = normalize(cross(objectNormal, T1));
-          objectNormal = normalize(cross(T1 + dA, T2 + dV * T2.y));
+          // carried along with the surface: two tangents of the cloth as it
+          // lies (in a deep fold its wall faces sideways, not out from the
+          // body), each moved by how the stride changes along it
+          vec3 eT = normalize(vec3(position.z, 0.0, -position.x) + 1e-5);
+          vec3 n0 = objectNormal;
+          vec3 t1 = eT - dot(eT, n0) * n0;
+          if (dot(t1, t1) < 1e-4) t1 = cross(vec3(0.0, 1.0, 0.0), n0);
+          t1 = normalize(t1);
+          vec3 t2 = cross(n0, t1);
+          vec3 d1 = dot(t1, eT) * dA + t1.y * dV;
+          vec3 d2 = dot(t2, eT) * dA + t2.y * dV;
+          objectNormal = normalize(cross(t1 + d1, t2 + d2));
         }`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         transformed += clothD;
@@ -2615,7 +2815,7 @@ export function createCharacter(opts = {}) {
   const seed = (seedCounter++ % 4) * 1.7 + 0.4;
   const cloth = fabric(o.robe, o.build === 'gown' ? (o.brocade ? 'brocade' : 'satin') : 'velvet');
   let garment = cloth;
-  let petticoat = null, robing = null, coatTrim = null, capeMat = null;
+  let petticoat = null, robing = null, coatTrim = null, capeMat = null, robeTrim = null, capeTrim = null;
   const white = o.gloves === 'white' || (o.mask === 'bauta' && o.headwear === 'tricorn');
   const glove = gloveMaterial(white || (o.build === 'gown' && new THREE.Color(o.robe).getHSL({}).l > 0.25));
   const skin = skinMaterial(o.skin);
@@ -2862,11 +3062,11 @@ export function createCharacter(opts = {}) {
   } else {
     const flare = o.scale > 1.04 ? 1.08 : 1;
     garment = shaded(cloth);
-    body.add(new THREE.Mesh(cloakGeometry(cloakSeed, flare), garment));
+    body.add(new THREE.Mesh(A.drape ? drapeGeometry('cloak', cloakSeed, flare) : cloakGeometry(cloakSeed, flare), garment));
     // the cape on a material of its own, to swing from the shoulders (below);
     // one stand-in a cloth, so that figures alike still share baked meshes
     capeMat = cached(matCache, 'cape-' + garment.uuid, () => garment.clone());
-    body.add(new THREE.Mesh(capeGeometry(cloakSeed), capeMat));
+    body.add(new THREE.Mesh(A.drape ? drapeGeometry('cape', cloakSeed) : capeGeometry(cloakSeed), capeMat));
   }
 
   // An uncovered head on a robed figure: a white stock round the throat,
@@ -2881,14 +3081,14 @@ export function createCharacter(opts = {}) {
       return g;
     }), lawn));
     if (o.bands) {
-      body.add(new THREE.Mesh(geo('bands', () => {
+      body.add(new THREE.Mesh(geo('bands-' + (A.drape ? cloakSeed : 0), () => {
         const parts = [];
         for (const side of [-1, 1]) {
           const g = gridSurface((u, v) => {
             const y = 1.515 - v * 0.115;
             const x = side * (0.004 + 0.018 * u + 0.006 * v * u + 0.003 * v);
             // lying on the cape's front, over the closure
-            const z = capePoint(0, y, 0, 0).z * Math.cos(x * 3) + 0.006 + 0.002 * Math.sin(u * Math.PI);
+            const z = (A.drape ? drapeFrontZ(cloakSeed, y) : capePoint(0, y, 0, 0).z) * Math.cos(x * 3) + 0.006 + 0.002 * Math.sin(u * Math.PI);
             return new THREE.Vector3(x, y, z);
           }, 4, 12, { uvScale: [0.2, 0.5] });
           parts.push(g);
@@ -2901,6 +3101,14 @@ export function createCharacter(opts = {}) {
   // Trim: gilt or coloured edging down the front and around the hem.
   if (o.trim && o.build === 'robe') {
     const tm = o.trimMetal ? m.gold : fabric(o.trim, 'satin');
+    if (A.drape) {
+      // laid on the cloth, and moving with it
+      const fl = o.scale > 1.04 ? 1.08 : 1;
+      robeTrim = cached(matCache, 'robeTrim-' + tm.uuid, () => tm.clone());
+      capeTrim = cached(matCache, 'capeTrim-' + tm.uuid, () => tm.clone());
+      body.add(new THREE.Mesh(drapeTrim(cloakSeed, fl, 'cloak'), robeTrim));
+      body.add(new THREE.Mesh(drapeTrim(cloakSeed, fl, 'cape'), capeTrim));
+    } else {
     const trim = new THREE.Mesh(geo('trim-' + cloakSeed, () => {
       const parts = [];
       const hem = [];
@@ -2929,6 +3137,7 @@ export function createCharacter(opts = {}) {
       return mergeGeometries(parts.map((g) => g.toNonIndexed()));
     }), tm);
     body.add(trim);
+    }
   }
 
   // Arms. The player's swing from the shoulder; ladies hold their hands
@@ -3022,8 +3231,23 @@ export function createCharacter(opts = {}) {
   } else if (o.fold) {
     // forearms emerging from the cloak, gloved hands folded at the waist
     for (const s of [-1, 1]) {
-      const sl = new THREE.Mesh(sleeveGeometry('fold' + s, [[s * 0.185, 1.3, 0.0], [s * 0.195, 1.13, 0.11], [s * 0.075, 1.035, 0.235]], 0.048, 0.07), cloth);
+      const pts = [[s * 0.185, 1.3, 0.0], [s * 0.195, 1.13, 0.11], [s * 0.075, 1.035, 0.235]];
+      const sl = new THREE.Mesh(sleeveGeometry('fold' + s, pts, 0.05, 0.068), cloth);
       body.add(sl);
+      if (A.drape) {
+        // the wide sleeve's mouth: a rolled edge, and the dark inside of it
+        const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p)), false, 'centripetal');
+        const end = curve.getPointAt(1), dir = curve.getTangentAt(1);
+        const lip = new THREE.Mesh(geo('sleeveLip', () => new THREE.TorusGeometry(0.0665, 0.0055, 8, 32)), cloth);
+        lip.position.copy(end).addScaledVector(dir, -0.002);
+        lip.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
+        body.add(lip);
+        const inside = new THREE.Mesh(geo('sleeveInside', () => new THREE.CylinderGeometry(0.064, 0.06, 0.07, 24, 1, true).rotateX(Math.PI / 2).translate(0, 0, -0.035)),
+          cached(matCache, 'sleeveInside', () => new THREE.MeshBasicMaterial({ color: 0x040202, side: THREE.BackSide })));
+        inside.position.copy(end);
+        inside.quaternion.copy(lip.quaternion);
+        body.add(inside);
+      }
       const hand = new THREE.Mesh(handGeometry(0.45, s), glove);
       orientHand(hand, new THREE.Vector3(s * 0.05, 1.03 + (s > 0 ? 0.012 : 0), 0.25 + (s > 0 ? 0.01 : 0)),
         new THREE.Vector3(-s * 0.85, -0.25, 0.25), new THREE.Vector3(0, 1, s > 0 ? 0.6 : 0.2));
@@ -3385,18 +3609,22 @@ export function createCharacter(opts = {}) {
   // the garment's skirts get a material of their own that bends with the
   // figure's motion (see swayMaterial)
   const sway = {
-    lag: { value: new THREE.Vector4() },
+    // (all at rest: a Vector4 starts with w = 1, which here would spread
+    // the hem to twice its width until the cloth was first stepped)
+    lag: { value: new THREE.Vector4(0, 0, 0, 0) },
     legs: { value: new THREE.Vector4(0, 0, o.build === 'coat' ? 1.3 : 0.7, 0) },
-    ripple: { value: new THREE.Vector4() },
-    dyn: { value: new THREE.Vector4() },
+    ripple: { value: new THREE.Vector4(0, 0, 0, 0) },
+    dyn: { value: new THREE.Vector4(0, 0, 0, 0) },
     vat: { value: noCloth() },
     vatInfo: { value: new THREE.Vector4(0, 0, 1, 1) },
     hip: { value: o.build === 'coat' ? 1.0 : o.build === 'gown' ? 1.02 : 1.15 },
   };
   const swayMat = swayMaterial(garment, sway);
+  // a draped cloak's deep folds turn over as it swings: its cloth has two sides
+  if (capeMat && A.drape) swayMat.side = THREE.DoubleSide;
   for (const c of body.children) if (c.isMesh && c.material === garment) c.material = swayMat;
   // the petticoat and robings swing with the robe
-  for (const mat of [petticoat, robing, coatTrim]) {
+  for (const mat of [petticoat, robing, coatTrim, robeTrim]) {
     if (!mat) continue;
     const sm = swayMaterial(mat, sway);
     for (const c of body.children) if (c.isMesh && c.material === mat) c.material = sm;
@@ -3405,8 +3633,14 @@ export function createCharacter(opts = {}) {
   // folded arms swinging with a third of the cloak's momentum (it stands off
   // the cloak by only a few centimetres)
   if (capeMat) {
-    const sm = swayMaterial(garment, sway, [1.4, 0.99, 0.35]);
+    const band = A.drape ? [1.4, 1.07, 0.35] : [1.4, 0.99, 0.35];
+    const sm = swayMaterial(garment, sway, band);
+    if (A.drape) sm.side = THREE.DoubleSide;
     for (const c of body.children) if (c.isMesh && c.material === capeMat) c.material = sm;
+    if (capeTrim) {
+      const st = swayMaterial(capeTrim, sway, band);
+      for (const c of body.children) if (c.isMesh && c.material === capeTrim) c.material = st;
+    }
   }
   bake(head, new Set([wig].filter(Boolean)));
   for (const limb of [...arms, ...legs]) {

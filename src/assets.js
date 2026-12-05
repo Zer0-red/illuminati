@@ -108,8 +108,39 @@ export async function loadAssets(onProgress = () => {}) {
   // the gloved hands (tools/humans/build_hands.py): one sculpt, two poses
   jobs.push(fetch(`${BASE}humans/hand.bin`).then((r) => r.arrayBuffer()).then((b) => { A.hands = handPoses(b); })
     .catch((e) => console.warn('hands', e)).finally(tick));
+  // the robed figures' cloak and cape, draped in Blender (tools/cloth/drape_robe.py)
+  jobs.push(fetch(`${BASE}cloth/robe_drape.bin`).then((r) => r.arrayBuffer()).then((b) => { A.drape = drapes(b); })
+    .catch((e) => console.warn('drape', e)).finally(tick));
   await Promise.all(jobs);
   return A;
+}
+
+// 'RDRP': for each mesh its name, its columns round the body (wrapping, from
+// the centre front) and rows (neck to hem), then positions, cloth uvs and
+// occlusion. Returned by name, e.g. A.drape.cloak0.
+function drapes(buf) {
+  const dv = new DataView(buf);
+  if (dv.getUint32(0, true) !== 0x50524452) throw new Error('not a drape');
+  const n = dv.getUint32(8, true);
+  const out = {};
+  let o = 12;
+  for (let k = 0; k < n; k++) {
+    const len = dv.getUint32(o, true);
+    o += 4;
+    const name = new TextDecoder().decode(new Uint8Array(buf, o, len));
+    o += len + ((4 - (len % 4)) % 4);
+    const NA = dv.getUint32(o, true), NR = dv.getUint32(o + 4, true);
+    o += 8;
+    const N = NA * NR;
+    const pos = new Float32Array(buf, o, N * 3);
+    o += N * 12;
+    const uv = new Float32Array(buf, o, N * 2);
+    o += N * 8;
+    const ao = new Uint8Array(buf, o, N);
+    o += N + ((4 - (N % 4)) % 4);
+    out[name] = { name, NA, NR, pos, uv, ao };
+  }
+  return out;
 }
 
 // 'HAND': vertex, index and pose counts; per pose the positions (float) and
