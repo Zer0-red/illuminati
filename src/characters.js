@@ -2620,8 +2620,9 @@ function maskMaterial(type, H = null) {
 
 // ---------------------------------------------------------------- materials
 
-// tiles of the flowered silk to a unit of the garments' UVs
-const BROCADE_REP = 2.2;
+// tiles of the flowered silk to a unit of the garments' UVs (the skirt has
+// about three units to the metre: a repeat of some 45 cm, as on the loom)
+const BROCADE_REP = 0.75;
 
 // pale silks for the petticoats under the gowns
 const PETTICOATS = [0xb8a888, 0x9a8292, 0x8a96a2, 0xb09868, 0xa89a8a];
@@ -2681,11 +2682,16 @@ function fabric(color, kind = 'velvet') {
     let uThread = null;
     if (brocade) {
       mat.roughnessMap = mat.metalnessMap = rep(fs.layers, BROCADE_REP);
-      mat.metalness = 1;
+      // (a gilt thread twisted in with the brocading silk)
+      mat.metalness = 0.3;
       mat.envMapIntensity = 0.55;
-      // gold thread on the warm silks, silver on the cool and the dark
-      const h = c.getHSL({}).h, warm = c.getHSL({}).l > 0.06 && (h < 0.14 || h > 0.9 || (h > 0.2 && h < 0.45));
-      uThread = { value: new THREE.Color(warm ? 0xc99a4a : 0xb8bcc4) };
+      // the flowers in a pale silk set against a dark ground, ivory on the
+      // reds and browns, blush on the greens, lilac on the purples; the pale
+      // petticoat silks are figured in their own colour, a shade lighter
+      const { h, l } = c.getHSL({}, THREE.SRGBColorSpace);
+      const thread = l > 0.42 ? c.clone().lerp(new THREE.Color(0xffffff), 0.3)
+        : new THREE.Color(l < 0.06 ? 0xd0d0d4 : h < 0.06 || h > 0.94 ? 0xe8dcc0 : h < 0.17 ? 0xece4d0 : h < 0.5 ? 0xe4c0b8 : h < 0.72 ? 0xdcdad2 : 0xe2cdd6);
+      uThread = { value: thread };
     }
     if (normalMap) {
       mat.normalScale.setScalar(kind === 'velvet' ? 0.6 : kind === 'satin' ? 0.18 : wool ? 0.5 : 0.4);
@@ -2703,15 +2709,15 @@ function fabric(color, kind = 'velvet') {
           .replace('#include <roughnessmap_fragment>', SPECULAR_AA);
         if (uThread) {
           // the satin of the figure a shade lighter than the ground, the
-          // flower heads the colour of their thread
+          // flowers the colour of their silk, shaded as they were woven
           sh.uniforms.uThread = uThread;
           sh.fragmentShader = sh.fragmentShader
             .replace('#include <common>', '#include <common>\nuniform vec3 uThread;')
             .replace('#include <map_fragment>', `#include <map_fragment>
               {
                 vec4 lay = texture2D( roughnessMap, vRoughnessMapUv );
-                diffuseColor.rgb *= 1.0 + 0.25 * clamp( lay.r - lay.b, 0.0, 1.0 );
-                diffuseColor.rgb = mix( diffuseColor.rgb, uThread, lay.b );
+                diffuseColor.rgb *= 1.0 + 0.6 * lay.r * ( 1.0 - lay.b );
+                diffuseColor.rgb = mix( diffuseColor.rgb, uThread * ( 0.3 + 0.8 * lay.r ), lay.b );
               }`);
         }
       };
