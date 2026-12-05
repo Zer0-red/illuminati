@@ -4376,7 +4376,8 @@ export function createCharacter(opts = {}) {
         lid.scale.copy(eye.scale);
         lid.onBeforeRender = () => {
           // the upper lid rides down with a lowered gaze
-          const c = Math.max(blinkClosure(performance.now() / 1000, seed), THREE.MathUtils.clamp(0.07 - gz.pitch * 0.9, 0, 0.34));
+          // (its edge keeps just over the top of the iris as that drops)
+          const c = Math.max(blinkClosure(performance.now() / 1000, seed), THREE.MathUtils.clamp(0.07 - gz.pitch * (gz.pitch < 0 ? 1.2 : 0.25), 0, 0.5));
           lid.rotation.x = -1.35 * (1 - c);
           lid.updateMatrixWorld();
         };
