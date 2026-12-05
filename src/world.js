@@ -585,7 +585,7 @@ function furnishBallroom(ctx) {
     [1, { seed: 502, coat: '#1a0c12', hair: '#2a1a12', long: true, collar: '#e0d4c0', bg: '#201810' }],
   ]) {
     const p = wallPoint(R, 's', sx * 5.8);
-    F.painting(ctx, p.x, 4.7, p.z, p.ry, opts, { w: 1.9, h: 2.5 });
+    F.painting(ctx, p.x, 5.0, p.z, p.ry, opts, { w: 2.2, h: 2.9 });
   }
   // seating between columns
   for (const sx of [-1, 1]) {
