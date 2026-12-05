@@ -1936,7 +1936,7 @@ export function createCharacter(opts = {}) {
   const cloth = fabric(o.robe, o.build === 'gown' ? (o.brocade ? 'brocade' : 'satin') : 'velvet');
   let garment = cloth;
   let petticoat = null, robing = null, coatTrim = null;
-  const white = o.mask === 'bauta' && o.headwear === 'tricorn';
+  const white = o.gloves === 'white' || (o.mask === 'bauta' && o.headwear === 'tricorn');
   const glove = gloveMaterial(white || (o.build === 'gown' && new THREE.Color(o.robe).getHSL({}).l > 0.25));
   const skin = skinMaterial(o.skin);
   const cloakSeed = Math.round(seed * 10) % 4;

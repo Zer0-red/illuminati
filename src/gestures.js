@@ -112,13 +112,13 @@ const ease = (x) => x * x * (3 - 2 * x);
 
 export function talkingHands(npc) {
   const ch = npc.char, o = ch.opts;
-  const arms = reachingArms(ch, { white: o.mask === 'bauta' && o.headwear === 'tricorn' });
+  const arms = reachingArms(ch, { white: o.gloves === 'white' || (o.mask === 'bauta' && o.headwear === 'tricorn') });
   for (const a of arms) for (const k of ['upper', 'fore', 'elbow', 'hand']) a[k].traverse((m) => { m.userData.inMirror = true; });
   const set = TALK[o.build === 'gown' ? 'gown' : 'robe'];
   const clone = (p) => P(p.at.clone(), p.pole.clone(), p.dir.clone(), p.up.clone());
   // the gesture the hand is moving toward, and where it has got to
   const cur = clone(set.talk[0]), out = clone(set.rest[0]);
-  let w = 0, last = null, next = 0, pose = set.talk[0], seed = npc.phase * 7.13;
+  let w = 0, lift = 0, last = null, next = 0, pose = set.talk[0], seed = npc.phase * 7.13;
   const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
   for (let i = 0; i < 2; i++) reachArm(arms[i], set.rest[i].at, set.rest[i].pole, set.rest[i].dir, set.rest[i].up);
   return {
@@ -126,8 +126,12 @@ export function talkingHands(npc) {
       const dt = last === null ? 0 : Math.min(0.1, Math.max(0, t - last));
       last = t;
       // speaking: their turn in a circle of guests, or their line to you
-      const cl = npc.cluster, speaking = npc.speakUntil > t || (!!cl && cl.members[cl.speaker] === npc);
+      const cl = npc.cluster, addressing = npc.speakUntil > t;
+      const speaking = addressing || (!!cl && cl.members[cl.speaker] === npc);
       const target = speaking ? 1 : 0;
+      // speaking to you, face to face, the hand comes higher, before the
+      // chest where it is seen, rather than at the waist among a circle
+      lift += ((addressing ? 1 : 0) - lift) * (1 - Math.exp(-dt * 3));
       w += (target - w) * (1 - Math.exp(-dt * (speaking ? 2.2 : 3)));
       if (w < 0.002 && !speaking) {
         if (w > 0) { w = 0; reachArm(arms[0], set.rest[0].at, set.rest[0].pole, set.rest[0].dir, set.rest[0].up); }
@@ -144,6 +148,8 @@ export function talkingHands(npc) {
       out.at.lerpVectors(r.at, cur.at, e);
       // the hand drops a little on each stressed word, with the nod
       out.at.y -= (npc.nod || 0) * 0.45 * e;
+      out.at.y += lift * 0.18 * e;
+      out.at.z += lift * 0.05 * e;
       out.at.x += Math.sin(t * 1.1 + npc.phase) * 0.012 * e;
       out.pole.lerpVectors(r.pole, cur.pole, e);
       out.dir.lerpVectors(r.dir, cur.dir, e);
