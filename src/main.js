@@ -27,7 +27,9 @@ import { BACKGROUNDS, STAT_NAMES, LEVELS, ITEMS, CLUES, DIALOGUES, ENDINGS, EXAM
 import { clamp, damp, rollCheck } from './util.js';
 
 // Baked bounce light: its strength, and the flat fill that remains under it.
-const GI_GAIN = 1.0;
+const GI_GAIN = 3.0;
+// how much of the generic environment's diffuse light is kept under the baked GI
+const GI_ENV = 0.3;
 const GI_HEMI = 0.2;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -1318,7 +1320,7 @@ class Game {
     }
     applyGI(data);
     GI.gain = GI_GAIN;
-    GI.envDiffuse = 0;
+    GI.envDiffuse = GI_ENV;
     this.hemi.intensity = GI_HEMI;
   }
 
@@ -1804,4 +1806,5 @@ loadAssets((p) => {
   } catch (e) { /* fall back to the serif */ }
   const game = new Game();
   window.__game = game;
+  window.__GI = GI; // (for tuning from the console)
 });
