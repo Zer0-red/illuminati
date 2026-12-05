@@ -2924,8 +2924,11 @@ function hairMaterial(color) {
     mat.onBeforeCompile = (shader) => {
       shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
         #ifdef USE_COLOR_ALPHA
+          // toward the edge the strands thin out in number and in weight
+          // alike: fine hairs over the skin, not cut ends
           float strandA = texture2D( map, vMapUv * vec2( 1.7, 1.0 ) ).g;
-          diffuseColor.a = clamp( vColor.a * 1.9 - 0.75 + ( strandA - 0.5 ) * 1.1, 0.0, 1.0 );
+          float edgeK = smoothstep( 0.18, 0.92, vColor.a );
+          diffuseColor.a = clamp( edgeK * 1.25 - 0.22 + ( strandA - 0.5 ) * ( 0.45 + 0.7 * edgeK ), 0.0, 1.0 );
         #endif`).replace('#include <opaque_fragment>', `
         // where the strands gather at the nape their tangents fold to a
         // point and the anisotropic highlight runs away into a spark: a

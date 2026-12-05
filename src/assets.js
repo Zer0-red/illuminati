@@ -276,7 +276,11 @@ function scalp(g, key) {
     const az = Math.atan2(qx, qz), el = Math.asin(Math.max(-1, Math.min(1, qy / r)));
     const root = hairlineElev(az, key) - 0.03;
     const ear = Math.abs(x) > 0.0855 && y > -0.085 && y < 0.055 && z > -0.04 && z < 0.085;
-    out[i * 2] = ear || y < -0.16 ? 0 : sm(root - 0.06, root + 0.03, el);
+    // (from just above the roots: at the hairline itself the shell's
+    // sparse fine hairs lie over bare skin, and the tint grows in under
+    // them as they thicken, longest at the nape)
+    const back = Math.max(0, -Math.cos(az));
+    out[i * 2] = ear || y < -0.16 ? 0 : sm(root + 0.01, root + 0.1 + 0.08 * back, el);
     // a full mask's outline (characters.js maskOutline), a little inside its edge
     const e = Math.hypot(x / 0.078, (y + 0.0065) / 0.1155);
     out[i * 2 + 1] = Math.max(sm(0.9, 0.98, e), sm(0.075, 0.045, z));

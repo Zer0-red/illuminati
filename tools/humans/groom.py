@@ -186,6 +186,14 @@ def hairline_elev(a, style):
     return np.interp(aa, xs, ys)
 
 
+def jag(a):
+    """The hairline's small irregularities, never a ruled edge (radians):
+    over the brow a soft peak in the middle and a wavering line."""
+    a = np.asarray(a, float)
+    peak = 0.035 * np.exp(-(a / 0.12) ** 2) - 0.012 * np.exp(-((np.abs(a) - 0.75) / 0.18) ** 2)
+    return peak + 0.016 * np.sin(a * 23 + 0.7) + 0.011 * np.sin(a * 41 + 2.1) + 0.007 * np.sin(a * 67)
+
+
 def trace(skull, d0, flow, steps, step, lift_fn, jitter, rs):
     """Comb a lock from root direction d0 over the skull along the flow
     (a direction in space for each point; None where the lock ends)."""
@@ -227,13 +235,19 @@ def combed(skull, key, C, G, flow, lift, N=360, M=48, NT=16):
     # roots spaced evenly along the hairline itself (it drops steeply behind
     # the ears), not by angle round the head
     af = np.linspace(-np.pi, np.pi, 4001)
-    hp = skull.point(from_angles(af, hairline_elev(af, key) - 0.03))
+    hp = skull.point(from_angles(af, hairline_elev(af, key) - 0.03 + jag(af)))
     al = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(hp, axis=0), axis=1))])
     roots = np.interp((np.arange(N) + 0.5) / N * al[-1], al, af)
+    # each column of strands starts a little higher or lower than its
+    # neighbours, and thickens over its own length, so the hairs begin at
+    # staggered heights rather than on one line
+    stagger = rs.random(N)
+    stagger = 0.5 * stagger + 0.25 * (np.roll(stagger, 1) + np.roll(stagger, -1))
+    stagger = (stagger - stagger.min()) / (stagger.max() - stagger.min())
     lines = []
     for i in range(N):
         ai = roots[i]
-        d0 = from_angles(np.array(ai), np.array(hairline_elev(ai, key) - 0.03))
+        d0 = from_angles(np.array(ai), np.array(hairline_elev(ai, key) - 0.03 + jag(ai) + 0.05 * (stagger[i] - 0.5)))
         pts, dirs, _ = trace(skull, d0, flow, 90, STEP * 0.5, lambda s_, d_: 0.0, 0.0, rs)
         # run the last of the way into the gathering point
         pts = np.vstack([pts, end]); dirs = np.vstack([dirs, G])
@@ -266,10 +280,16 @@ def combed(skull, key, C, G, flow, lift, N=360, M=48, NT=16):
     Nn *= np.sign(np.sum(Nn * D, -1, keepdims=True) + 1e-9)
     Nn = norm(Nn * 0.85 + D * 0.15)
     UV = np.stack([S / 0.06, np.broadcast_to(v * NT, S.shape)], -1)
-    shade = (0.6 + 0.4 * smooth(0.0, 0.03, S)) * (0.9 + 0.1 * ridge[None, :]) * (1 - 0.3 * smooth(0.85, 1.0, t))[:, None]
+    shade = (0.74 + 0.26 * smooth(0.0, 0.03, S)) * (0.9 + 0.1 * ridge[None, :]) * (1 - 0.3 * smooth(0.85, 1.0, t))[:, None]
     # the roots thin to single hairs over the scalp (which is tinted the
     # hair's colour under them: assets.js scalp)
-    alpha = 0.62 + 0.38 * smooth(0.0, 0.006, S)
+    # (over a centimetre or two: longest at the nape, where swept-up hair
+    # shows the fine short hairs it grows from)
+    front = np.maximum(0, np.cos(roots[np.arange(N + 1) % N]))[None, :]
+    ramp = (0.014 + 0.008 * (1 - front)) * (0.55 + 0.9 * np.append(stagger, stagger[0])[None, :])
+    # (linear: the engine shows strands from about 0.2 and all of them by
+    # 0.9, so the thinning is spread over the whole of the ramp)
+    alpha = 0.18 + 0.82 * np.clip(S / ramp, 0, 1)
     ms.grid(P, Nn, UV, shade, alpha, T=du)
     return ms
 
@@ -393,33 +413,35 @@ def groom(key):
         if female:
             # the pompadour: hair from the front rises over a cushion, from
             # the roots up (not standing off the brow at the hairline)
-            rise = float(smooth(0.0, 0.055, s)) * (1 - float(smooth(0.07, 0.13, s)))
-            return base + 0.022 * front * front * rise
+            # (lying close for its first centimetre, so the hairline itself
+            # is not lifted off the brow as a visor)
+            rise = float(smooth(0.01, 0.07, s)) * (1 - float(smooth(0.08, 0.14, s)))
+            return base + 0.017 * front * front * rise
         # a man's: a little toupee at the front, then close over the crown
         return base + 0.008 * front ** 3 * math.sin(min(math.pi, s / 0.06 * math.pi))
 
     sheet = combed(skull, key, C, G, flow, lift)
-    ROLLS = ((-0.13, 1.2, 2.35, 0.0135),)
-    if not female:
-        sheet.append(roll_tubes(skull, C, ROLLS))
+    # a man's single roll over each ear; a woman's pair of small curls laid
+    # one above the other behind the temple and over the ear
+    ROLLS = ((-0.13, 1.2, 2.35, 0.0135),) if not female else ((0.04, 1.5, 2.25, 0.0102), (-0.17, 1.66, 2.3, 0.0095))
+    sheet.append(roll_tubes(skull, C, ROLLS))
     first = len(sheet.I)
-    if not female:
-        roll_locks(skull, ROLLS, m, rs)
+    roll_locks(skull, ROLLS, m, rs)
 
     if female:
         # the chignon: locks coiled into a bun where they gather
         g = skull.point(G, 0.012)
         up = norm(G)
         ex = np.array([1.0, 0, 0]); ey = norm(np.cross(up, ex))
-        for k in range(70):
+        for k in range(120):
             ph = rs.random() * 2 * np.pi
-            rr = 0.012 + 0.022 * rs.random()
+            rr = 0.016 + 0.024 * rs.random()
             turns = 1.4 + rs.random()
-            M = 40
+            M = 48
             tt = np.linspace(0, 1, M)
             ang = ph + tt * turns * 2 * np.pi
-            rad = rr * (1 - 0.55 * tt)
-            hgt = 0.004 + 0.03 * tt * (0.5 + 0.5 * rs.random()) + 0.01 * np.sin(tt * np.pi)
+            rad = rr * (1 - 0.6 * tt)
+            hgt = 0.004 + 0.034 * tt * (0.5 + 0.5 * rs.random()) + 0.012 * np.sin(tt * np.pi)
             pts = g + (np.cos(ang)[:, None] * ex + np.sin(ang)[:, None] * ey) * rad[:, None] + up * hgt[:, None]
             nr = norm((np.cos(ang)[:, None] * ex + np.sin(ang)[:, None] * ey) * 0.7 + up * 0.7)
             w = np.full(M, 0.008 + 0.004 * rs.random())
