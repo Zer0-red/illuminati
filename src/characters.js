@@ -405,6 +405,131 @@ function drapeFrontZ(seed, y) {
   return pts[pts.length - 1].z;
 }
 
+// A bow of silk ribbon (front +z, about 6 cm across): two loops, each a
+// flattened turn of ribbon pinched into the knot and full at its tip, the
+// knot wrapped round them, and two tails cut in a swallowtail.
+function ribbonBowGeometry() {
+  return geo('ribbonBow', () => {
+    const W = 0.013, parts = [];
+    for (const side of [-1, 1]) {
+      parts.push(gridSurface((u, v) => {
+        const th = u * Math.PI * 2, o = (1 - Math.cos(th)) / 2;
+        const pinch = 0.3 + 0.7 * smooth(0.0, 0.4, o);
+        const x = side * (0.0035 + 0.024 * o);
+        const z = 0.0068 * Math.sin(th) * (0.5 + 0.5 * o);
+        const yy = (v - 0.5) * W * pinch + 0.004 * o * o + 0.0012 * Math.sin(th) * (v - 0.5);
+        return new THREE.Vector3(x, yy, z * (0.7 + 0.3 * Math.cos(Math.PI * (v - 0.5))));
+      }, 40, 6, { uvScale: [3, 1] }));
+      parts.push(gridSurface((u, v) => {
+        const sx = (u - 0.5) * 2, t = v;
+        const px = side * (0.002 + 0.011 * t + 0.003 * Math.sin(Math.PI * t));
+        const py = -0.002 - 0.026 * t;
+        const tx = side * (0.011 + 0.003 * Math.PI * Math.cos(Math.PI * t)), ty = -0.026;
+        const l = Math.hypot(tx, ty);
+        const w = W * (0.85 - 0.1 * t) / 2;
+        // the end cut in a V
+        const notch = t > 0.999 ? 0.0055 * (1 - Math.abs(sx)) : 0;
+        return new THREE.Vector3(px + (-ty / l) * sx * w + (tx / l) * notch * -1, py + (tx / l) * sx * w + 0.0 + notch, 0.0025 - 0.0015 * t + 0.0012 * Math.sin(Math.PI * t * 1.5));
+      }, 4, 16, { uvScale: [1, 2] }));
+    }
+    // the knot
+    parts.push(gridSurface((u, v) => {
+      const a = u * Math.PI * 2;
+      return new THREE.Vector3(Math.cos(a) * 0.0046, (v - 0.5) * 0.0095, Math.sin(a) * 0.0058 + 0.0012);
+    }, 16, 3, { uvScale: [1, 1] }));
+    return mergeGeometries(parts);
+  });
+}
+
+// A woven gold galloon: a flat band of metal thread laid along `pts` on the
+// cloth whose outward normals there are `nrm`, `w` wide, a raised cord along
+// each edge and its face woven in a chevron twill (galloonMaterial).
+function galloonBand(pts, nrm, w) {
+  const NS = 9, M = pts.length;
+  const pos = [], uv = [], idx = [];
+  const t = new THREE.Vector3(), b = new THREE.Vector3();
+  let s = 0;
+  for (let k = 0; k < M; k++) {
+    if (k) s += pts[k].distanceTo(pts[k - 1]);
+    t.subVectors(pts[Math.min(M - 1, k + 1)], pts[Math.max(0, k - 1)]).normalize();
+    b.crossVectors(t, nrm[k]).normalize();
+    for (let j = 0; j < NS; j++) {
+      const q = (j / (NS - 1)) * 2 - 1, aq = Math.abs(q);
+      // domed a little, the cords standing proud, the very edge tucked down
+      const h = 0.0006 * (1 - q * q) + 0.0008 * Math.exp(-(((aq - 0.8) / 0.11) ** 2)) - 0.0012 * smooth(0.9, 1.0, aq);
+      const p = pts[k].clone().addScaledVector(b, (q * w) / 2).addScaledVector(nrm[k], h);
+      pos.push(p.x, p.y, p.z);
+      uv.push(s / w, j / (NS - 1));
+    }
+  }
+  for (let k = 0; k < M - 1; k++) {
+    for (let j = 0; j < NS - 1; j++) {
+      const a = k * NS + j, c = a + NS;
+      idx.push(a, c, a + 1, a + 1, c, c + 1);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  // wound to face out from the cloth
+  const n0 = new THREE.Vector3().fromBufferAttribute(g.attributes.normal, (NS >> 1));
+  if (n0.dot(nrm[0]) < 0) {
+    const ix = g.index.array;
+    for (let i = 0; i < ix.length; i += 3) { const tmp = ix[i + 1]; ix[i + 1] = ix[i + 2]; ix[i + 2] = tmp; }
+    g.computeVertexNormals();
+  }
+  return g.toNonIndexed();
+}
+
+// The galloon's weave, one tile to each width of the band along it: two
+// twisted cords at the edges, a groove inside each, and between them the
+// gold threads floated in chevrons; the grooves and the gaps between the
+// threads darker and duller.
+function galloonMaterial() {
+  return cached(matCache, 'galloon', () => {
+    const W = 128, H = 64;
+    const col = new Uint8Array(W * H * 4), rb = new Uint8Array(W * H * 4);
+    for (let j = 0; j < H; j++) {
+      for (let i = 0; i < W; i++) {
+        const x = i / W, y = (j + 0.5) / H, ay = Math.abs(y - 0.5);
+        let lum, hgt;
+        if (ay > 0.36) {
+          const tw = Math.abs(Math.sin(Math.PI * (x * 7 + (y > 0.5 ? 1 : -1) * y * 9)));
+          lum = 0.45 + 0.55 * Math.pow(tw, 0.6); hgt = 0.5 + 0.5 * tw;
+        } else if (ay > 0.3) {
+          lum = 0.22; hgt = 0.0;
+        } else {
+          const v = (x * 3 + ay * 2.6) % 1;
+          const thread = 0.5 + 0.5 * Math.cos(2 * Math.PI * v);
+          const fine = 0.85 + 0.15 * Math.sin(2 * Math.PI * ((x * 3 + ay * 2.6) * 7));
+          lum = (0.42 + 0.58 * Math.pow(thread, 0.7)) * fine; hgt = 0.25 + 0.6 * thread;
+        }
+        const k = (j * W + i) * 4;
+        const c = Math.round(255 * Math.min(1, lum));
+        col[k] = col[k + 1] = col[k + 2] = c; col[k + 3] = 255;
+        // roughness in green (dull in the grooves), height in red for the bump
+        rb[k] = Math.round(255 * hgt); rb[k + 1] = Math.round(255 * (0.75 - 0.4 * lum)); rb[k + 2] = 0; rb[k + 3] = 255;
+      }
+    }
+    const tex = (data, srgb) => {
+      const t = new THREE.DataTexture(data, W, H, THREE.RGBAFormat);
+      t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.ClampToEdgeWrapping;
+      t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
+      t.anisotropy = 4;
+      if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+      t.needsUpdate = true;
+      return t;
+    };
+    const rough = tex(rb, false);
+    return new THREE.MeshStandardMaterial({
+      color: 0xc8a050, metalness: 1, roughness: 1, map: tex(col, true), roughnessMap: rough,
+      bumpMap: rough, bumpScale: 1.2, envMapIntensity: 1.0,
+    });
+  });
+}
+
 // A galloon laid on the drape: round the cloak's hem, round the cape's, and
 // down the centre front between them, following every fold.
 function drapeTrim(seed, flare, part) {
@@ -2862,9 +2987,11 @@ function gloveArmGeometry(L = 0.24) {
 // kid gloves: fine-grained leather, a soft sheen across the knuckles
 function gloveMaterial(white) {
   return cached(matCache, 'glove-' + white, () => new THREE.MeshPhysicalMaterial({
-    color: white ? 0xe8e4da : 0x100e10, roughness: white ? 0.72 : 0.7, sheen: 0.7, sheenColor: new THREE.Color(white ? 0xffffff : 0x4a464e),
-    sheenRoughness: 0.55, normalMap: texView('leather_red_02', 'nor', 9), normalScale: new THREE.Vector2(0.7, 0.7),
-    roughnessMap: texView('leather_red_02', 'rough', 9), envMapIntensity: 0.3, specularIntensity: 0.75,
+    // (kid: a soft satin lustre, not a polish; the grain's roughness map
+    // averages a half, so these come to about 0.55 and 0.68)
+    color: white ? 0xe8e4da : 0x141116, roughness: white ? 1.35 : 1.1, sheen: 0.6, sheenColor: new THREE.Color(white ? 0xffffff : 0x56505a),
+    sheenRoughness: 0.6, normalMap: texView('leather_red_02', 'nor', 9), normalScale: new THREE.Vector2(0.7, 0.7),
+    roughnessMap: texView('leather_red_02', 'rough', 9), envMapIntensity: 0.3, specularIntensity: 0.6,
   }));
 }
 
@@ -3224,17 +3351,23 @@ export function createCharacter(opts = {}) {
       return new THREE.Vector3(p.x * 1.012, p.y, p.z * 1.012 + 0.002);
     }, 12, 20, { uvScale: [1, 2] })), stomacherMaterial(o.trim || 0x7a0c16));
     body.add(stomacher);
+    // the échelle: a ladder of silk ribbon bows down the stomacher, each a
+    // little smaller than the one above, tilted to lie on it
+    const ribbon = cached(matCache, 'ribbon-' + robing.uuid, () => {
+      const r2 = robing.clone();
+      r2.onBeforeCompile = robing.onBeforeCompile;
+      r2.customProgramCacheKey = robing.customProgramCacheKey;
+      r2.side = THREE.DoubleSide;
+      return r2;
+    });
     for (let i = 0; i < 4; i++) {
       const y = 1.27 - i * 0.075;
-      const bow = new THREE.Mesh(geo('gownBow', () => {
-        const l = new THREE.SphereGeometry(0.02, 10, 8).scale(1.4, 0.75, 0.45).translate(-0.024, 0, 0);
-        const r = new THREE.SphereGeometry(0.02, 10, 8).scale(1.4, 0.75, 0.45).translate(0.024, 0, 0);
-        const k = new THREE.SphereGeometry(0.009, 8, 6);
-        return mergeGeometries([l, r, k]);
-      }), m.gold);
+      const bow = new THREE.Mesh(ribbonBowGeometry(), ribbon);
       const p = gownPoint(0, y, Math.round(seed));
-      bow.position.set(0, y, p.z * 1.012 + 0.01);
-      bow.scale.set(0.75 - i * 0.1, 0.75 - i * 0.1, 0.5);
+      const dz = (gownPoint(0, y + 0.01, Math.round(seed)).z - gownPoint(0, y - 0.01, Math.round(seed)).z) / 0.02;
+      bow.position.set(0, y, p.z * 1.012 + 0.0085);
+      bow.rotation.x = Math.atan(dz);
+      bow.scale.setScalar(1 - i * 0.11);
       body.add(bow);
     }
     const choker = new THREE.Mesh(geo('choker2', () => {
@@ -3301,31 +3434,33 @@ export function createCharacter(opts = {}) {
       return (v < 0.42 ? 0.055 + (0.42 - v) * 0.12 : 0.055) * Math.PI * 2;
     };
     const ventW = (y) => 0.004 + 0.034 * smooth(COAT_VENT, 0.52, y);
-    const tube = (pts, r, seg = 2) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'centripetal'), pts.length * seg, r, 5, false).toNonIndexed();
     // the gilt braid swings with the skirts it edges
-    coatTrim = cached(matCache, 'coatTrim', () => m.oldGold.clone());
+    coatTrim = galloonMaterial();
     const braid = new THREE.Mesh(geo('coatBraid', () => {
       const parts = [];
       for (const side of [-1, 1]) {
         // up the front edge from the hem to the collar
-        const edge = [];
-        for (let k = 0; k <= 30; k++) {
-          const y = 0.508 + (k / 30) * 0.9;
-          edge.push(coatSurface(side * opening(y), y, 0.004));
+        const edge = [], en = [];
+        // (inset a little from the edge, so that it lies on the cloth)
+        const along = (t, y, off) => { const p = coatSurface(t, y, off); edge.push(p); en.push(coatSurface(t, y, off + 0.004).sub(p).normalize()); };
+        for (let k = 0; k <= 60; k++) {
+          const y = 0.508 + (k / 60) * 0.9;
+          along(side * (opening(y) + 0.008 / Math.max(0.08, profileAt(COAT, y).a)), y, 0.0015);
         }
-        parts.push(tube(edge, 0.006));
+        parts.push(galloonBand(edge, en, 0.016));
         // round the hem, over the pleats, and up the edge of the vent
-        const hem = [];
+        const hem = [], hn = [];
         const t0 = opening(0.508), t1 = Math.PI - ventW(0.508);
+        const put = (t, y, off) => { const p = coatSurface(t, y, off); hem.push(p); hn.push(coatSurface(t, y, off + 0.004).sub(p).normalize()); };
         for (let k = 0; k <= 160; k++) {
           const t = t0 + ((t1 - t0) * k) / 160;
-          hem.push(coatSurface(side * t, 0.508, 0.004));
+          put(side * t, 0.516, 0.0015);
         }
         for (let k = 1; k <= 12; k++) {
-          const y = 0.508 + ((COAT_VENT - 0.508) * k) / 12;
-          hem.push(coatSurface(side * (Math.PI - ventW(y) - 0.012), y, 0.003));
+          const y = 0.516 + ((COAT_VENT - 0.516) * k) / 12;
+          put(side * (Math.PI - ventW(y) - 0.012), y, 0.0012);
         }
-        parts.push(tube(hem, 0.006));
+        parts.push(galloonBand(hem, hn, 0.016));
       }
       return mergeGeometries(parts);
     }), coatTrim);
@@ -3364,14 +3499,13 @@ export function createCharacter(opts = {}) {
     body.add(new THREE.Mesh(geo('coatFlapBraid', () => {
       const parts = [];
       for (const side of [-1, 1]) {
-        const pts = [];
-        pts.push(flapAt(side, 0, 0.905, 0.007));
-        for (let i = 0; i <= 48; i++) {
-          const t = i / 48;
-          pts.push(flapAt(side, t, flapBottom(t), 0.011));
+        const pts = [], pn = [];
+        for (let i = 0; i <= 72; i++) {
+          const t = i / 72;
+          const p = flapAt(side, t, flapBottom(t) + 0.005, 0.0105);
+          pts.push(p); pn.push(flapAt(side, t, flapBottom(t) + 0.005, 0.0145).sub(p).normalize());
         }
-        pts.push(flapAt(side, 1, 0.905, 0.007));
-        parts.push(tube(pts, 0.004, 3));
+        parts.push(galloonBand(pts, pn, 0.01));
       }
       return mergeGeometries(parts);
     }), coatTrim));
@@ -3553,14 +3687,19 @@ export function createCharacter(opts = {}) {
         g.computeVertexNormals();
         return g;
       }), wool));
-      const cuff = new THREE.Mesh(geo('cuffEdge', () => {
-        const t = new THREE.TorusGeometry(0.082, 0.0045, 6, 32);
-        t.rotateX(Math.PI / 2);
-        const p = t.attributes.position;
-        for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) + 0.012 * Math.max(0, -p.getZ(i) / 0.08));
-        t.translate(0, -0.126, 0.012 + 0.0075);
-        return t;
-      }), m.oldGold);
+      // the galloon round the cuff, just below its rolled top edge, bent to
+      // the cuff's lean as the cuff itself is
+      const cuff = new THREE.Mesh(geo('cuffGalloon', () => {
+        const pts = [], nrm = [];
+        const y0 = -0.1375, r = 0.0812 + 0.0012;
+        for (let k = 0; k <= 72; k++) {
+          const a = (k / 72) * Math.PI * 2;
+          const x = Math.cos(a) * r, z = Math.sin(a) * r;
+          pts.push(new THREE.Vector3(x, y0 + 0.012 * Math.max(0, -z / 0.08), z + 0.012 + ((-y0 - 0.12) / 0.12) * 0.015));
+          nrm.push(new THREE.Vector3(Math.cos(a), 0.12, Math.sin(a)).normalize());
+        }
+        return galloonBand(pts, nrm, 0.015);
+      }), galloonMaterial());
       elbow.add(cuff);
       for (let k = 0; k < 3; k++) {
         const b = new THREE.Mesh(geo('cuffButton', () => new THREE.SphereGeometry(0.0075, 10, 8).scale(0.6, 1, 1)), m.gold);
