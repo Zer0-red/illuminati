@@ -132,7 +132,7 @@ export class NPCManager {
     this.add({ build: 'robe', robe: 0x5a0508, mask: 'bauta', headwear: 'hood', hoodColor: 0x5a0508, trim: 0x9a7a2a, trimMetal: true, fold: false }, { id: 'cardinal', name: 'The Cardinal', x: -5.8, z: -12.4, facing: face(-5.8, -12.4, -3, -14), room: 'ballroom' });
     const banker = this.add({ build: 'robe', robe: 0x0a0a0c, mask: 'gold', headwear: 'tricorn', trim: 0x8a6a2a, trimMetal: true, fold: false }, { id: 'banker', name: 'The Banker', x: 6.2, z: -24.2, facing: face(6.2, -24.2, 3, -22), room: 'ballroom' });
     banker.play = coinTrick(banker);
-    this.add({ build: 'robe', robe: 0x1a140e, mask: 'scholar', headwear: 'none', hair: 0xcfc8b8, bands: true, fold: false }, { id: 'librarian', name: 'The Librarian', x: -15.1, z: -16.3, facing: face(-15.1, -16.3, -17, -14.5), room: 'library' });
+    this.add({ build: 'robe', robe: 0x1a140e, mask: 'scholar', headwear: 'none', hair: 0xcfc8b8, bands: true, gloves: 'white', fold: false }, { id: 'librarian', name: 'The Librarian', x: -15.1, z: -16.3, facing: face(-15.1, -16.3, -17, -14.5), room: 'library' });
     // those you speak with talk with their hands while their lines play
     for (const id of ['majordomo', 'cardinal', 'librarian']) this.named[id].play = talkingHands(this.named[id]);
     this.add({ build: 'robe', robe: 0x0a0506, mask: 'red', headwear: 'hood', staff: true }, { id: 'warden', name: 'The Warden', x: 0, z: -27.3, facing: 0, room: 'ballroom', watcher: false });
@@ -536,7 +536,9 @@ export class NPCManager {
       for (const p of this.dancers) {
         const orbit = t * (Math.PI * 2 / 70) + p.offset;
         const cx = Math.cos(orbit) * 4.0, cz = -18 + Math.sin(orbit) * 3.6;
-        const spin = -(t * (Math.PI * 2 / (bar * 2)) + p.offset * 3);
+        // the turn comes in steps, quickest as the feet pass on each beat
+        const beats = (t + p.offset) / beat;
+        const spin = -(t * (Math.PI * 2 / (bar * 2)) + p.offset * 3 + 0.09 * Math.sin(beats * Math.PI * 2));
         const R = 0.37;
         const ox = Math.cos(spin) * R, oz = Math.sin(spin) * R;
         p.a.pos.set(cx + ox, 0, cz + oz);
@@ -559,7 +561,8 @@ export class NPCManager {
           // the turn carries the hem outward and behind
           sw.lag.value.set(0.05, -0.08, n.char.opts.build === 'gown' ? 0.09 : 0.05, n.char.opts.build === 'gown' ? 0.36 : 0.3);
           sw.ripple.value.set(0.012, -spin * 3, 0.006, 0);
-          sw.legs.value.x = Math.sin(inBar * Math.PI * 6) * 0.08;
+          // one step a beat, the lead changing foot each time
+          sw.legs.value.x = Math.sin(beats * Math.PI) * 0.09 * sgn;
           sw.legs.value.y = -sw.legs.value.x;
         }
         holdHands(p, rise);
