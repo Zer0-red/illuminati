@@ -546,11 +546,28 @@ export function gownPoint(theta, y, seed, plain = false) {
     z = -Math.max(-z, -z + (want + z) * (1 - smooth(1.36, 1.42, y)));
   }
   if (plain) return new THREE.Vector3(x, y, z);
-  const pleats = 0.011 * Math.tanh(3 * Math.sin(tb * 15)) * gauss(tb / 0.3, 0) * smooth(0.0, 0.3, y) * (1 - smooth(1.36, 1.43, y));
+  // below the waist the skirt's own pleats; above it the sack's two double
+  // box pleats, pressed flat where they are stitched at the neckline and
+  // opening into deep folds as they fall free below the shoulder blades
+  const low = 0.011 * Math.tanh(3 * Math.sin(tb * 15)) * gauss(tb / 0.3, 0) * smooth(0.0, 0.3, y);
+  const pleats = (low * (1 - smooth(0.9, 0.96, y)) + sackPleat(tb, y) * smooth(0.9, 0.96, y)) * (1 - smooth(1.37, 1.43, y));
   // folds on the skirt, below the hoops
   const skirt = 1 - smooth(0.85, 1.02, y);
   const dr = skirt * (0.02 * folds(theta, y, seed, 9) + 0.006 * Math.sin(28 * theta + seed)) * (0.4 + 0.6 * (1 - y)) * (1 - 0.7 * back) + cord * fr + pleats;
   return new THREE.Vector3(x + s * dr, y, z + c * dr);
+}
+
+// The sack back's pleats across the back (tb, radians from the centre
+// back): four panels, two either side of a meeting fold at the centre,
+// their edges turned under in sharp valleys. sackFold is how deep in a
+// valley a point lies (1 at its floor), for the shade.
+const SACK_P = 0.2, SACK_W = 0.4;
+function sackFold(tb) {
+  return (1 - Math.pow(Math.abs(Math.sin((Math.PI * tb) / SACK_P)), 0.35)) * smooth(SACK_W + 0.08, SACK_W - 0.02, Math.abs(tb));
+}
+function sackPleat(tb, y) {
+  const amp = 0.007 + 0.014 * smooth(1.36, 1.12, y);
+  return amp * (0.62 - sackFold(tb) - 0.62 * (1 - smooth(SACK_W + 0.08, SACK_W - 0.02, Math.abs(tb))));
 }
 
 // a low square neckline; the shoulders are covered
@@ -666,12 +683,13 @@ function gownGeometry(seed) {
     const fab = drape ? mergeGeometries([gridSurface((u, v) => {
       const t = u * Math.PI * 2;
       return gownPoint(t, Y0 + v * (neckline(t) - Y0), seed);
-    }, 112, 30, {
+    }, 320, 34, {
       uvFn: (u, v, p) => [(u - 0.5) * Math.PI * 2 * 0.36, -(p.y - 1.0) / 0.4],
+      // dark down the valleys of the sack's pleats, deepest where they open
       shade: (u, v, p) => {
         const tb = Math.atan2(Math.sin(u * Math.PI * 2), -Math.cos(u * Math.PI * 2));
-        const pleat = Math.sin(tb * 15) * gauss(tb / 0.3, 0) * (1 - smooth(1.36, 1.43, p.y));
-        return 1 - 0.25 * Math.max(0, -pleat);
+        const f = sackFold(tb) * (1 - smooth(1.37, 1.43, p.y)) * (0.5 + 0.5 * smooth(1.36, 1.15, p.y));
+        return 1 - 0.55 * f * f;
       },
     }), gownSkirt(seed)]) : gridSurface((u, v) => {
       const t = robeT(u, v);
@@ -1142,6 +1160,26 @@ function limbGeometry(key, pts, radius, v0 = 0, v1 = 1) {
       const r = radius(t, a);
       return p.clone().addScaledVector(Nn, Math.cos(a) * r).addScaledVector(B, Math.sin(a) * r);
     }, 20, 28, { uvScale: [2, 2] });
+  });
+}
+
+// A sleeve along a bent arm, its cloth gathering where the arm bends:
+// `radius(t, a, radial)` gives the cloth's distance from the arm at t along
+// it, a round it, and the outward direction there in the figure.
+function bentSleeveGeometry(key, pts, radius, v1 = 1, nu = 40, nv = 52) {
+  return geo(key, () => {
+    const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p)), false, 'centripetal');
+    const N = 64;
+    const frames = curve.computeFrenetFrames(N, false);
+    const radial = new THREE.Vector3();
+    return gridSurface((u, v) => {
+      const t = v1 * v;
+      const p = curve.getPointAt(t);
+      const i = Math.min(N, Math.round(t * N));
+      const a = u * Math.PI * 2;
+      radial.copy(frames.normals[i]).multiplyScalar(Math.cos(a)).addScaledVector(frames.binormals[i], Math.sin(a));
+      return p.clone().addScaledVector(radial, radius(t, a, radial));
+    }, nu, nv, { uvScale: [2, 2] });
   });
 }
 
@@ -3009,7 +3047,15 @@ export function reachingArms(ch, { white = true, gripping = false, gripSide = 0 
     let upper, fore;
     if (gown) {
       // a fitted sleeve to the elbow, three tiers of lace, a long glove
-      upper = new THREE.Mesh(sleeveGeometry('reachGownUpper', [[0, 0.03, 0], [0, -0.13, 0.003], [0, -0.27, 0]], 0.044, 0.05), cloth);
+      // (bunched in a few ridges in front, in the crook of the elbow, which
+      // bends forward; drawn taut over its point)
+      upper = new THREE.Mesh(bentSleeveGeometry('reachGownUpper2', [[0, 0.03, 0], [0, -0.13, 0.003], [0, -0.27, 0]], (t, a, rad) => {
+        const crook = Math.pow(Math.max(0, rad.z + 0.05) / 1.05, 1.6) * smooth(0.55, 0.85, t);
+        const ph = t * 55 + 3 * Math.sin(t * 17) + 4.5 * rad.x + 1.2 * rad.x * rad.x;
+        const ridge = (Math.pow(Math.abs(Math.sin(ph)), 0.5) - 0.62) * (0.55 + 0.45 * Math.sin(ph * 0.5 + 1.3));
+        return 0.044 + 0.006 * Math.pow(t, 1.6) + 0.003 * Math.sin(a * 6 + t * 3) * t
+          + crook * (0.003 + 0.0095 * ridge) - 0.002 * Math.max(0, -rad.z) * smooth(0.6, 0.9, t);
+      }, 1, 40, 70), cloth);
       fore = new THREE.Group();
       fore.add(new THREE.Mesh(gloveArmGeometry(0.24), glove));
       // the engageantes: three tiers gathered at the elbow, each longer and
@@ -3366,32 +3412,33 @@ export function createCharacter(opts = {}) {
       b.position.set(0.018, y, (y > 1.0 ? p.b : 0.142) + 0.004);
       body.add(b);
     }
-    // the jabot: tiers of pleated lawn falling from the stock over the
-    // coat front, each hem cut in scallops
-    const jabot = geo('jabot', () => {
+    // the jabot: five tiers of gathered lawn cascading from the stock over
+    // the coat front, each narrow where it is sewn on and fanning into soft
+    // folds, edged with a deep band of lace that flutters at its hem
+    const jabotPoint = (i, u, t) => {
+      const top = 1.478 - i * 0.023, h = 0.046 + i * 0.004;
+      const w0 = 0.018 + i * 0.006, w1 = 0.048 + i * 0.011;
+      const sx = u - 0.5;
+      const x = sx * (w0 + (w1 - w0) * Math.pow(t, 0.8));
+      const ph = sx * (7 + i) * Math.PI * 2 + i * 1.9;
+      const fold = Math.sin(ph) + 0.3 * Math.sin(ph * 2.3 + i * 1.1);
+      const y = top - t * h + 0.003 * t * t * Math.cos(ph * 1.3 + i);
+      const front = profileAt(COAT, Math.min(1.53, y)).b;
+      const z = front + 0.004 + i * 0.0025 + t * 0.013 + (0.0012 + 0.0055 * Math.pow(t, 0.7)) * fold - x * x * 3;
+      return new THREE.Vector3(x, y, z);
+    };
+    const jabotTier = (key, t0, t1, rep) => geo(key, () => {
       const parts = [];
-      for (let i = 0; i < 4; i++) {
-        const w = 0.046 + i * 0.011, h = 0.05;
-        const top = 1.47 - i * 0.03;
-        const g = new THREE.PlaneGeometry(w, h, 36, 6);
-        const pp = g.attributes.position;
-        for (let k = 0; k < pp.count; k++) {
-          const X = pp.getX(k), t = (h / 2 - pp.getY(k)) / h;
-          const y = top - t * h + (t > 0.99 ? 0.004 * Math.abs(Math.sin(X * 380)) : 0);
-          const front = profileAt(COAT, Math.min(1.53, y)).b;
-          const z = front + 0.004 + i * 0.003 + t * 0.012 + 0.004 * (0.35 + t) * Math.sin(X * 240 + i * 1.7) - X * X * 4;
-          pp.setXYZ(k, X * (1 + t * 0.25), y, z);
-        }
-        parts.push(g.toNonIndexed());
+      for (let i = 0; i < 5; i++) {
+        parts.push(gridSurface((u, v) => jabotPoint(i, u, t0 + (t1 - t0) * v), 64, 10, { uvFn: (u, v) => [u * (rep + i * 0.6), 1 - v] }));
       }
-      const m2 = mergeGeometries(parts);
-      m2.computeVertexNormals();
-      return m2;
+      return mergeGeometries(parts.map((g) => normaliseForMerge(g, false)));
     });
     const lawn = cached(matCache, 'lawn', () => new THREE.MeshPhysicalMaterial({
       color: 0xd6d0c2, roughness: 0.72, sheen: 0.8, sheenColor: new THREE.Color(0xffffff), sheenRoughness: 0.5, side: THREE.DoubleSide,
     }));
-    body.add(new THREE.Mesh(jabot, lawn));
+    body.add(new THREE.Mesh(jabotTier('jabotLawn', 0, 0.62, 1), lawn));
+    body.add(new THREE.Mesh(jabotTier('jabotLace', 0.58, 1, 2.2), laceMaterial()));
   } else {
     const flare = o.scale > 1.04 ? 1.08 : 1;
     garment = shaded(cloth);
@@ -3541,7 +3588,30 @@ export function createCharacter(opts = {}) {
       const pts = [[s * 0.11, 1.4, -0.012], [s * 0.168, 1.3, -0.02], [s * 0.185, 1.16, -0.025], [s * 0.19, 1.09, -0.012], [s * 0.15, 1.04, 0.08], [s * 0.065, 1.005, 0.165]];
       const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p)), false, 'centripetal');
       const tE = 0.5;
-      body.add(new THREE.Mesh(limbGeometry('gownSleeve' + s, pts, (t, a) => 0.049 - 0.006 * t + 0.0025 * Math.sin(a * 5 + t * 9) * t, 0, tE + 0.02), cloth));
+      // the silk falls in long soft folds down the outside of the upper arm,
+      // is dragged in diagonal folds from the armpit, and is pushed up into
+      // ridges in the crook of the elbow: puffed between sharp creases, and
+      // fanning round the bend; over the point of the elbow it is drawn taut
+      const t0 = curve.getTangentAt(0.4), t1 = curve.getTangentAt(0.7);
+      const crookDir = t1.clone().sub(t0).normalize();
+      const crookSide = new THREE.Vector3().crossVectors(curve.getTangentAt(0.5), crookDir).normalize();
+      const pitDir = new THREE.Vector3(-s, -0.1, 0.25).normalize();
+      const outDir = new THREE.Vector3(s, 0, -0.2).normalize();
+      body.add(new THREE.Mesh(bentSleeveGeometry('gownSleeve3' + s, pts, (t, a, rad) => {
+        const inner = rad.dot(crookDir), across = rad.dot(crookSide);
+        const crook = Math.pow(Math.max(0, inner + 0.05) / 1.05, 1.6) * smooth(0.32, 0.47, t);
+        // a few folds, unevenly spaced and of uneven depth, slanting round
+        const ph = t * 100 + 5 * Math.sin(t * 31 + s) + 4.5 * across + 1.2 * across * across;
+        const ridge = (Math.pow(Math.abs(Math.sin(ph)), 0.5) - 0.62) * (0.55 + 0.45 * Math.sin(ph * 0.5 + 1.3 + s));
+        const pit = Math.pow(Math.max(0, rad.dot(pitDir)), 1.4) * smooth(0.0, 0.04, t) * (1 - smooth(0.1, 0.28, t));
+        const drag = Math.pow(Math.abs(Math.sin(Math.atan2(rad.dot(crookSide), rad.dot(pitDir)) * 3.5 - t * 70)), 0.6) - 0.6;
+        const out = Math.max(0, rad.dot(outDir));
+        return 0.048 - 0.006 * t
+          + 0.0024 * out * Math.sin(a * 5 + t * 9) * (0.3 + t)
+          + crook * (0.003 + 0.0095 * ridge)
+          - 0.0022 * Math.max(0, -inner) * smooth(0.3, 0.48, t)
+          + pit * 0.0042 * drag;
+      }, tE + 0.02, 48, 130), cloth));
       // the gloved forearm, straight from the elbow to the wrist
       const at = curve.getPointAt(tE), dir = curve.getTangentAt(tE);
       const fore = new THREE.Mesh(gloveArmGeometry(0.25), glove);

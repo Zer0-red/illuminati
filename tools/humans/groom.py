@@ -274,31 +274,87 @@ def combed(skull, key, C, G, flow, lift, N=360, M=48, NT=16):
     return ms
 
 
+def roll_axis(skull, side, e0, a0, a1, R, tz):
+    """A side roll's axis at tz along it (0 its front end, 1 its back), its
+    tangent, the directions out from the head and across, and its radius."""
+    az = side * (a0 + (a1 - a0) * tz)
+    # level, dipping a little where it passes over the ear
+    el = e0 - 0.035 * np.sin(np.pi * tz)
+    d = from_angles(az, el)
+    # full at the front, thinning behind, its end sunk into the hair
+    r = R * np.clip(tz / 0.07, 0, 1) ** 0.35 * (1 - 0.6 * smooth(0.6, 1.0, tz))
+    r = np.maximum(r, 1e-4)
+    h = R * 0.78 + 0.0035 - 0.75 * R * smooth(0.72, 1.0, tz)
+    axis = skull.point(d, h)
+    T = norm(np.gradient(axis, axis=0))
+    n0 = norm(d - T * np.sum(d * T, -1, keepdims=True))
+    b0 = np.cross(T, n0)
+    return axis, T, n0, b0, r
+
+
+def roll_locks(skull, rolls, m, rs):
+    """Locks wound round the side rolls, lying a little loose over them so
+    that the roll is not a smooth tube: each turns once or so round it,
+    creeping along it as it goes."""
+    tz = np.linspace(0, 1, 400)
+    for side in (-1, 1):
+        for (e0, a0, a1, R) in rolls:
+            axis, T, n0, b0, r = roll_axis(skull, side, e0, a0, a1, R, tz)
+            for k in range(46):
+                M = 30
+                tt = np.linspace(0, 1, M)
+                z0 = 0.12 + 0.72 * rs.random()
+                zz = np.clip(z0 + tt * (0.012 + 0.025 * rs.random()), 0, 1)
+                idx = np.clip((zz * (len(tz) - 1)).round().astype(int), 0, len(tz) - 1)
+                ph = rs.random() * 2 * np.pi
+                ang = ph + tt * (0.6 + 0.5 * rs.random()) * 2 * np.pi * side
+                ca, sa = np.cos(ang)[:, None], np.sin(ang)[:, None]
+                rad = ca * n0[idx] + sa * b0[idx]
+                # never down between the roll and the head
+                lift = r[idx] * (1.04 + 0.08 * rs.random() + 0.06 * np.sin(np.pi * tt))
+                pts = axis[idx] + rad * lift[:, None]
+                keep = np.cos(ang) > -0.55
+                if keep.sum() < 8:
+                    continue
+                pts, rad, tk = pts[keep], rad[keep], tt[keep]
+                w = (0.0045 + 0.004 * rs.random()) * (0.6 + 0.4 * np.sin(np.pi * np.linspace(0, 1, len(pts))))
+                shade = (0.8 + 0.2 * rs.random()) * (0.75 + 0.25 * np.clip(np.sum(rad * n0[idx[keep]], -1), 0, 1))
+                m.ribbon(pts, rad, w, np.full(len(pts), shade), alpha_tip=0.2, seed=rs.random())
+
+
 def roll_tubes(skull, C, rolls):
     """A man's side curls: rolls of hair lying along the head over the ears,
-    the hairs wound round each (one tile of the texture round, rounded shut at
-    the ends)."""
+    following its curve round from the temple to behind the ear, the hairs
+    wound round each (one tile of the texture round, a little helically).
+    The front end is a full, rounded spiral; behind, the roll thins and
+    tucks into the hair combed back over it."""
     ms = Mesh()
     for side in (-1, 1):
-        for (cy, cz, R, L) in rolls:
-            NA, NZ = 40, 28
+        for (e0, a0, a1, R) in rolls:
+            NA, NZ = 44, 48
             ang = np.linspace(0, 2 * np.pi, NA)
             tz = np.linspace(0, 1, NZ)
-            zz = cz + L * (tz - 0.5)
-            base = np.stack([np.zeros(NZ), np.full(NZ, cy), zz], -1)
-            dd = norm(base - np.array(C) + np.array([side * 0.08, 0, 0]))
-            r = R * np.sin(np.pi * tz) ** 0.18
-            axis = skull.point(dd, R * 0.75 + 0.004)
-            ring = np.stack([side * np.cos(ang), np.sin(ang), np.zeros(NA)], -1)   # (NA,3)
-            P = axis[None, :, :] + ring[:, None, :] * r[None, :, None]
-            # the radius changes along the roll: tilt the normals toward its ends
-            dr = np.gradient(r, zz)
-            Nn = norm(ring[:, None, :] + np.array([0, 0, -1.0])[None, None, :] * dr[None, :, None])
-            T = np.stack([-side * np.sin(ang), np.cos(ang), np.zeros(NA)], -1)[:, None, :].repeat(NZ, 1)
-            T = T + np.array([0, 0, 0.12])   # wound a little helically
-            UV = np.stack([np.broadcast_to(ang[:, None] / (2 * np.pi), (NA, NZ)), np.broadcast_to(zz[None, :] / 0.08, (NA, NZ))], -1)
-            shade = np.broadcast_to((0.72 + 0.28 * (0.5 + 0.5 * np.cos(ang)))[:, None], (NA, NZ)) * (0.8 + 0.2 * np.sin(np.pi * tz))[None, :]
-            ms.grid(P, Nn, UV, shade, np.ones((NA, NZ)), T=T)
+            axis, T, n0, b0, r = roll_axis(skull, side, e0, a0, a1, R, tz)
+            ca, sa = np.cos(ang)[:, None, None], np.sin(ang)[:, None, None]
+            ring = ca * n0[None] + sa * b0[None]                                   # (NA,NZ,3)
+            # pressed a little flat against the head, and not quite even
+            lump = 1 + 0.05 * np.sin(3 * ang[:, None] + 11 * tz[None, :] + side) + 0.03 * np.sin(7 * ang[:, None] - 5 * tz[None, :])
+            flat = 1 - 0.18 * np.clip(-np.cos(ang), 0, 1)[:, None]
+            rr = r[None, :] * lump * flat
+            P = axis[None] + ring * rr[..., None]
+            # normals: round the roll, tilted toward its ends where it narrows
+            dr = np.gradient(r) / np.maximum(np.linalg.norm(np.gradient(axis, axis=0), axis=-1), 1e-6)
+            Nn = norm(ring - T[None] * dr[None, :, None])
+            # the hairs run round the roll, wound a little along it
+            Tw = norm(-sa * n0[None] + ca * b0[None] + 0.15 * T[None])
+            sl = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(axis, axis=0), axis=1))])
+            UV = np.stack([np.broadcast_to(ang[:, None] / (2 * np.pi) + sl[None, :] / 0.05, (NA, NZ)),
+                           np.broadcast_to(sl[None, :] / 0.03, (NA, NZ))], -1)
+            # in shadow where it lies against the head and down its underside,
+            # and deep in the spiral of its front end
+            under = np.clip(-np.cos(ang), 0, 1)[:, None]
+            shade = (0.92 - 0.42 * under) * (0.55 + 0.45 * smooth(0.0, 0.08, tz))[None, :] * (1 - 0.25 * smooth(0.75, 1.0, tz))[None, :]
+            ms.grid(P, Nn, UV, shade, np.ones((NA, NZ)), T=Tw)
     return ms
 
 
@@ -343,9 +399,12 @@ def groom(key):
         return base + 0.008 * front ** 3 * math.sin(min(math.pi, s / 0.06 * math.pi))
 
     sheet = combed(skull, key, C, G, flow, lift)
+    ROLLS = ((-0.13, 1.2, 2.35, 0.0135),)
     if not female:
-        sheet.append(roll_tubes(skull, C, ((0.006, 0.006, 0.0135, 0.082),)))
+        sheet.append(roll_tubes(skull, C, ROLLS))
     first = len(sheet.I)
+    if not female:
+        roll_locks(skull, ROLLS, m, rs)
 
     if female:
         # the chignon: locks coiled into a bun where they gather
