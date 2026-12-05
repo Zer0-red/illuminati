@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { TessellateModifier } from 'three/addons/modifiers/TessellateModifier.js';
-import { featherTexture, creaseNormal, heightToNormal, broadcloth } from './textures.js';
+import { featherTexture, creaseNormal, heightToNormal, broadcloth, flowerSilk } from './textures.js';
 import { materials } from './materials.js';
 import { texView, A, JAW_PIVOT } from './assets.js';
 import { mulberry32 } from './util.js';
@@ -2620,6 +2620,9 @@ function maskMaterial(type, H = null) {
 
 // ---------------------------------------------------------------- materials
 
+// tiles of the flowered silk to a unit of the garments' UVs
+const BROCADE_REP = 2.2;
+
 // pale silks for the petticoats under the gowns
 const PETTICOATS = [0xb8a888, 0x9a8292, 0x8a96a2, 0xb09868, 0xa89a8a];
 
@@ -2643,32 +2646,46 @@ function fabric(color, kind = 'velvet') {
     // broadcloth's fulled nap, a tile to ~5 cm of the coat
     const bc = wool ? broadcloth() : null;
     const rep = (t, n) => { const v = t.clone(); v.repeat.set(n, n); v.needsUpdate = true; return v; };
-    const map = kind === 'velvet' ? texView('velour_velvet', 'grey', 3) : brocade ? texView('quatrefoil_jacquard_fabric', 'pattern', 2.5) : kind === 'satin' ? null : wool ? rep(bc.map, 5) : texView('rough_linen', 'grey', 4);
-    const normalMap = kind === 'velvet' ? texView('velour_velvet', 'nor', 3) : brocade ? texView('quatrefoil_jacquard_fabric', 'nor', 2.5) : wool ? rep(bc.normal, 5) : texView('rough_linen', 'nor', 4);
+    // the brocade: a flowered silk, one tile to BROCADE_REP of a unit of the
+    // garments' UVs, its figure and thread read in the shader
+    const fs = brocade ? flowerSilk() : null;
+    const map = kind === 'velvet' ? texView('velour_velvet', 'grey', 3) : brocade || kind === 'satin' ? null : wool ? rep(bc.map, 5) : texView('rough_linen', 'grey', 4);
+    const normalMap = kind === 'velvet' ? texView('velour_velvet', 'nor', 3) : brocade ? rep(fs.normal, BROCADE_REP) : wool ? rep(bc.normal, 5) : texView('rough_linen', 'nor', 4);
     const mat = new THREE.MeshPhysicalMaterial({
       // (black wool is never pitch black: its fibres scatter a little light)
-      color: c.clone().multiplyScalar(map ? (brocade ? 1.9 : wool ? 2.6 : 1.25) : 1),
+      color: c.clone().multiplyScalar(map ? (wool ? 2.6 : 1.25) : 1),
       map,
       normalMap,
-      roughness: kind === 'satin' ? 0.46 : brocade ? 0.48 : kind === 'wool' ? 0.8 : 0.84,
+      roughness: kind === 'satin' ? 0.22 : brocade ? 1 : kind === 'wool' ? 0.8 : 0.84,
       // (velvet's pile hides the weave's own gloss: its light is in the sheen)
       specularIntensity: kind === 'velvet' ? 0.35 : 1,
       // wool is matte: a faint, broad sheen; velvet and satin a strong rim
       // wool's loose fibres catch the light at a glancing angle, greyer than
       // the dyed cloth
-      sheen: kind === 'wool' ? 0.7 : kind === 'satin' ? 0.5 : 1,
+      sheen: kind === 'wool' ? 0.7 : kind === 'satin' ? 0.3 : 1,
       sheenColor: wool ? c.clone().lerp(new THREE.Color(0x77727c), 0.4) : sheen,
       sheenRoughness: kind === 'satin' ? 0.5 : kind === 'wool' ? 0.85 : 0.32,
-      envMapIntensity: kind === 'satin' ? 0.32 : kind === 'wool' ? 0.3 : 0.45,
+      envMapIntensity: kind === 'satin' ? 0.6 : kind === 'wool' ? 0.3 : 0.45,
     });
-    // silk: its long floats throw a highlight drawn out along the threads,
+    // silk: its long floats throw a highlight drawn out along the threads
+    // (satin's floats are long and its face near a mirror: the light lies on
+    // each fold as a liquid stripe, with the colour dark either side of it),
     // and the light that leaves them has been through the dyed fibre: the
     // gloss of a coloured silk is coloured, not the white of a varnish
     if (kind === 'satin' || brocade) {
-      mat.anisotropy = kind === 'satin' ? 0.5 : 0.3;
-      mat.specularIntensity = kind === 'satin' ? 0.95 : 0.6;
+      mat.anisotropy = kind === 'satin' ? 0.8 : 0.5;
+      mat.specularIntensity = kind === 'satin' ? 0.95 : 0.85;
       const hsl = c.getHSL({});
       mat.specularColor = new THREE.Color().setHSL(hsl.h, Math.min(1, hsl.s * 0.7), 0.72);
+    }
+    let uThread = null;
+    if (brocade) {
+      mat.roughnessMap = mat.metalnessMap = rep(fs.layers, BROCADE_REP);
+      mat.metalness = 1;
+      mat.envMapIntensity = 0.55;
+      // gold thread on the warm silks, silver on the cool and the dark
+      const h = c.getHSL({}).h, warm = c.getHSL({}).l > 0.06 && (h < 0.14 || h > 0.9 || (h > 0.2 && h < 0.45));
+      uThread = { value: new THREE.Color(warm ? 0xc99a4a : 0xb8bcc4) };
     }
     if (normalMap) {
       mat.normalScale.setScalar(kind === 'velvet' ? 0.6 : kind === 'satin' ? 0.18 : wool ? 0.5 : 0.4);
@@ -2684,8 +2701,21 @@ function fabric(color, kind = 'velvet') {
             uniform sampler2D uCreaseMap;`)
           .replace('#include <normal_fragment_maps>', CREASE_CHUNK)
           .replace('#include <roughnessmap_fragment>', SPECULAR_AA);
+        if (uThread) {
+          // the satin of the figure a shade lighter than the ground, the
+          // flower heads the colour of their thread
+          sh.uniforms.uThread = uThread;
+          sh.fragmentShader = sh.fragmentShader
+            .replace('#include <common>', '#include <common>\nuniform vec3 uThread;')
+            .replace('#include <map_fragment>', `#include <map_fragment>
+              {
+                vec4 lay = texture2D( roughnessMap, vRoughnessMapUv );
+                diffuseColor.rgb *= 1.0 + 0.25 * clamp( lay.r - lay.b, 0.0, 1.0 );
+                diffuseColor.rgb = mix( diffuseColor.rgb, uThread, lay.b );
+              }`);
+        }
       };
-      mat.customProgramCacheKey = () => 'crease';
+      mat.customProgramCacheKey = () => (uThread ? 'crease-brocade' : 'crease');
     }
     mat.name = `${kind}-${c.getHexString()}`;
     return mat;

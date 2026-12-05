@@ -1984,3 +1984,169 @@ export function broadcloth() {
     return { map: finish(col), normal: heightToNormal(hgt, 3) };
   });
 }
+
+// Flowered dress silk of the 1750s, at the scale it was woven: two trails
+// of flowers climbing the length of the cloth on serpentine stems, half a
+// repeat apart, a rose at each outer bend and a carnation at each inner one,
+// leaves turning off the stem between, sprigs scattered in the ground. The
+// leaves and stems are satin floats in the colour of the ground, so they
+// show only as the light catches them; the flower heads are brocaded in
+// metal thread. One set of layers serves every colourway: R the figure,
+// G the roughness, B the metal thread (read as roughness and metalness
+// maps), and a normal map of the weave.
+const FLOWER_S = 1024;
+export function flowerSilk() {
+  return cached('flower-silk', () => {
+    const S = FLOWER_S;
+    const fig = canvas(S), met = canvas(S);
+    const F = fig.getContext('2d'), M = met.getContext('2d');
+    for (const x of [F, M]) { x.fillStyle = '#000'; x.fillRect(0, 0, S, S); x.fillStyle = x.strokeStyle = '#fff'; x.lineCap = x.lineJoin = 'round'; }
+    const r = mulberry32(1751);
+    // every shape is drawn nine times, a repeat away each way, so the tile wraps
+    const wrap = (x, fn) => { for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) { x.save(); x.translate(ox, oy); fn(); x.restore(); } };
+    const both = (fn) => { wrap(F, () => fn(F, false)); wrap(M, () => fn(M, true)); };
+    const cut = (x, fn) => { x.save(); x.globalCompositeOperation = 'destination-out'; fn(); x.restore(); };
+    const leafPath = (x, L, W) => {
+      x.beginPath(); x.moveTo(0, 0);
+      x.bezierCurveTo(L * 0.25, -W * 1.1, L * 0.7, -W * 0.9, L, 0);
+      x.bezierCurveTo(L * 0.7, W * 0.9, L * 0.25, W * 1.1, 0, 0);
+    };
+    // a leaf, its midrib and veins left in the ground weave
+    const leaf = (x, px, py, ang, L, W) => {
+      x.save(); x.translate(px, py); x.rotate(ang);
+      leafPath(x, L, W); x.fill();
+      cut(x, () => {
+        x.lineWidth = Math.max(1.2, W * 0.12);
+        x.beginPath(); x.moveTo(L * 0.06, 0); x.quadraticCurveTo(L * 0.5, -W * 0.08, L * 0.92, 0); x.stroke();
+        x.lineWidth = Math.max(0.8, W * 0.07);
+        for (let k = 1; k <= 4; k++) {
+          const t = k / 5.2;
+          for (const sd of [-1, 1]) { x.beginPath(); x.moveTo(L * t, 0); x.lineTo(L * (t + 0.12), sd * W * 0.62 * Math.sin(Math.PI * (t + 0.06))); x.stroke(); }
+        }
+      });
+      x.restore();
+    };
+    // a full-blown rose seen from above: an outer ring of petals, an inner
+    // one turned between them, the cup, and stamens; the petals parted by
+    // fine lines of the ground
+    const rose = (x, px, py, R, rot) => {
+      x.save(); x.translate(px, py); x.rotate(rot);
+      for (let k = 0; k < 5; k++) { const a = (k / 5) * Math.PI * 2; x.beginPath(); x.ellipse(Math.cos(a) * R * 0.52, Math.sin(a) * R * 0.52, R * 0.5, R * 0.42, a, 0, Math.PI * 2); x.fill(); }
+      cut(x, () => {
+        x.lineWidth = Math.max(1.4, R * 0.045);
+        for (let k = 0; k < 5; k++) { const a = ((k + 0.5) / 5) * Math.PI * 2; x.beginPath(); x.moveTo(Math.cos(a) * R * 0.38, Math.sin(a) * R * 0.38); x.lineTo(Math.cos(a) * R * 1.02, Math.sin(a) * R * 1.02); x.stroke(); }
+        x.beginPath(); x.arc(0, 0, R * 0.6, 0, Math.PI * 2); x.stroke();
+      });
+      for (let k = 0; k < 5; k++) { const a = ((k + 0.5) / 5) * Math.PI * 2; x.beginPath(); x.ellipse(Math.cos(a) * R * 0.3, Math.sin(a) * R * 0.3, R * 0.3, R * 0.24, a, 0, Math.PI * 2); x.fill(); }
+      cut(x, () => {
+        x.lineWidth = Math.max(1.2, R * 0.04);
+        x.beginPath(); x.arc(0, 0, R * 0.36, 0, Math.PI * 2); x.stroke();
+        x.beginPath(); x.arc(0, 0, R * 0.17, 0, Math.PI * 2); x.fill();
+      });
+      for (let k = 0; k < 9; k++) { const a = (k / 9) * Math.PI * 2; x.beginPath(); x.arc(Math.cos(a) * R * 0.1, Math.sin(a) * R * 0.1, R * 0.035, 0, Math.PI * 2); x.fill(); }
+      x.restore();
+    };
+    // a carnation from the side: a calyx and a fan of fringed petals
+    const carnation = (x, px, py, R, ang) => {
+      x.save(); x.translate(px, py); x.rotate(ang);
+      x.beginPath(); x.moveTo(-R * 0.16, R * 0.55); x.quadraticCurveTo(-R * 0.2, R * 0.05, -R * 0.05, -R * 0.05); x.lineTo(R * 0.05, -R * 0.05); x.quadraticCurveTo(R * 0.2, R * 0.05, R * 0.16, R * 0.55); x.closePath(); x.fill();
+      for (let k = 0; k < 7; k++) {
+        const a = -Math.PI / 2 + (k - 3) * 0.36;
+        x.save(); x.rotate(a + Math.PI / 2); x.translate(0, -R * 0.08);
+        x.beginPath(); x.moveTo(-R * 0.1, 0);
+        // fringed tip
+        x.lineTo(-R * 0.2, -R * 0.62);
+        for (let j = 0; j <= 4; j++) x.lineTo(-R * 0.2 + j * R * 0.1, -R * (0.62 + (j % 2 ? 0.1 : 0.02)));
+        x.lineTo(R * 0.1, 0); x.closePath(); x.fill();
+        x.restore();
+      }
+      cut(x, () => { x.lineWidth = Math.max(1, R * 0.035); for (let k = 0; k < 6; k++) { const a = -Math.PI / 2 + (k - 2.5) * 0.36; x.beginPath(); x.moveTo(0, -R * 0.1); x.lineTo(Math.cos(a) * R * 0.6, Math.sin(a) * R * 0.6); x.stroke(); } });
+      x.restore();
+    };
+    const bud = (x, px, py, R, ang) => {
+      x.save(); x.translate(px, py); x.rotate(ang);
+      x.beginPath(); x.moveTo(0, R * 0.5); x.bezierCurveTo(-R * 0.55, R * 0.1, -R * 0.3, -R * 0.7, 0, -R); x.bezierCurveTo(R * 0.3, -R * 0.7, R * 0.55, R * 0.1, 0, R * 0.5); x.fill();
+      x.restore();
+    };
+    const stemPath = (x, pts, w) => { x.lineWidth = w; x.beginPath(); pts.forEach(([px, py], i) => (i ? x.lineTo(px, py) : x.moveTo(px, py))); x.stroke(); };
+    for (const k of [0, 1]) {
+      const cx = S * (0.25 + 0.5 * k), ph = k * 0.5, A = S * 0.085;
+      const sx = (y) => cx + A * Math.sin(2 * Math.PI * (y / S + ph));
+      const pts = [];
+      for (let y = 0; y <= S; y += 8) pts.push([sx(y), y]);
+      const yAt = (t) => ((t - ph + 2) % 1) * S; // where sin(2π(y/S+ph)) has phase t
+      // the stem, and a bend of it at each crest out to the flower
+      wrap(F, () => stemPath(F, pts, 6));
+      const yR = yAt(0.25), yL = yAt(0.75);
+      both((x, metal) => {
+        // the rose, out from the right-hand bend
+        const rx = sx(yR) + S * 0.1, ry = yR - S * 0.02;
+        if (!metal) {
+          stemPath(x, [[sx(yR), yR + 20], [sx(yR) + S * 0.05, yR + 10], [rx, ry]], 4.5);
+          leaf(x, sx(yR) + 18, yR + 30, 0.6, 104, 30);
+          leaf(x, rx - 10, ry + 46, 1.25, 86, 24);
+          leaf(x, rx + 40, ry - 56, -0.75, 78, 22);
+          bud(x, sx(yR) - 34, yR - 62, 22, -0.5);
+          stemPath(x, [[sx(yR) - 4, yR - 18], [sx(yR) - 30, yR - 44]], 3.5);
+        }
+        rose(x, rx, ry, 64, 0.3);
+        // the carnation, out from the left-hand bend, leaning on its stem
+        const lx = sx(yL) - S * 0.085, ly = yL - S * 0.03;
+        if (!metal) {
+          stemPath(x, [[sx(yL), yL + 18], [sx(yL) - S * 0.045, yL + 4], [lx, ly + 26]], 4.5);
+          leaf(x, sx(yL) - 14, yL + 36, Math.PI - 0.55, 96, 26);
+          leaf(x, lx + 16, ly - 30, -Math.PI / 2 - 0.4, 70, 18);
+          leaf(x, sx(yL) + 6, yL - 54, -0.9, 72, 20);
+        }
+        carnation(x, lx, ly, 70, -0.35);
+        // leaves paired up the stem between the flowers
+        if (!metal) {
+          for (const t of [0.05, 0.47, 0.55, 0.97]) {
+            const y = yAt(t), sd = t < 0.5 ? 1 : -1;
+            leaf(x, sx(y), y, -Math.PI / 2 + sd * 0.95, 54, 15);
+            leaf(x, sx(y), y + 10, -Math.PI / 2 - sd * 0.6, 44, 12);
+          }
+        }
+      });
+    }
+    // small sprigs strewn in the ground between the trails
+    for (const [px, py] of [[0.5, 0.12], [0.5, 0.62], [0.0, 0.37], [0.0, 0.87]]) {
+      const x0 = px * S + (r() - 0.5) * 30, y0 = py * S + (r() - 0.5) * 30, a = (r() - 0.5) * 1.2;
+      both((x, metal) => {
+        x.save(); x.translate(x0, y0); x.rotate(a);
+        if (!metal) { stemPath(x, [[0, 24], [0, -6]], 3); leaf(x, 0, 14, 0.5, 34, 10); leaf(x, 0, 8, Math.PI - 0.5, 30, 9); }
+        for (let j = 0; j < 4; j++) { const aa = (j / 4) * Math.PI * 2 + 0.4; x.beginPath(); x.ellipse(Math.cos(aa) * 9, -10 + Math.sin(aa) * 9, 8, 6, aa, 0, Math.PI * 2); x.fill(); }
+        x.restore();
+      });
+    }
+    const fd = F.getImageData(0, 0, S, S).data, md = M.getImageData(0, 0, S, S).data;
+    // the weave: a fine taffeta in the ground, satin floats running across
+    // the figure, the metal thread a crinkled flat strip laid in wider passes
+    const lay = canvas(S), hgt = canvas(S);
+    const L = lay.getContext('2d'), H = hgt.getContext('2d');
+    const li = L.createImageData(S, S), hi = H.createImageData(S, S);
+    const slub = new Float32Array(S), crink = new Float32Array(S * 4);
+    for (let i = 0; i < S; i++) slub[i] = (r() - 0.5) * 0.1;
+    for (let i = 0; i < crink.length; i++) crink[i] = r();
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const i = y * S + x, o = i * 4;
+      const mt = md[o] / 255, fg = Math.max(fd[o] / 255, mt), sat = fg - mt;
+      const tabby = ((x >> 1) + (y >> 1)) & 1;
+      const float = 0.5 + 0.5 * Math.sin((y % 5) / 5 * Math.PI * 2);
+      const strip = crink[(y >> 2) * 4 + ((x >> 3) & 3)];
+      const h = 0.32 + 0.03 * tabby * (1 - fg) + slub[y] * 0.5 * (1 - fg) + sat * (0.16 + 0.05 * float + slub[x] * 0.4) + mt * (0.26 + 0.08 * Math.sin((y % 4) / 4 * Math.PI * 2) + 0.06 * strip);
+      const v = Math.max(0, Math.min(255, h * 255));
+      hi.data[o] = hi.data[o + 1] = hi.data[o + 2] = v; hi.data[o + 3] = 255;
+      li.data[o] = fg * 255;
+      li.data[o + 1] = Math.max(0, Math.min(255, (0.58 - 0.32 * sat - 0.22 * mt + 0.04 * (tabby - 0.5) * (1 - fg) + slub[y] * 0.25) * 255));
+      li.data[o + 2] = mt * 255;
+      li.data[o + 3] = 255;
+    }
+    L.putImageData(li, 0, 0);
+    H.putImageData(hi, 0, 0);
+    const soft = canvas(S), sx2 = soft.getContext('2d');
+    sx2.filter = 'blur(0.6px)';
+    for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) sx2.drawImage(hgt, ox, oy);
+    return { layers: finish(lay, { srgb: false }), normal: heightToNormal(soft, 2.2) };
+  });
+}
