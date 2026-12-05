@@ -1929,3 +1929,58 @@ export function ledgerStone(lines, emblem = 'skull', seed = 3) {
     return { map, normal, roughness };
   });
 }
+
+// Broadcloth: wool woven, then fulled until the weave has felted shut. No
+// threads show, only a nap of loose fibres lying every which way over a
+// faint mottle where the felting took more or less. Grey (the garment's
+// colour multiplies it) and its relief as a normal map; one tile is a few
+// centimetres of cloth.
+export function broadcloth() {
+  return cached('broadcloth', () => {
+    const S = 512, TAU = Math.PI * 2;
+    const r = mulberry32(77);
+    const P = 64;
+    const lat = new Float32Array(P * P).map(() => r());
+    const noise = (x, y, per) => {
+      const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi;
+      const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+      const L = (a, b) => lat[(((a % per) + per) % per) + (((b % per) + per) % per) * P];
+      const a = L(xi, yi), b = L(xi + 1, yi), c = L(xi, yi + 1), d = L(xi + 1, yi + 1);
+      return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+    };
+    const col = canvas(S), hgt = canvas(S);
+    const cc = col.getContext('2d', { willReadFrequently: true }), hc = hgt.getContext('2d', { willReadFrequently: true });
+    const ci = cc.createImageData(S, S), hi = hc.createImageData(S, S);
+    for (let j = 0; j < S; j++) {
+      for (let i = 0; i < S; i++) {
+        const x = i / S, y = j / S;
+        // the felting's mottle, at two scales
+        const m = 0.6 * noise(x * 6, y * 6, 6) + 0.4 * noise(x * 24, y * 24, 24);
+        const q = (j * S + i) * 4;
+        const g = 196 + (m - 0.5) * 34;
+        ci.data[q] = ci.data[q + 1] = ci.data[q + 2] = g; ci.data[q + 3] = 255;
+        const h = 128 + (m - 0.5) * 50;
+        hi.data[q] = hi.data[q + 1] = hi.data[q + 2] = h; hi.data[q + 3] = 255;
+      }
+    }
+    cc.putImageData(ci, 0, 0); hc.putImageData(hi, 0, 0);
+    // the nap: short fibres, lighter than the cloth where they catch the
+    // light, drawn again across each edge so the tile wraps
+    for (let k = 0; k < 7000; k++) {
+      const x = r() * S, y = r() * S, a = r() * TAU, len = 3 + r() * 11, bend = (r() - 0.5) * 6;
+      const dx = Math.cos(a) * len, dy = Math.sin(a) * len;
+      const light = r() < 0.8;
+      for (const [ctx, st, alpha] of [[cc, light ? '#fff' : '#000', light ? 0.09 : 0.06], [hc, '#fff', 0.12]]) {
+        ctx.globalAlpha = alpha; ctx.strokeStyle = st; ctx.lineWidth = 0.6 + r() * 0.6;
+        for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) {
+          if ((ox && Math.min(x, S - x) > len) || (oy && Math.min(y, S - y) > len)) continue;
+          ctx.beginPath(); ctx.moveTo(x + ox, y + oy);
+          ctx.quadraticCurveTo(x + ox + dx / 2 - dy * bend / len, y + oy + dy / 2 + dx * bend / len, x + ox + dx, y + oy + dy);
+          ctx.stroke();
+        }
+      }
+    }
+    cc.globalAlpha = hc.globalAlpha = 1;
+    return { map: finish(col), normal: heightToNormal(hgt, 3) };
+  });
+}

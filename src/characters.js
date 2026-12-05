@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { TessellateModifier } from 'three/addons/modifiers/TessellateModifier.js';
-import { featherTexture, creaseNormal, heightToNormal } from './textures.js';
+import { featherTexture, creaseNormal, heightToNormal, broadcloth } from './textures.js';
 import { materials } from './materials.js';
 import { texView, A } from './assets.js';
 import { mulberry32 } from './util.js';
@@ -608,10 +608,17 @@ function coatDisp(d, y) {
   dr -= 0.006 * ventEdge;
   // the waist pulled in where the pleats are stitched and buttoned
   dr -= 0.004 * Math.exp(-(((y - 0.985) / 0.02) ** 2)) * smooth(0.3, 0.7, ad) * (1 - smooth(1.3, 1.6, ad));
+  // drag folds across the back, from under each arm down toward the
+  // waist's centre, where the cloth is pulled as the arms come forward
+  const q = ad * 0.17 * 0.8 - (y - 1.2) * 0.6;
+  const dragEnv = smooth(1.0, 1.13, y) * (1 - smooth(1.3, 1.4, y)) * smooth(0.12, 0.45, ad) * (1 - smooth(1.15, 1.45, ad));
+  const drag = Math.sin((q / 0.052) * Math.PI * 2 + 0.6) * (0.65 + 0.35 * Math.sin((q / 0.11) * Math.PI * 2 + y * 9));
+  dr += 0.0026 * drag * dragEnv;
   let ao = pl.ao * (1 - 0.35 * back) * (1 - 0.35 * side) * (1 - 0.45 * ventEdge);
   // in the fold valleys, under the arms, at the hem and under the collar
   ao *= 1 - 0.18 * skirt * Math.max(0, -fo) * (1 - inPleat);
   ao *= 1 - 0.3 * Math.exp(-(((y - 1.24) / 0.09) ** 2)) * Math.exp(-(((ad - Math.PI / 2) / 0.35) ** 2));
+  ao *= 1 - 0.16 * Math.max(0, -drag) * dragEnv;
   ao *= 0.86 + 0.14 * smooth(0.5, 0.6, y);
   ao *= 1 - 0.25 * smooth(1.47, 1.53, y);
   return { dr, ao };
@@ -650,6 +657,57 @@ function coatGeometry() {
       shade: (u, v) => info(u, v).ao,
     });
   });
+}
+
+// The coat's seams, too fine for its mesh, drawn into its normals from its
+// UVs (4 to the turn from the front, 3 over its height from 0.5 m): the
+// centre-back seam above the vent and the curved side-back seams, each a
+// narrow pressed groove between the two ridges of the seam allowances,
+// shadowed in the groove. Widened as it shrinks below a pixel, so it does
+// not shimmer.
+function coatSeams(mat) {
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (sh, r) => {
+    prev(sh, r);
+    sh.vertexShader = 'varying vec2 vCoatUv;\n' + sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n  vCoatUv = uv;');
+    sh.fragmentShader = `varying vec2 vCoatUv;
+      // slope of the seam's relief across it (s, metres from its line)
+      float seamSlope(float s, float fw, out float groove) {
+        float w1 = max(0.0012, fw * 1.5), w2 = max(0.0025, fw * 1.5);
+        float k1 = 0.0012 / w1, k2 = 0.0025 / w2, as = abs(s), o = 0.0042;
+        float e1 = exp(-s * s / (w1 * w1)), e2 = exp(-(as - o) * (as - o) / (w2 * w2));
+        groove = e1 * k1;
+        return k1 * 0.0006 * 2.0 * s / (w1 * w1) * e1 - k2 * 0.00035 * 2.0 * (as - o) / (w2 * w2) * e2 * sign(s);
+      }
+      float sideSeamAt(float y) { float t = smoothstep(0.98, 1.38, y); return ${(COAT_PLEAT - 0.02).toFixed(3)} + 0.42 * t * t; }
+      ` + sh.fragmentShader.replace('#include <clearcoat_normal_fragment_begin>', `
+      {
+        float th = vCoatUv.x * 1.5707963;
+        float yy = 0.5 + vCoatUv.y / 3.0 * 1.03;
+        float d = th - 3.1415927;
+        d -= 6.2831853 * floor((d + 3.1415927) / 6.2831853);
+        const float R = 0.17;
+        float g1, g2;
+        // centre back, from the collar to the top of the vent
+        float s1 = d * (0.2 - 0.07 * smoothstep(1.42, 1.5, yy));
+        float on1 = step(${(COAT_VENT - 0.01).toFixed(3)}, yy) * (1.0 - smoothstep(1.46, 1.5, yy));
+        float k1 = seamSlope(s1, fwidth(s1), g1) * on1;
+        // the side-back seams, armhole to hip
+        float ss = sideSeamAt(yy);
+        float s2 = (abs(d) - ss) * R;
+        float on2 = step(0.97, yy) * (1.0 - smoothstep(1.36, 1.4, yy));
+        float dss = (sideSeamAt(yy + 0.01) - sideSeamAt(yy - 0.01)) / 0.02 * R;
+        vec2 gr2 = normalize(vec2(sign(d), -dss));
+        float k2 = seamSlope(s2, fwidth(s2), g2) * on2;
+        vec2 tilt = vec2(k1, 0.0) + gr2 * k2;
+        normal = normalize(normal - tbn * vec3(tilt, 0.0));
+        diffuseColor.rgb *= 1.0 - 0.45 * max(g1 * on1, g2 * on2);
+      }
+      #include <clearcoat_normal_fragment_begin>`);
+  };
+  const key = mat.customProgramCacheKey;
+  mat.customProgramCacheKey = () => key() + '|seams';
+  return mat;
 }
 
 // A point on the coat's surface, with its relief, pushed out along the radius.
@@ -1680,17 +1738,24 @@ function fabric(color, kind = 'velvet') {
     const sheen = c.clone().lerp(new THREE.Color(0xffffff), kind === 'satin' ? 0.22 : 0.16);
     const brocade = kind === 'brocade';
     // (satin is smooth: no weave in its colour, only a whisper in its relief)
-    const map = kind === 'velvet' ? texView('velour_velvet', 'grey', 3) : brocade ? texView('quatrefoil_jacquard_fabric', 'pattern', 2.5) : kind === 'satin' ? null : texView('rough_linen', 'grey', 4);
-    const normalMap = kind === 'velvet' ? texView('velour_velvet', 'nor', 3) : brocade ? texView('quatrefoil_jacquard_fabric', 'nor', 2.5) : texView('rough_linen', 'nor', 4);
+    const wool = kind === 'wool';
+    // broadcloth's fulled nap, a tile to ~5 cm of the coat
+    const bc = wool ? broadcloth() : null;
+    const rep = (t, n) => { const v = t.clone(); v.repeat.set(n, n); v.needsUpdate = true; return v; };
+    const map = kind === 'velvet' ? texView('velour_velvet', 'grey', 3) : brocade ? texView('quatrefoil_jacquard_fabric', 'pattern', 2.5) : kind === 'satin' ? null : wool ? rep(bc.map, 5) : texView('rough_linen', 'grey', 4);
+    const normalMap = kind === 'velvet' ? texView('velour_velvet', 'nor', 3) : brocade ? texView('quatrefoil_jacquard_fabric', 'nor', 2.5) : wool ? rep(bc.normal, 5) : texView('rough_linen', 'nor', 4);
     const mat = new THREE.MeshPhysicalMaterial({
-      color: c.clone().multiplyScalar(map ? (brocade ? 1.9 : 1.25) : 1),
+      // (black wool is never pitch black: its fibres scatter a little light)
+      color: c.clone().multiplyScalar(map ? (brocade ? 1.9 : wool ? 2.6 : 1.25) : 1),
       map,
       normalMap,
       roughness: kind === 'satin' ? 0.4 : brocade ? 0.48 : kind === 'wool' ? 0.8 : 0.72,
       // wool is matte: a faint, broad sheen; velvet and satin a strong rim
-      sheen: kind === 'wool' ? 0.3 : 1,
-      sheenColor: sheen,
-      sheenRoughness: kind === 'satin' ? 0.3 : kind === 'wool' ? 0.75 : 0.32,
+      // wool's loose fibres catch the light at a glancing angle, greyer than
+      // the dyed cloth
+      sheen: kind === 'wool' ? 0.7 : 1,
+      sheenColor: wool ? c.clone().lerp(new THREE.Color(0x77727c), 0.4) : sheen,
+      sheenRoughness: kind === 'satin' ? 0.3 : kind === 'wool' ? 0.85 : 0.32,
       envMapIntensity: kind === 'satin' ? 0.5 : kind === 'wool' ? 0.3 : 0.45,
     });
     // silk: its long floats throw a highlight drawn out along the threads
@@ -1699,10 +1764,10 @@ function fabric(color, kind = 'velvet') {
       mat.specularIntensity = kind === 'satin' ? 0.8 : 0.6;
     }
     if (normalMap) {
-      mat.normalScale.setScalar(kind === 'velvet' ? 0.6 : kind === 'satin' ? 0.18 : 0.4);
+      mat.normalScale.setScalar(kind === 'velvet' ? 0.6 : kind === 'satin' ? 0.18 : wool ? 0.5 : 0.4);
       // the creases, a tile to each unit of the garments' UVs whatever the
       // weave's repeat; heavier cloth folds deeper and rounder
-      const uCrease = { value: new THREE.Vector2(1 / normalMap.repeat.x, kind === 'satin' ? 0.28 : kind === 'wool' ? 0.6 : brocade ? 0.3 : 0.85) };
+      const uCrease = { value: new THREE.Vector2(1 / normalMap.repeat.x, kind === 'satin' ? 0.28 : kind === 'wool' ? 0.3 : brocade ? 0.3 : 0.85) };
       const uCreaseMap = { value: creaseNormal() };
       mat.onBeforeCompile = (sh) => {
         Object.assign(sh.uniforms, { uCrease, uCreaseMap });
@@ -2393,7 +2458,7 @@ export function createCharacter(opts = {}) {
     const wool = cached(matCache, 'coat-' + o.robe, () => {
       const c = cloneMat(fabric(o.robe, 'wool'));
       c.side = THREE.DoubleSide;
-      return c;
+      return coatSeams(c);
     });
     garment = shaded(wool);
     body.add(new THREE.Mesh(coatGeometry(), garment));
