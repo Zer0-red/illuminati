@@ -8,7 +8,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
 const BASE = './assets/';
 
-export const A = { tex: {}, models: {}, hdri: null };
+export const A = { tex: {}, models: {}, hdri: null, humans: {} };
 
 // texture set -> maps to load. 'diff'/'grey'/'pattern' are colour (sRGB) maps.
 const TEXTURES = {
@@ -82,8 +82,84 @@ export async function loadAssets(onProgress = () => {}) {
       }).catch((e) => console.warn('model', id, e)).finally(tick),
     );
   }
+  // the sculpted heads (tools/humans): a woman's, with the shoulders and
+  // breast a low neckline bares, and a man's
+  for (const key of ['f', 'm']) {
+    const dir = `${BASE}humans/`;
+    const tex = (name, srgb, repeat) => texLoader.loadAsync(dir + name).then((t) => {
+      t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      t.anisotropy = 8;
+      if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      return t;
+    });
+    jobs.push(Promise.all([
+      fetch(dir + key + '.bin').then((r) => r.arrayBuffer()),
+      fetch(dir + key + '.json').then((r) => r.json()),
+      fetch(dir + key + '_face.bin').then((r) => r.arrayBuffer()),
+      tex(key + '_col.webp', true), tex(key + '_nrm.webp'), tex(key + '_rao.webp'), tex('skin_pores.webp', false, true),
+      fetch(dir + 'hair_' + key + '.bin').then((r) => r.arrayBuffer()), tex('hair_lock.webp', true, true),
+    ]).then(([bin, info, face, col, nrm, rao, pores, hair, lock]) => {
+      A.humans[key] = {
+        key, geometry: humanGeometry(bin), info, face: new Float32Array(face), col, nrm, rao, pores,
+        hair: hairGeometry(hair), lock,
+      };
+    }).catch((e) => console.warn('human', key, e)).finally(tick));
+  }
   await Promise.all(jobs);
   return A;
+}
+
+// 'HAIR' (tools/humans/groom.py): positions, normals (int16), the strand's
+// direction (int16), UVs along and across each lock (float), shade and
+// alpha (uint8 RGBA), then the triangles.
+function hairGeometry(buf) {
+  const [magic, , nv, ni] = new Uint32Array(buf, 0, 4);
+  if (magic !== 0x52494148) throw new Error('not a HAIR mesh');
+  let o = 16;
+  const take = (T, n, size) => { const a = new T(buf.slice(o, o + n * size)); o += n * size; return a; };
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(take(Float32Array, nv * 3, 4), 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(take(Int16Array, nv * 3, 2), 3, true));
+  g.setAttribute('strand', new THREE.BufferAttribute(take(Int16Array, nv * 3, 2), 3, true));
+  g.setAttribute('uv', new THREE.BufferAttribute(take(Float32Array, nv * 2, 4), 2));
+  g.setAttribute('color', new THREE.BufferAttribute(take(Uint8Array, nv * 4, 1), 4, true));
+  g.setIndex(new THREE.BufferAttribute(nv < 65536 ? take(Uint16Array, ni, 2) : take(Uint32Array, ni, 4), 1));
+  g.computeBoundingSphere();
+  return g;
+}
+
+// 'HUMN': vertex count, index count; positions (float), normals and
+// tangents (int16, the tangent's w its handedness), UVs (uint16), the weight
+// each vertex takes from the head (uint8), then the triangles.
+function humanGeometry(buf) {
+  const [magic, , nv, ni] = new Uint32Array(buf, 0, 4);
+  if (magic !== 0x4e4d5548) throw new Error('not a HUMN mesh');
+  let o = 16;
+  const take = (T, n, size) => { const a = new T(buf.slice(o, o + n * size)); o += n * size; return a; };
+  const pos = take(Float32Array, nv * 3, 4);
+  const nrm = take(Int16Array, nv * 3, 2);
+  const tan = take(Int16Array, nv * 4, 2);
+  const uv = take(Uint16Array, nv * 2, 2);
+  const w = take(Uint8Array, nv, 1);
+  if (nv % 2) o++;
+  const idx = nv < 65536 ? take(Uint16Array, ni, 2) : take(Uint32Array, ni, 4);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3, true));
+  g.setAttribute('tangent', new THREE.BufferAttribute(tan, 4, true));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2, true));
+  // two "bones": the body (0) and the head (1)
+  const si = new Uint16Array(nv * 4), sw = new Float32Array(nv * 4);
+  for (let i = 0; i < nv; i++) {
+    si[i * 4 + 1] = 1;
+    sw[i * 4] = 1 - w[i] / 255;
+    sw[i * 4 + 1] = w[i] / 255;
+  }
+  g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
+  g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  g.computeBoundingSphere();
+  return g;
 }
 
 // A single transmissive material anywhere in view makes three.js draw every

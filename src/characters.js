@@ -8,7 +8,7 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 import { TessellateModifier } from 'three/addons/modifiers/TessellateModifier.js';
 import { featherTexture, creaseNormal, heightToNormal } from './textures.js';
 import { materials } from './materials.js';
-import { texView } from './assets.js';
+import { texView, A } from './assets.js';
 import { mulberry32 } from './util.js';
 
 const geoCache = new Map();
@@ -309,6 +309,98 @@ function neckline(theta) {
   const c = Math.cos(theta), s = Math.abs(Math.sin(theta));
   const side = smooth(0.5, 0.78, s);
   return 1.338 + 0.1 * side + 0.035 * Math.max(0, -c) * (1 - side) + 0.006 * Math.max(0, c) * Math.cos(s * 9) * (1 - side);
+}
+
+// The woman's sculpted shoulders and breast drawn in to lie just inside the
+// bodice wherever the gown covers them, easing out to the sculpt's own
+// shape over the few centimetres above the neckline.
+const FIT_Y0 = 1.1, FIT_DY = 0.005, FIT_NY = 101, FIT_NA = 360;
+function gownFit(H) {
+  if (H.gownFit) return H.gownFit;
+  // the bodice's radius at each true angle about the figure's axis, row by
+  // row, and the height of the neckline at each angle
+  const R = new Float32Array(FIT_NY * FIT_NA), NL = new Float32Array(FIT_NA);
+  const N = 1440;
+  const binOf = (phi) => ((phi / (Math.PI * 2)) * FIT_NA + FIT_NA) % FIT_NA;
+  const fill = (out, off, samples) => {
+    samples.sort((a, b) => a[0] - b[0]);
+    for (let k = 0; k < FIT_NA; k++) {
+      let lo = 0, hi = samples.length - 1;
+      while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (samples[mid][0] <= k) lo = mid; else hi = mid; }
+      const a = samples[lo], b = samples[hi];
+      out[off + k] = b[0] > a[0] ? a[1] + (b[1] - a[1]) * Math.min(1, Math.max(0, (k - a[0]) / (b[0] - a[0]))) : a[1];
+    }
+  };
+  const nls = [];
+  for (let i = 0; i < N; i++) {
+    const t = (i / N) * Math.PI * 2;
+    const p = gownPoint(t, 1.4, 0, true);
+    nls.push([binOf(Math.atan2(p.x, p.z)), neckline(t)]);
+  }
+  fill(NL, 0, nls);
+  for (let j = 0; j < FIT_NY; j++) {
+    const y = FIT_Y0 + j * FIT_DY, row = [];
+    for (let i = 0; i < N; i++) {
+      const p = gownPoint((i / N) * Math.PI * 2, y, 0, true);
+      row.push([binOf(Math.atan2(p.x, p.z)), Math.hypot(p.x, p.z)]);
+    }
+    fill(R, j * FIT_NA, row);
+  }
+  const g = H.geometry.clone();
+  const pos = g.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    if (y > 1.56) continue;
+    const r = Math.hypot(x, z);
+    if (r < 1e-5) continue;
+    const fa = binOf(Math.atan2(x, z)), a0 = Math.floor(fa) % FIT_NA, a1 = (a0 + 1) % FIT_NA, ta = fa - Math.floor(fa);
+    const fj = Math.min(FIT_NY - 1.001, Math.max(0, (y - FIT_Y0) / FIT_DY)), j0 = Math.floor(fj), tj = fj - j0;
+    const at = (j, a) => R[j * FIT_NA + a];
+    const rb = (at(j0, a0) * (1 - ta) + at(j0, a1) * ta) * (1 - tj) + (at(j0 + 1, a0) * (1 - ta) + at(j0 + 1, a1) * ta) * tj;
+    const nl = NL[a0] * (1 - ta) + NL[a1] * ta;
+    const w = 1 - smooth(nl - 0.004, nl + 0.05, y);
+    if (w <= 0) continue;
+    // deeper behind, where the sack back's pleats fold in toward the body
+    const tb = Math.atan2(x, -z);
+    const inset = 0.0035 + 0.014 * gauss(tb / 0.5, 0) * (1 - smooth(1.36, 1.44, y));
+    const k = (r + (rb - inset - r) * w) / r;
+    pos.setXYZ(i, x * k, y, z * k);
+  }
+  g.computeBoundingSphere();
+  H.gownFit = g;
+  return g;
+}
+
+// The sculpted neck's outline at height y (in the figure): the radius at
+// each angle about its centre, to fit what is worn round the throat.
+function neckRing(H, y, n = 48) {
+  const key = 'ring' + y;
+  if (H[key]) return H[key];
+  const p = H.geometry.attributes.position;
+  let cx = 0, cz = 0, c = 0;
+  const pts = [];
+  for (let i = 0; i < p.count; i++) {
+    if (Math.abs(p.getY(i) - y) > 0.004) continue;
+    const x = p.getX(i), z = p.getZ(i);
+    if (Math.abs(x) > 0.09 || z < -0.09 || z > 0.11) continue;
+    pts.push([x, z]);
+    cx += x; cz += z; c++;
+  }
+  cx /= c; cz /= c;
+  const r = new Float32Array(n);
+  for (const [x, z] of pts) {
+    const k = Math.round(((Math.atan2(x - cx, z - cz) / (Math.PI * 2)) * n + n)) % n;
+    r[k] = Math.max(r[k], Math.hypot(x - cx, z - cz));
+  }
+  // fill and soften
+  for (let pass = 0; pass < 3; pass++) {
+    const q = r.slice();
+    for (let k = 0; k < n; k++) {
+      const a = q[(k + n - 1) % n], b = q[k], d = q[(k + 1) % n];
+      r[k] = b > 0 ? 0.25 * (a || b) + 0.5 * b + 0.25 * (d || b) : Math.max(a, d);
+    }
+  }
+  return (H[key] = { cx, cz, r, n });
 }
 
 const PETTICOAT_EDGE = 0.07; // how far the robings and petticoat run under the robe
@@ -1055,7 +1147,24 @@ function tricornTrim() {
 // ---------------------------------------------------------------- masks
 
 // Face relief in metres, x right, y up (0 = eye line), returns depth toward +z.
-function faceRelief(x, y, type) {
+// The surface a mask rests on, sampled from the sculpted face's frontal
+// depth (hollows bridged, swollen a few millimetres: paint_skin.py)
+function faceGrid(H, x, y) {
+  const d = H.info.depth, g = H.face;
+  const fx = Math.min(d.nx - 1.001, Math.max(0, (x - d.x0) / d.step));
+  const fy = Math.min(d.ny - 1.001, Math.max(0, (y - d.y0) / d.step));
+  const i = Math.floor(fx), j = Math.floor(fy), tx = fx - i, ty = fy - j;
+  const at = (a, b) => g[b * d.nx + a];
+  return (at(i, j) * (1 - tx) + at(i + 1, j) * tx) * (1 - ty) + (at(i, j + 1) * (1 - tx) + at(i + 1, j + 1) * tx) * ty;
+}
+
+function faceRelief(x, y, type, H = null) {
+  if (H) {
+    // (the masks are hung 4 mm above the head's origin)
+    let z = faceGrid(H, x, y + 0.004);
+    if (type === 'bauta') z += 0.03 * smooth(-0.035, -0.13, y) * gauss(x / 0.07, 0);
+    return z;
+  }
   const ax = Math.abs(x);
   let z = 0.112 * Math.sqrt(Math.max(0, 1 - (x / 0.092) ** 2)) - 0.02 * smooth(0.05, 0.085, ax) - 0.014 * ((y - 0.01) / 0.1) ** 2;
   z += 0.008 * gauss(x / 0.06, (y - 0.065) / 0.045); // forehead
@@ -1132,8 +1241,8 @@ function eyeHole(side) {
   return h;
 }
 
-function maskGeometry(type) {
-  return geo('mask-' + type, () => {
+function maskGeometry(type, H = null) {
+  return geo('mask-' + type + (H ? '-' + H.key : ''), () => {
     const kind = MASK_KIND[type] || 'full';
     const shape = maskOutline(kind);
     if (type !== 'sleeper') shape.holes.push(eyeHole(-1), eyeHole(1));
@@ -1146,8 +1255,8 @@ function maskGeometry(type) {
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
       // the flared corners of a half mask wrap back round the temples into the hair
-      const wrap = kind === 'half' ? 25 * Math.max(0, Math.abs(x) - 0.06) ** 2 : 0;
-      p.setXYZ(i, x, y, faceRelief(x, y, type) + 0.004 + (z - depth) - wrap);
+      const wrap = kind === 'half' && !H ? 25 * Math.max(0, Math.abs(x) - 0.06) ** 2 : 0;
+      p.setXYZ(i, x, y, faceRelief(x, y, type, H) + 0.004 + (z - depth) - wrap);
     }
     g = mergeVertices(g, 1e-5);
     g.computeVertexNormals();
@@ -1553,6 +1662,92 @@ export function withSkinScatter(mat) {
   };
   mat.customProgramCacheKey = () => 'skin-sss';
   return mat;
+}
+
+// Skin for the sculpted heads (tools/humans): the painted albedo, a tint
+// the figure's complexion multiplies; the sculpt's normals with pores tiled
+// over them; a second, tighter specular lobe for the skin's oil; and light
+// scattered under the skin, which wraps past the terminator (red furthest)
+// and shines through where the flesh is thin, the ears and the nostrils.
+const HSKIN_LIGHT = 'float gSkinThin = 0.2;\n' + THREE.ShaderChunk.lights_physical_pars_fragment.replace(
+  'reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F );',
+  `{
+    float ndl = dot( geometryNormal, directLight.direction );
+    vec3 w = vec3( 0.5, 0.2, 0.12 ) * ( 0.7 + 0.6 * gSkinThin );
+    vec3 wrapped = saturate( ( vec3( ndl ) + w ) / ( 1.0 + w ) );
+    wrapped *= wrapped;
+    reflectedLight.directDiffuse += wrapped * directLight.color * diffuseBRDF * ( 1.0 - F );
+    vec3 th = normalize( directLight.direction + geometryNormal * 0.3 );
+    float tr = pow( saturate( dot( geometryViewDir, -th ) ), 4.0 ) * gSkinThin * gSkinThin;
+    reflectedLight.directDiffuse += tr * directLight.color * vec3( 1.0, 0.3, 0.14 ) * material.diffuseColor * 2.0;
+  }`,
+);
+function humanSkin(H, color) {
+  return cached(matCache, 'hskin-' + H.key + '-' + color, () => {
+    const mat = new THREE.MeshPhysicalMaterial({
+      color: new THREE.Color(color).lerp(new THREE.Color(0xf2e6e0), 0.25),
+      map: H.col, normalMap: H.nrm, aoMap: H.rao, roughnessMap: H.rao, roughness: 1,
+      ior: 1.4, sheen: 0.2, sheenColor: new THREE.Color(0xffb8a0), sheenRoughness: 0.55,
+      clearcoat: 0.14, clearcoatRoughness: 0.62, clearcoatRoughnessMap: H.rao, envMapIntensity: 0.55,
+    });
+    const rep = (H.info.uvMetres || 0.5) / 0.035;
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uPores = { value: H.pores };
+      shader.uniforms.uPore = { value: new THREE.Vector2(rep, 0.35) };
+      shader.fragmentShader = 'uniform sampler2D uPores;\nuniform vec2 uPore;\n' + shader.fragmentShader
+        .replace('#include <lights_physical_pars_fragment>', HSKIN_LIGHT)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  gSkinThin = texture2D( roughnessMap, vRoughnessMapUv ).b;')
+        .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace(
+          'mapN.xy *= normalScale;',
+          'mapN.xy *= normalScale;\n  mapN.xy += ( texture2D( uPores, vNormalMapUv * uPore.x ).xy * 2.0 - 1.0 ) * uPore.y;'));
+    };
+    mat.customProgramCacheKey = () => 'hskin';
+    return mat;
+  });
+}
+
+// The groomed wigs: each ribbon a lock of hairs (the lock texture thins its
+// edges into single hairs, alpha-to-coverage softening them), shaded darker
+// toward the scalp and the underlayers (vertex colours). The shine runs
+// across the strands (Kajiya-Kay, from each lock's direction): a white
+// highlight shifted toward the tips and a second, broader one in the colour
+// of the hair, light that has passed through the strand.
+const WIG_LIGHT = THREE.ShaderChunk.lights_physical_pars_fragment.replace(
+  'reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F );',
+  `reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F );
+  {
+    vec3 T = normalize( vStrand );
+    vec3 Hh = normalize( directLight.direction + geometryViewDir );
+    vec3 T1 = normalize( T + geometryNormal * 0.12 ), T2 = normalize( T - geometryNormal * 0.18 );
+    float t1 = dot( T1, Hh ), t2 = dot( T2, Hh );
+    float s1 = pow( max( 0.0, 1.0 - t1 * t1 ), 70.0 );
+    float s2 = pow( max( 0.0, 1.0 - t2 * t2 ), 18.0 );
+    float wrap = saturate( dot( geometryNormal, directLight.direction ) * 0.6 + 0.4 );
+    reflectedLight.directSpecular += directLight.color * wrap * ( 0.16 * s1 + 0.22 * s2 * material.diffuseColor * 2.0 ) * uWigShine;
+  }`,
+);
+function wigMaterial(H, color) {
+  return cached(matCache, 'wig-' + color, () => {
+    const c = new THREE.Color(color);
+    const mat = new THREE.MeshPhysicalMaterial({
+      // (the lock texture is mid-grey: lift dark hair, less so powdered)
+      color: c.clone().multiplyScalar(1.7 - 0.7 * c.getHSL({}).l), map: H.lock, vertexColors: true,
+      alphaTest: 0.45, alphaToCoverage: true, bumpMap: H.lock, bumpScale: 0.8,
+      side: THREE.DoubleSide, roughness: 0.7, specularIntensity: 0.12,
+      sheen: 0.12, sheenColor: c.clone().lerp(new THREE.Color(0xffffff), 0.15), sheenRoughness: 0.5, envMapIntensity: 0.2,
+    });
+    // powder dulls the shine
+    const shine = 1.0 - 0.6 * c.getHSL({}).l;
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uWigShine = { value: shine };
+      shader.vertexShader = 'attribute vec3 strand;\nvarying vec3 vStrand;\n' + shader.vertexShader.replace(
+        '#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n  vStrand = normalMatrix * strand;');
+      shader.fragmentShader = 'varying vec3 vStrand;\nuniform float uWigShine;\n' + shader.fragmentShader
+        .replace('#include <lights_physical_pars_fragment>', WIG_LIGHT);
+    };
+    mat.customProgramCacheKey = () => 'wig';
+    return mat;
+  });
 }
 
 function skinMaterial(color, vertexColors = false) {
@@ -1999,13 +2194,17 @@ export function createCharacter(opts = {}) {
   const white = o.gloves === 'white' || (o.mask === 'bauta' && o.headwear === 'tricorn');
   const glove = gloveMaterial(white || (o.build === 'gown' && new THREE.Color(o.robe).getHSL({}).l > 0.25));
   const skin = skinMaterial(o.skin);
+  // the sculpted head (and for a gown the shoulders and breast) where its
+  // maps have loaded; under a robe's hood the old head, which nobody sees,
+  // stays, but a hooded lady's gown still shows her breast and shoulders
+  const H = o.headwear !== 'hood' || o.build === 'gown' ? A.humans[o.build === 'gown' ? 'f' : 'm'] || null : null;
   const cloakSeed = Math.round(seed * 10) % 4;
 
   if (o.build === 'gown') {
     const g = gownGeometry(Math.round(seed));
     garment = shaded(cloth);
     body.add(new THREE.Mesh(g.fab, garment));
-    body.add(new THREE.Mesh(g.skin, skinMaterial(o.skin, true)));
+    if (!H) body.add(new THREE.Mesh(g.skin, skinMaterial(o.skin, true)));
     body.add(new THREE.Mesh(g.trim, o.trim ? fabric(o.trim, 'satin') : m.gold));
     // the petticoat in a paler silk brocade, and the robings in the trimming
     petticoat = shaded(fabric(o.petticoat || PETTICOATS[Math.floor(seed * 7) % PETTICOATS.length], 'brocade'));
@@ -2063,9 +2262,27 @@ export function createCharacter(opts = {}) {
       return t;
     }), fabric(0x050405, 'velvet'));
     choker.position.set(0, 1.53, 0);
+    if (H) {
+      // round the sculpted throat, a little above its base
+      const ring = neckRing(H, 1.485);
+      choker.geometry = geo('chokerH', () => {
+        const pts = [];
+        for (let k = 0; k < ring.n; k++) {
+          const a = (k / ring.n) * Math.PI * 2;
+          const r = ring.r[k] + 0.0035;
+          pts.push(new THREE.Vector3(ring.cx + Math.sin(a) * r, 0, ring.cz + Math.cos(a) * r));
+        }
+        return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 96, 0.006, 8, true).scale(1, 1.4, 1);
+      });
+      choker.position.set(0, 1.485, 0);
+    }
     body.add(choker);
     const cameo = new THREE.Mesh(geo('cameo', () => new THREE.SphereGeometry(0.011, 14, 10).scale(0.8, 1, 0.35)), cached(matCache, 'cameo', () => new THREE.MeshPhysicalMaterial({ color: 0xf0e4d6, roughness: 0.3, clearcoat: 1 })));
     cameo.position.set(0, 1.518, 0.052);
+    if (H) {
+      const ring = neckRing(H, 1.485);
+      cameo.position.set(ring.cx, 1.482, ring.cz + ring.r[0] + 0.009);
+    }
     body.add(cameo);
   } else if (o.build === 'coat') {
     const wool = cached(matCache, 'coat-' + o.robe, () => {
@@ -2436,18 +2653,37 @@ export function createCharacter(opts = {}) {
   const shadowSkin = cached(matCache, 'shadowSkin', () => new THREE.MeshBasicMaterial({ color: 0x050303 }));
   const hooded = o.headwear === 'hood';
   const veiled = o.headwear === 'tricorn' && o.build !== 'coat'; // silk zendale under the hat
-  head.add(new THREE.Mesh(skullGeometry(), hooded || veiled ? shadowSkin : skin));
-  if (!hooded && !veiled && o.build !== 'gown') {
+  // what the head wears hangs from the old skull's centre; the sculpted
+  // head sits further forward over the neck, its crown a little lower
+  const dress = new THREE.Group();
+  head.add(dress);
+  let human = null, wig = null;
+  if (H) {
+    human = new THREE.SkinnedMesh(o.build === 'gown' ? gownFit(H) : H.geometry, humanSkin(H, o.skin));
+    human.castShadow = true;
+    body.add(human);
+    const [dy, dz, k] = H.key === 'f' ? [-0.004, 0.034, 1.0] : [-0.004, 0.032, 1.0];
+    dress.position.set(0, dy, dz);
+    dress.scale.setScalar(k);
+  } else {
+    head.add(new THREE.Mesh(skullGeometry(), hooded || veiled ? shadowSkin : skin));
+  }
+  if (!H && !hooded && !veiled && o.build !== 'gown') {
     head.add(new THREE.Mesh(geo('neck', () => new THREE.CylinderGeometry(0.046, 0.054, 0.15, 20).translate(0, -0.14, -0.012)), skin));
   }
   if (!hooded && !veiled) {
     const hairMat = hairMaterial(o.hair);
     const swept = o.build === 'gown' || o.headwear === 'bun';
-    head.add(new THREE.Mesh(hairGeometry(swept ? 'swept' : 'short'), hairShellMaterial(o.hair)));
-    head.add(new THREE.Mesh(sideCurls(swept ? 'swept' : 'short'), hairMat));
+    if (H) {
+      wig = new THREE.Mesh(H.hair, wigMaterial(H, o.hair));
+      head.add(wig);
+    } else {
+      dress.add(new THREE.Mesh(hairGeometry(swept ? 'swept' : 'short'), hairShellMaterial(o.hair)));
+      dress.add(new THREE.Mesh(sideCurls(swept ? 'swept' : 'short'), hairMat));
+    }
     if (swept) {
       // a chignon: a coil of hair pinned high at the back
-      const bun = new THREE.Mesh(geo('chignon', () => {
+      const bun = H ? null : new THREE.Mesh(geo('chignon', () => {
         const pts = [];
         for (let i = 0; i <= 80; i++) {
           const t = i / 80;
@@ -2457,14 +2693,16 @@ export function createCharacter(opts = {}) {
         }
         return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 160, 0.017, 10, false);
       }), hairMat);
-      bun.position.set(0, 0.07, -0.098);
-      bun.rotation.set(-0.5, Math.PI, 0);
-      head.add(bun);
+      if (bun) {
+        bun.position.set(0, 0.07, -0.098);
+        bun.rotation.set(-0.5, Math.PI, 0);
+        dress.add(bun);
+      }
       if (o.build === 'gown') {
         for (const side of [-1, 1]) {
           const drop = new THREE.Mesh(geo('earDrop', () => new THREE.SphereGeometry(0.0075, 12, 10).scale(1, 1.3, 1)), pearlMaterial());
           drop.position.set(side * 0.079, -0.045, -0.005);
-          head.add(drop);
+          dress.add(drop);
         }
       }
       const pin = new THREE.Mesh(geo('hairpin', () => new THREE.SphereGeometry(0.008, 10, 8)), pearlMaterial());
@@ -2472,7 +2710,7 @@ export function createCharacter(opts = {}) {
         const pp = pin.clone();
         const a = -0.9 + i * 0.45;
         pp.position.set(Math.sin(a) * 0.05, 0.07 + Math.cos(a) * 0.05 - 0.02, -0.105 - Math.cos(a) * 0.01);
-        head.add(pp);
+        dress.add(pp);
       }
     } else {
       // the hair gathered at the nape into a black silk bag, tied with a bow
@@ -2490,34 +2728,34 @@ export function createCharacter(opts = {}) {
         g.computeVertexNormals();
         return g.translate(0, -0.098, -0.1);
       }), silk);
-      head.add(bag);
+      dress.add(bag);
       for (const sd of [-1, 1]) {
         const loop = new THREE.Mesh(geo('bagBow', () => new THREE.SphereGeometry(0.018, 14, 10).scale(1.2, 0.62, 0.42)), silk);
         loop.position.set(sd * 0.019, -0.049, -0.104);
         loop.rotation.z = sd * 0.35;
-        head.add(loop);
+        dress.add(loop);
       }
       const knot = new THREE.Mesh(geo('bagKnot', () => new THREE.SphereGeometry(0.008, 10, 8)), silk);
       knot.position.set(0, -0.05, -0.108);
-      head.add(knot);
+      dress.add(knot);
     }
   }
   if (hooded) {
     const hood = new THREE.Mesh(hoodGeometry(), fabric(o.hoodColor || o.robe, 'velvet'));
     hood.position.set(0, 0.015, 0);
-    head.add(hood);
+    dress.add(hood);
     const inner = new THREE.Mesh(geo('hoodInner', () => {
       const g = new THREE.SphereGeometry(0.14, 20, 14);
       g.scale(0.86, 1.12, 1.02);
       g.translate(0, 0.01, -0.02);
       return g;
     }), cached(matCache, 'hoodInner', () => new THREE.MeshBasicMaterial({ color: 0x020101, side: THREE.BackSide })));
-    head.add(inner);
+    dress.add(inner);
   }
   if (veiled) {
     const z = new THREE.Mesh(hoodGeometry(0.126, 0, 'zendale'), fabric(0x050405, 'satin'));
     z.position.set(0, 0.005, -0.004);
-    head.add(z);
+    dress.add(z);
   }
   if (o.headwear === 'tricorn') {
     const hatMat = cached(matCache, 'felt-' + (o.hatColor || 0x0a0a0c), () => new THREE.MeshPhysicalMaterial({
@@ -2551,7 +2789,7 @@ export function createCharacter(opts = {}) {
     hat.position.set(0, 0.062, -0.008);
     hat.rotation.x = -0.06;
     if (veiled) hat.scale.setScalar(1.18);
-    head.add(hat);
+    dress.add(hat);
   }
   if (o.headwear === 'crown' || o.halo) {
     const halo = new THREE.Group();
@@ -2572,7 +2810,7 @@ export function createCharacter(opts = {}) {
       halo.add(r);
     }
     halo.position.set(0, 0.05, -0.19);
-    head.add(halo);
+    dress.add(halo);
   }
 
   // Eyes glinting in the dark behind the mask openings
@@ -2586,6 +2824,12 @@ export function createCharacter(opts = {}) {
       const eye = new THREE.Mesh(geo('eyeball2', () => new THREE.SphereGeometry(0.013, 28, 20).rotateX(Math.PI / 2)), eyeMat);
       eye.position.set(side * 0.034, 0.004, 0.084);
       head.add(eye);
+      if (H) {
+        // into the sculpt's sockets, under its own lids
+        eye.position.fromArray(H.info.eyes[side > 0 ? 0 : 1]);
+        eye.scale.setScalar(H.info.eyeR / 0.013);
+        continue;
+      }
       // lids, so the eye shows as an almond and not a stare: the upper lid
       // over the top of the iris, the lower one at its rim
       const lid = new THREE.Mesh(geo('eyelids', () => mergeGeometries([
@@ -2598,10 +2842,12 @@ export function createCharacter(opts = {}) {
   }
 
   // The mask
-  const mask = new THREE.Mesh(maskGeometry(o.mask), maskMaterial(o.mask));
+  const mask = new THREE.Mesh(maskGeometry(o.mask, H), maskMaterial(o.mask));
   mask.position.set(0, 0.004, 0.0);
   head.add(mask);
-  if (HALF_MASKS.has(o.mask) && !hooded && !veiled) {
+  if (H) {
+    // the sculpt is the face
+  } else if (HALF_MASKS.has(o.mask) && !hooded && !veiled) {
     head.children[0].geometry = faceGeometry();
     head.children[0].material = cached(matCache, 'face-' + o.skin, () => {
       const f = withSkinScatter(skin.clone());
@@ -2651,12 +2897,12 @@ export function createCharacter(opts = {}) {
       f.rotation.set(-0.2 - tilt + (rand() - 0.5) * 0.08, 0.35 + spread * 0.25 + (rand() - 0.5) * 0.2, -0.15 - spread * 0.55);
       f.scale.setScalar(sc * (0.92 + rand() * 0.12));
       f.renderOrder = 2;
-      head.add(f);
+      dress.add(f);
       const d = new THREE.Mesh(plume, fd);
       d.position.copy(f.position);
       d.rotation.copy(f.rotation);
       d.scale.copy(f.scale);
-      head.add(d);
+      dress.add(d);
     }
   }
   if (o.mask === 'plague') {
@@ -2674,10 +2920,11 @@ export function createCharacter(opts = {}) {
         return new THREE.Vector3(p.x + Math.sin(a) * r, p.y + Math.cos(a) * r * 0.9, p.z);
       }, 18, 16);
     }), cached(matCache, 'plagueLeather', () => new THREE.MeshPhysicalMaterial({ color: 0x3a2a1c, roughness: 0.6, clearcoat: 0.3 })));
+    beak.position.z = faceRelief(0, -0.04, 'plague', H) - faceRelief(0, -0.04, 'plague');
     head.add(beak);
     for (const side of [-1, 1]) {
       const lens = new THREE.Mesh(geo('lens', () => new THREE.CircleGeometry(0.019, 20)), cached(matCache, 'lens', () => new THREE.MeshPhysicalMaterial({ color: 0x1a2a20, roughness: 0.05, metalness: 0.2, transmission: 0, clearcoat: 1 })));
-      lens.position.set(side * 0.034, 0.006, faceRelief(side * 0.034, 0.002, 'plague') + 0.006);
+      lens.position.set(side * 0.034, 0.006, faceRelief(side * 0.034, 0.002, 'plague', H) + 0.006);
       head.add(lens);
       const ring = new THREE.Mesh(geo('lensRing', () => new THREE.TorusGeometry(0.02, 0.003, 6, 24)), m.brass);
       ring.position.copy(lens.position);
@@ -2687,11 +2934,11 @@ export function createCharacter(opts = {}) {
   if (o.mask === 'scholar') {
     for (const side of [-1, 1]) {
       const rim = new THREE.Mesh(geo('specRim', () => new THREE.TorusGeometry(0.019, 0.0022, 6, 24)), m.brass);
-      rim.position.set(side * 0.034, 0.004, faceRelief(side * 0.034, 0.002, 'scholar') + 0.012);
+      rim.position.set(side * 0.034, 0.004, faceRelief(side * 0.034, 0.002, 'scholar', H) + 0.012);
       head.add(rim);
     }
     const bridge = new THREE.Mesh(geo('specBridge', () => new THREE.TorusGeometry(0.012, 0.002, 4, 12, Math.PI)), m.brass);
-    bridge.position.set(0, 0.006, faceRelief(0, 0.004, 'scholar') + 0.012);
+    bridge.position.set(0, 0.006, faceRelief(0, 0.004, 'scholar', H) + 0.012);
     head.add(bridge);
   }
 
@@ -2720,7 +2967,7 @@ export function createCharacter(opts = {}) {
 
   // Collapse each rigid part (body, head) into one mesh per material: a
   // figure costs about a dozen draw calls instead of a hundred.
-  bake(body, new Set([head, ...arms, ...legs]));
+  bake(body, new Set([head, ...arms, ...legs, human].filter(Boolean)));
   // the garment's skirts get a material of their own that bends with the
   // figure's motion (see swayMaterial)
   const sway = {
@@ -2747,7 +2994,7 @@ export function createCharacter(opts = {}) {
     const sm = swayMaterial(garment, sway, [1.4, 0.99, 0.35]);
     for (const c of body.children) if (c.isMesh && c.material === capeMat) c.material = sm;
   }
-  bake(head, new Set());
+  bake(head, new Set([wig].filter(Boolean)));
   for (const limb of [...arms, ...legs]) {
     const { elbow, knee, ankle } = limb.userData;
     bake(limb, new Set([elbow || knee].filter(Boolean)));
@@ -2773,5 +3020,11 @@ export function createCharacter(opts = {}) {
     c.castShadow = inHead ? r >= 0.12 && tris < 10000 : r >= 0.2;
   });
   root.scale.setScalar(o.scale);
+  if (human) {
+    // two "bones", the body and the head: the neck bends between them
+    root.updateMatrixWorld(true);
+    human.bind(new THREE.Skeleton([body, head]));
+    human.castShadow = true;
+  }
   return { root, body, head, arms, legs, mask, sway, blob, opts: o, dims: { thigh: THIGH, shin: SHIN, ankle: ANKLE } };
 }
