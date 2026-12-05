@@ -1279,6 +1279,81 @@ function maskGeometry(type, H = null) {
   });
 }
 
+// A stomacher embroidered in gold thread and coloured silks on satin: a
+// sinuous stem up the middle, leaf sprays, tendrils and small flowers to
+// either side, a border down each edge. One tile is repeated up the panel.
+function stomacherMaterial(accent) {
+  return cached(matCache, 'stomacher-' + accent, () => {
+    const S = 256;
+    const mk = () => { const c = document.createElement('canvas'); c.width = c.height = S; return c; };
+    const col = mk(), rm = mk(), hgt = mk();
+    const c = col.getContext('2d'), r = rm.getContext('2d'), h = hgt.getContext('2d', { willReadFrequently: true });
+    c.fillStyle = '#' + new THREE.Color(accent).getHexString(); c.fillRect(0, 0, S, S);
+    r.fillStyle = 'rgb(0,102,0)'; r.fillRect(0, 0, S, S); // satin: roughness 0.4, not metal
+    h.fillStyle = '#000'; h.fillRect(0, 0, S, S);
+    const GOLD = ['#c9a24a', 'rgb(0,90,255)'], SILK = ['#e8c9c4', 'rgb(0,128,0)'], CREAM = ['#efe3c8', 'rgb(0,128,0)'], LEAF = ['#7d8a52', 'rgb(0,128,0)'];
+    // every stroke goes into the colour, the roughness/metal and the relief
+    const draw = ([fill, rmFill], fn, lift = 200) => {
+      for (const [ctx, st] of [[c, fill], [r, rmFill], [h, `rgb(${lift},${lift},${lift})`]]) {
+        ctx.save(); ctx.fillStyle = ctx.strokeStyle = st; ctx.lineCap = 'round'; fn(ctx); ctx.restore();
+      }
+    };
+    const stem = (y) => S / 2 + 6 * Math.sin((y / S) * Math.PI * 2);
+    // the stem, drawn across the tile's top and bottom edges so it tiles
+    draw(GOLD, (x) => { x.lineWidth = 4; x.beginPath(); for (let y = -4; y <= S + 4; y += 2) (y < -3 ? x.moveTo : x.lineTo).call(x, stem(y), y); x.stroke(); });
+    const NS = 4;
+    for (let k = 0; k < NS; k++) {
+      const y0 = (k + 0.5) * S / NS;
+      for (const sd of [-1, 1]) {
+        const sx = stem(y0);
+        // a tendril curling out from the stem
+        draw(GOLD, (x) => {
+          x.lineWidth = 2.6; x.beginPath(); x.moveTo(sx, y0 + 8);
+          x.bezierCurveTo(sx + sd * 34, y0 + 12, sx + sd * 70, y0 - 4, sx + sd * 74, y0 - 24);
+          x.stroke();
+          x.beginPath(); x.arc(sx + sd * 67, y0 - 27, 7, 0, Math.PI * 1.5, sd < 0); x.stroke();
+        });
+        // three leaves along the tendril, veined in gold
+        for (const [t, ang, len] of [[0.25, -0.3, 15], [0.55, -0.7, 16], [0.85, -1.0, 12]]) {
+          const lx = sx + sd * 70 * t, ly = y0 + 10 - 26 * t * t;
+          draw(LEAF, (x) => { x.translate(lx, ly); x.rotate(sd * ang); x.beginPath(); x.ellipse(0, -len * 0.6, len * 0.42, len * 0.8, 0, 0, Math.PI * 2); x.fill(); }, 150);
+          draw(GOLD, (x) => { x.translate(lx, ly); x.rotate(sd * ang); x.lineWidth = 1.2; x.beginPath(); x.moveTo(0, 0); x.lineTo(0, -len * 1.3); x.stroke(); });
+        }
+        // a flower at the tendril's end: six silk petals round a gold knot
+        const fx = sx + sd * 86, fy = y0 - 4;
+        draw(k % 2 ? CREAM : SILK, (x) => { for (let p = 0; p < 6; p++) { const a = p / 6 * Math.PI * 2 + k; x.beginPath(); x.ellipse(fx + Math.cos(a) * 7.5, fy + Math.sin(a) * 7.5, 6, 4.2, a, 0, Math.PI * 2); x.fill(); } }, 170);
+        draw(GOLD, (x) => { x.beginPath(); x.arc(fx, fy, 4, 0, Math.PI * 2); x.fill(); }, 235);
+        // a spray of seed pearls toward the stem
+        draw(CREAM, (x) => { for (let q = 0; q < 4; q++) { x.beginPath(); x.arc(sx + sd * (20 + q * 9), y0 + 22 - q * 3, 2.1, 0, Math.PI * 2); x.fill(); } }, 220);
+      }
+      // a bud on the stem between the sprays
+      draw(GOLD, (x) => { x.beginPath(); x.ellipse(stem(y0 + S / NS / 2), y0 + S / NS / 2, 5, 7.5, 0, 0, Math.PI * 2); x.fill(); }, 235);
+    }
+    // the borders: a gold cord and a row of spangles inside it
+    for (const bx of [10, S - 10]) {
+      draw(GOLD, (x) => { x.lineWidth = 3; x.beginPath(); x.moveTo(bx, 0); x.lineTo(bx, S); x.stroke(); });
+      draw(GOLD, (x) => { for (let y = 8; y < S; y += 16) { x.beginPath(); x.arc(bx + (bx < S / 2 ? 9 : -9), y, 2.4, 0, Math.PI * 2); x.fill(); } }, 230);
+    }
+    // the relief rounded, so threads swell rather than step
+    const blur = mk(); const b = blur.getContext('2d'); b.filter = 'blur(1.2px)'; b.drawImage(hgt, 0, 0);
+    const tex = (cv, srgb) => {
+      const t = new THREE.CanvasTexture(cv);
+      t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
+      return t;
+    };
+    const normalMap = heightToNormal(blur, 3);
+    normalMap.wrapS = normalMap.wrapT = THREE.RepeatWrapping;
+    const rmT = tex(rm, false);
+    return new THREE.MeshPhysicalMaterial({
+      map: tex(col, true), roughnessMap: rmT, metalnessMap: rmT, roughness: 1, metalness: 1,
+      normalMap, normalScale: new THREE.Vector2(0.8, 0.8),
+      sheen: 0.6, sheenColor: new THREE.Color(accent).lerp(new THREE.Color(0xffffff), 0.25), sheenRoughness: 0.35,
+      anisotropy: 0.4, envMapIntensity: 0.6,
+    });
+  });
+}
+
 // Painted decoration in the same face coordinates as maskGeometry's UVs.
 function maskMaps(type) {
   return cached(matCache, 'maskmaps-' + type, () => {
@@ -1620,14 +1695,14 @@ function fabric(color, kind = 'velvet') {
     });
     // silk: its long floats throw a highlight drawn out along the threads
     if (kind === 'satin' || brocade) {
-      mat.anisotropy = kind === 'satin' ? 0.6 : 0.35;
+      mat.anisotropy = kind === 'satin' ? 0.45 : 0.3;
       mat.specularIntensity = kind === 'satin' ? 0.8 : 0.6;
     }
     if (normalMap) {
       mat.normalScale.setScalar(kind === 'velvet' ? 0.6 : kind === 'satin' ? 0.18 : 0.4);
       // the creases, a tile to each unit of the garments' UVs whatever the
       // weave's repeat; heavier cloth folds deeper and rounder
-      const uCrease = { value: new THREE.Vector2(1 / normalMap.repeat.x, kind === 'satin' ? 0.5 : kind === 'wool' ? 0.6 : brocade ? 0.45 : 0.85) };
+      const uCrease = { value: new THREE.Vector2(1 / normalMap.repeat.x, kind === 'satin' ? 0.28 : kind === 'wool' ? 0.6 : brocade ? 0.3 : 0.85) };
       const uCreaseMap = { value: creaseNormal() };
       mat.onBeforeCompile = (sh) => {
         Object.assign(sh.uniforms, { uCrease, uCreaseMap });
@@ -2249,14 +2324,13 @@ export function createCharacter(opts = {}) {
       return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 128, 0.009, 6, true);
     }), o.trim ? fabric(o.trim, 'satin') : m.gold);
     body.add(sash);
-    const accent = o.trim ? fabric(o.trim, 'satin') : fabric(0x7a0c16, 'satin');
     const stomacher = new THREE.Mesh(geo('stomacher-' + Math.round(seed), () => gridSurface((u, v) => {
       const y = 0.98 + v * (1.33 - 0.98);
       const half = 0.02 + 0.06 * smooth(0.98, 1.3, y);
       const t = (u - 0.5) * 2 * half / 0.15;
       const p = gownPoint(t, y, Math.round(seed));
       return new THREE.Vector3(p.x * 1.012, p.y, p.z * 1.012 + 0.002);
-    }, 12, 20, { uvScale: [1, 2] })), accent);
+    }, 12, 20, { uvScale: [1, 2] })), stomacherMaterial(o.trim || 0x7a0c16));
     body.add(stomacher);
     for (let i = 0; i < 4; i++) {
       const y = 1.27 - i * 0.075;
