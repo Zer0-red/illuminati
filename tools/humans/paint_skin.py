@@ -204,9 +204,10 @@ def paint(key):
     tint(0.15 * neck, [1.02, 0.98, 0.95])
     tint(0.25 * scalp, [0.92, 0.9, 0.9])
     tint(0.22 * spots, [0.85, 0.72, 0.65])
-    # the lips a cool rose rather than coral, deepest toward the parting and
-    # paling at the border, the vermilion edge catching a lighter rim
-    lipc = [0.47, 0.2, 0.23] if female else [0.72, 0.46, 0.47]
+    # the lips a cool rose rather than coral (candlelight warms them far
+    # enough), deepest toward the parting and paling at the border, the
+    # vermilion edge catching a lighter rim
+    lipc = [0.43, 0.215, 0.25] if female else [0.72, 0.46, 0.47]
     inner = 1 - smooth(0.0, 0.7, e)
     tint(lips, lipc)
     tint(0.25 * lips * inner, [0.85, 0.75, 0.78])
@@ -247,7 +248,9 @@ def paint(key):
     rough += 0.2 * lines * keep
     rough -= 0.1 * lips * (y < yM) * gauss(x / 0.012)
     rough = np.clip(rough, 0.22, 0.85)
-    thin = np.clip(0.2 + 0.8 * ears + 0.4 * nose + 0.4 * lips + 0.25 * eyes, 0, 1)
+    # (light through the flesh: the ears and the wings of the nose glow with
+    # a candle behind them; the lips hardly, or they would burn coral)
+    thin = np.clip(0.2 + 0.8 * ears + 0.22 * nose - 0.1 * lips + 0.25 * eyes, 0, 1)
 
     def save(name, a, lossless=False):
         im = Image.fromarray((np.clip(a, 0, 1)[::-1] * 255 + 0.5).astype(np.uint8))

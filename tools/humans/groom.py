@@ -149,7 +149,15 @@ class Mesh:
         combed-surface texture (the rest are locks)."""
         P = np.array(self.P, np.float32); N = np.array(self.N); T = np.array(self.T)
         UV = np.array(self.UV, np.float32); C = np.clip(np.array(self.C), 0, 1)
-        I = np.array(self.I, np.uint32)
+        I = np.array(self.I, np.uint32).reshape(-1, 3)
+        # every triangle wound to face the way its vertices' normals do (the
+        # wig is drawn two-sided: a triangle seen from behind has its normals
+        # turned round, and hair lit from inside the head is black)
+        fn = np.cross(P[I[:, 1]] - P[I[:, 0]], P[I[:, 2]] - P[I[:, 0]])
+        flip = np.sum(fn * (N[I[:, 0]] + N[I[:, 1]] + N[I[:, 2]]), -1) < 0
+        I[flip] = I[flip][:, [0, 2, 1]]
+        print('  turned', int(flip.sum()), 'of', len(I), 'triangles')
+        I = I.reshape(-1)
         nv, ni = len(P), len(I)
         with open(path, 'wb') as f:
             f.write(struct.pack('<4I', 0x52494148, 2, nv, ni))  # 'HAIR'
@@ -259,7 +267,9 @@ def combed(skull, key, C, G, flow, lift, N=360, M=48, NT=16):
     Nn = norm(Nn * 0.85 + D * 0.15)
     UV = np.stack([S / 0.06, np.broadcast_to(v * NT, S.shape)], -1)
     shade = (0.6 + 0.4 * smooth(0.0, 0.03, S)) * (0.9 + 0.1 * ridge[None, :]) * (1 - 0.3 * smooth(0.85, 1.0, t))[:, None]
-    alpha = 0.25 + 0.75 * smooth(0.0, 0.016, S)
+    # the roots thin to single hairs over the scalp (which is tinted the
+    # hair's colour under them: assets.js scalp)
+    alpha = 0.62 + 0.38 * smooth(0.0, 0.006, S)
     ms.grid(P, Nn, UV, shade, alpha, T=du)
     return ms
 
@@ -325,8 +335,10 @@ def groom(key):
         # hair that has come further lies over hair rooted where it passes
         base = 0.0015 + (0.011 if female else 0.0075) * float(smooth(0.0, 0.1, s))
         if female:
-            # the pompadour: hair from the front rises over a cushion
-            return base + 0.022 * front * front * math.sin(min(math.pi, s / 0.11 * math.pi))
+            # the pompadour: hair from the front rises over a cushion, from
+            # the roots up (not standing off the brow at the hairline)
+            rise = float(smooth(0.0, 0.055, s)) * (1 - float(smooth(0.07, 0.13, s)))
+            return base + 0.022 * front * front * rise
         # a man's: a little toupee at the front, then close over the crown
         return base + 0.008 * front ** 3 * math.sin(min(math.pi, s / 0.06 * math.pi))
 
@@ -382,7 +394,8 @@ def shell_texture(W=512, H=512):
         vis = 0.65 + 0.35 * np.sin(2 * np.pi * u * r.integers(1, 3) + r.random() * 6)
         col = np.maximum(col, prof * (0.4 + 0.6 * r.random()) * vis)
         pres = np.maximum(pres, prof)
-    col = (0.22 + 0.78 * col) * (0.5 + 0.5 * clump)
+    # (combed hair lies smooth: the clumps shade it gently, not in stripes)
+    col = (0.42 + 0.58 * col) * (0.74 + 0.26 * clump)
     alpha = np.clip(0.5 + 0.5 * pres * (0.4 + 0.6 * clump), 0, 1)
     img = np.dstack([col, col, col, alpha])
     Image.fromarray((img * 255 + 0.5).astype(np.uint8), 'RGBA').save(os.path.join(D, 'hair_shell.webp'), 'WEBP', lossless=True)

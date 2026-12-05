@@ -1600,6 +1600,176 @@ function eyeHole(side) {
   return h;
 }
 
+// The sculpted head with its hair, as a radius about an upright axis for
+// each height and bearing (the ears left out): what a half mask's wings
+// lie round, out over the temples and the hair. Each row of it is walked
+// outward from the front so that a point of the mask can be laid at a
+// length along the surface rather than projected onto it.
+const WRAP_ZC = 0.035, WRAP_NA = 192, WRAP_NY = 72, WRAP_Y0 = -0.16, WRAP_DY = 0.32 / WRAP_NY;
+function headWrap(H) {
+  if (H.wrap) return H.wrap;
+  const R = new Float32Array(WRAP_NA * WRAP_NY);
+  const add = (x, y, z) => {
+    if (y < WRAP_Y0 || y >= WRAP_Y0 + 0.32) return;
+    // the ears stand off the skull's side
+    if (Math.abs(x) > 0.0855 && y > -0.085 && y < 0.055 && z > -0.04 && z < 0.085) return;
+    const r = Math.hypot(x, z - WRAP_ZC);
+    const a = Math.atan2(x, z - WRAP_ZC);
+    const i = Math.floor(((a + Math.PI) / (2 * Math.PI)) * WRAP_NA) % WRAP_NA;
+    const j = Math.floor((y - WRAP_Y0) / WRAP_DY);
+    const k = j * WRAP_NA + i;
+    if (r > R[k]) R[k] = r;
+  };
+  const P = H.geometry.attributes.position;
+  for (let i = 0; i < P.count; i++) {
+    const y = P.getY(i) - 1.64;
+    if (y > -0.14) add(P.getX(i), y, P.getZ(i) - 0.01);
+  }
+  // the combed hair over the skull (not the chignon's locks)
+  const HP = H.hair.attributes.position, idx = H.hair.index, shell = H.hair.groups.length > 1 ? H.hair.groups[0].count : 0;
+  for (let k = 0; k < shell; k++) { const i = idx.getX(k); add(HP.getX(i), HP.getY(i), HP.getZ(i)); }
+  // fill the gaps from their neighbours, then soften (never inside the head)
+  for (let it = 0; it < 60; it++) {
+    let empty = 0;
+    const N = R.slice();
+    for (let j = 0; j < WRAP_NY; j++) for (let i = 0; i < WRAP_NA; i++) {
+      const k = j * WRAP_NA + i;
+      if (R[k]) continue;
+      let s = 0, c = 0;
+      for (const [dj, di] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const jj = j + dj; if (jj < 0 || jj >= WRAP_NY) continue;
+        const v = R[jj * WRAP_NA + ((i + di + WRAP_NA) % WRAP_NA)];
+        if (v) { s += v; c++; }
+      }
+      if (c) N[k] = s / c; else empty++;
+    }
+    R.set(N);
+    if (!empty) break;
+  }
+  const raw = R.slice();
+  for (let it = 0; it < 4; it++) {
+    const N = R.slice();
+    for (let j = 0; j < WRAP_NY; j++) for (let i = 0; i < WRAP_NA; i++) {
+      const at = (jj, ii) => R[Math.min(WRAP_NY - 1, Math.max(0, jj)) * WRAP_NA + ((ii + WRAP_NA) % WRAP_NA)];
+      N[j * WRAP_NA + i] = 0.4 * at(j, i) + 0.15 * (at(j + 1, i) + at(j - 1, i) + at(j, i + 1) + at(j, i - 1));
+    }
+    R.set(N);
+  }
+  for (let k = 0; k < R.length; k++) R[k] = Math.max(R[k], raw[k]);
+  const radius = (a, y) => {
+    const fa = ((a + Math.PI) / (2 * Math.PI)) * WRAP_NA - 0.5, fy = Math.min(WRAP_NY - 1.001, Math.max(0, (y - WRAP_Y0) / WRAP_DY - 0.5));
+    const i0 = Math.floor(fa), ta = fa - i0, j0 = Math.floor(fy), ty = fy - j0;
+    const at = (j, i) => R[j * WRAP_NA + ((i % WRAP_NA) + WRAP_NA) % WRAP_NA];
+    return (at(j0, i0) * (1 - ta) + at(j0, i0 + 1) * ta) * (1 - ty) + (at(j0 + 1, i0) * (1 - ta) + at(j0 + 1, i0 + 1) * ta) * ty;
+  };
+  // A point at x (signed, across the face as the flat outline has it) and
+  // height y, `lift` off the surface: projected straight on as far as x0,
+  // then laid along the surface by length from there.
+  const at = (x, y, lift, x0) => {
+    const sd = Math.sign(x) || 1, ax = Math.abs(x);
+    const pt = (a) => { const r = radius(sd * a, y); return [sd * r * Math.sin(a), r * Math.cos(a) + WRAP_ZC]; };
+    // the bearing at which the surface is x0 across
+    let a = 0, q = pt(0);
+    const da = 0.004;
+    while (a < 1.4 && Math.abs(q[0]) < x0) { a += da; q = pt(a); }
+    let s = ax - x0;
+    while (s > 0 && a < Math.PI - 0.002) {
+      const n = pt(a + da);
+      const l = Math.hypot(n[0] - q[0], n[1] - q[1]);
+      if (l >= s) { const t = s / l; q = [q[0] + (n[0] - q[0]) * t, q[1] + (n[1] - q[1]) * t]; a += da * t; s = 0; break; }
+      s -= l; a += da; q = n;
+    }
+    // outward, square to the surface in plan
+    const b = pt(a + 0.01), f = pt(a - 0.01);
+    let nx = -(b[1] - f[1]), nz = b[0] - f[0];
+    if (sd < 0) { nx = -nx; nz = -nz; }
+    const nl = Math.hypot(nx, nz) || 1;
+    return [q[0] + (nx / nl) * lift, q[1] + (nz / nl) * lift, a];
+  };
+  return (H.wrap = { radius, at });
+}
+
+// A half mask's ties: a black silk ribbon from each wing, over the ear and
+// round the hair to the back of the head, tied there in a bow with its ends
+// hanging. In the mask's frame (hung 4 mm above the head's origin).
+function maskRibbon(H) {
+  return geo('maskRibbon-' + H.key, () => {
+    const W = headWrap(H), X0 = 0.042, Y = 0.004;
+    const parts = [];
+    // a flat strip along pts, its width across `side` (unit vectors), its face toward nrm
+    const strip = (pts, side, nrm, width) => {
+      const pos = [], nor = [], uv = [], idx = [];
+      let len = 0;
+      for (let k = 0; k < pts.length; k++) {
+        if (k) len += pts[k].distanceTo(pts[k - 1]);
+        const w = typeof width === 'function' ? width(k / (pts.length - 1)) : width;
+        for (const sd of [-0.5, 0.5]) {
+          const p = pts[k].clone().addScaledVector(side[k], sd * w);
+          pos.push(p.x, p.y, p.z); nor.push(nrm[k].x, nrm[k].y, nrm[k].z); uv.push(len / 0.02, sd + 0.5);
+        }
+        if (k) { const a = 2 * k - 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.setIndex(idx);
+      parts.push(g);
+    };
+    // the band: from under each wing's tip back round the head, riding a
+    // little higher over the ears and settling under the chignon behind
+    const hy = (a) => 0.046 + 0.018 * smooth(0.9, 1.45, a) - 0.02 * smooth(1.9, 2.9, a);
+    let back = null;
+    for (const sd of [-1, 1]) {
+      const pts = [], nrm = [], side = [];
+      let a = 1.0;
+      for (let x = 0.088; x < 0.5 && a < Math.PI - 0.01; x += 0.003) {
+        let y = hy(a), q;
+        for (let it = 0; it < 2; it++) { q = W.at(sd * x, y + Y, 0.0026, X0); y = hy(q[2]); }
+        a = q[2];
+        pts.push(new THREE.Vector3(q[0], y, q[1]));
+      }
+      for (let k = 0; k < pts.length; k++) {
+        const t = pts[Math.min(pts.length - 1, k + 1)].clone().sub(pts[Math.max(0, k - 1)]).normalize();
+        const out = new THREE.Vector3(pts[k].x, 0, pts[k].z - WRAP_ZC).normalize();
+        const b = new THREE.Vector3().crossVectors(out, t).normalize();
+        side.push(b); nrm.push(new THREE.Vector3().crossVectors(t, b).normalize());
+      }
+      strip(pts, side, nrm, 0.0085);
+      back = pts[pts.length - 1];
+    }
+    // the bow: two loops either side of a knot, and the two ends hanging
+    const knot = new THREE.Vector3(0, back.y, back.z - 0.003);
+    const out = new THREE.Vector3(0, 0, -1), up = new THREE.Vector3(0, 1, 0);
+    for (const sd of [-1, 1]) {
+      const pts = [], nrm = [], side = [];
+      for (let k = 0; k <= 24; k++) {
+        const t = (k / 24) * Math.PI * 2;
+        // a flattened loop lying back against the hair
+        const lx = sd * 0.016 * (1 - Math.cos(t)), ly = 0.0075 * Math.sin(t) + 0.003 * (1 - Math.cos(t));
+        const lz = -0.006 * Math.sin(t / 2) * (1 + 0.3 * Math.sin(t));
+        pts.push(knot.clone().add(new THREE.Vector3(lx, ly, lz - 0.002 * (1 - Math.cos(t)))));
+        nrm.push(out.clone()); side.push(new THREE.Vector3(Math.sin(t) * sd * 0.3, Math.cos(t), 0).normalize());
+      }
+      strip(pts, side, nrm, 0.0085);
+      // an end, falling down the back of the head and away from it
+      const tp = [], tn = [], ts = [];
+      for (let k = 0; k <= 16; k++) {
+        const t = k / 16;
+        tp.push(knot.clone().add(new THREE.Vector3(sd * (0.004 + 0.012 * t), -0.075 * t, -0.004 - 0.012 * t * t)));
+        tn.push(new THREE.Vector3(sd * 0.25, 0.1, -1).normalize());
+        ts.push(new THREE.Vector3(1, 0.12 * sd, 0).normalize());
+      }
+      strip(tp, ts, tn, (t) => 0.0085 * (1 - 0.15 * t));
+    }
+    const kn = new THREE.SphereGeometry(0.0055, 14, 10).scale(1, 0.8, 0.6);
+    kn.translate(knot.x, knot.y, knot.z - 0.002);
+    const m = mergeGeometries(parts.map((g) => g.toNonIndexed()).concat([kn.toNonIndexed()]));
+    m.computeBoundingSphere();
+    return m;
+  });
+}
+
 function maskGeometry(type, H = null) {
   return geo('mask-' + type + (H ? '-' + H.key : ''), () => {
     const kind = MASK_KIND[type] || 'full';
@@ -1611,11 +1781,26 @@ function maskGeometry(type, H = null) {
     g.deleteAttribute('normal');
     g.deleteAttribute('uv');
     const p = g.attributes.position;
+    // a half mask's wings wrap back round the temples, over the hair
+    const W = kind === 'half' && H ? headWrap(H) : null, X0 = 0.042;
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
       // the flared corners of a half mask wrap back round the temples into the hair
       const wrap = kind === 'half' && !H ? 25 * Math.max(0, Math.abs(x) - 0.06) ** 2 : 0;
-      p.setXYZ(i, x, y, faceRelief(x, y, type, H) + 0.004 + (z - depth) - wrap);
+      const zf = faceRelief(x, y, type, H) + 0.004 + (z - depth) - wrap;
+      if (W && Math.abs(x) > X0 - 0.012) {
+        // from the face's own relief to the wrap, meeting it where the flat
+        // and the wrapped surfaces cross x0 (both are 2 mm clear of the skin)
+        const sd = Math.sign(x), lift = 0.0022 + (z - depth + 0.004);
+        const [wx, wz] = W.at(x, y + 0.004, lift, X0);
+        const [, z0] = W.at(sd * X0, y + 0.004, lift, X0);
+        const zf0 = faceRelief(sd * X0, y, type, H) + 0.004 + (z - depth);
+        const k = smooth(X0 - 0.012, X0 + 0.01, Math.abs(x));
+        const fix = (zf0 - z0) * (1 - smooth(X0, X0 + 0.03, Math.abs(x)));
+        p.setXYZ(i, x + (wx - x) * k, y, zf + (wz + fix - zf) * k);
+        continue;
+      }
+      p.setXYZ(i, x, y, zf);
     }
     g = mergeVertices(g, 1e-5);
     g.computeVertexNormals();
@@ -2188,8 +2373,10 @@ const HSKIN_LIGHT = 'float gSkinThin = 0.2;\nvec3 gSkinGeo = vec3( 0.0, 0.0, 1.0
     reflectedLight.directDiffuse += tr * directLight.color * vec3( 1.0, 0.3, 0.14 ) * material.diffuseColor * 2.0;
   }`,
 );
-function humanSkin(H, color) {
-  return cached(matCache, 'hskin-' + H.key + '-' + color, () => {
+// `hair`: the colour the scalp takes under the wig (null: bare, as under
+// a hat or a hood); `coif`: a black silk coif, under a hood, round the mask
+function humanSkin(H, color, hair = null, coif = false) {
+  return cached(matCache, 'hskin-' + H.key + '-' + color + '-' + hair + (coif ? '-coif' : ''), () => {
     const mat = new THREE.MeshPhysicalMaterial({
       color: new THREE.Color(color).lerp(new THREE.Color(0xf2e6e0), 0.25),
       map: H.col, normalMap: H.nrm, aoMap: H.rao, roughnessMap: H.rao, roughness: 1,
@@ -2201,9 +2388,30 @@ function humanSkin(H, color) {
       shader.uniforms.uPores = { value: H.pores };
       shader.uniforms.uMicro = { value: H.micro };
       shader.uniforms.uPore = { value: new THREE.Vector2(rep, 0.35) };
-      shader.fragmentShader = 'uniform sampler2D uPores, uMicro;\nuniform vec2 uPore;\n' + shader.fragmentShader
+      // (the wig's own colour, as wigMaterial lifts it, in the shade of the
+      // hair's underlayers)
+      const hc = hair === null ? new THREE.Color(0) : new THREE.Color(hair);
+      if (hair !== null) hc.multiplyScalar((1.7 - 0.7 * hc.getHSL({}).l) * 0.42);
+      shader.uniforms.uHair = { value: new THREE.Vector4(hc.r, hc.g, hc.b, hair === null ? 0 : 0.92) };
+      shader.uniforms.uCoif = { value: coif ? 1 : 0 };
+      shader.fragmentShader = 'uniform sampler2D uPores, uMicro;\nuniform vec2 uPore;\nuniform vec4 uHair;\nuniform float uCoif;\nvarying vec2 vScalp;\n' + shader.fragmentShader
         .replace('#include <lights_physical_pars_fragment>', HSKIN_LIGHT)
-        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  gSkinThin = texture2D( roughnessMap, vRoughnessMapUv ).b;')
+        .replace('#include <color_fragment>', `#include <color_fragment>
+  // the hair's roots, and the fine hairs at its edge, over the scalp; a
+  // hood's coif of black silk
+  float gHair = vScalp.x * uHair.a, gCoif = vScalp.y * uCoif;
+  diffuseColor.rgb = mix( diffuseColor.rgb, uHair.rgb, gHair );
+  diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.012, 0.011, 0.013 ), gCoif );`)
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+  gSkinThin = texture2D( roughnessMap, vRoughnessMapUv ).b * ( 1.0 - max( gHair, gCoif ) );
+  roughnessFactor = mix( roughnessFactor, 0.62, max( gHair, gCoif ) );`)
+        .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+  #ifdef USE_CLEARCOAT
+    material.clearcoat *= 1.0 - max( gHair, gCoif );
+  #endif
+  #ifdef USE_SHEEN
+    material.sheenColor *= 1.0 - max( gHair, gCoif * 0.6 );
+  #endif`)
         .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace(
           'mapN.xy *= normalScale;',
           `mapN.xy *= normalScale;
@@ -2218,8 +2426,8 @@ function humanSkin(H, color) {
         // the inside of the mouth, in shadow behind the lips (assets.js)
         .replace('#include <opaque_fragment>', 'outgoingLight *= 1.0 - vMouth;\n#include <opaque_fragment>');
       shader.fragmentShader = 'varying float vMouth;\n' + shader.fragmentShader;
-      shader.vertexShader = 'attribute float mouth;\nvarying float vMouth;\n' + shader.vertexShader
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vMouth = mouth;');
+      shader.vertexShader = 'attribute float mouth;\nvarying float vMouth;\nattribute vec2 scalp;\nvarying vec2 vScalp;\n' + shader.vertexShader
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vMouth = mouth;\n  vScalp = scalp;');
     };
     mat.customProgramCacheKey = () => 'hskin';
     return mat;
@@ -2259,7 +2467,7 @@ function wigMaterial(H, color, tex = H.lock) {
     const mat = new THREE.MeshPhysicalMaterial({
       // (the hair textures are mid-grey: lift dark hair, less so powdered)
       color: c.clone().multiplyScalar(1.7 - 0.7 * c.getHSL({}).l), map: tex, vertexColors: true,
-      alphaTest: 0.45, alphaToCoverage: true, bumpMap: tex, bumpScale: 0.8,
+      alphaTest: 0.45, alphaToCoverage: true, bumpMap: tex, bumpScale: tex === H.lock ? 0.8 : 0.4,
       side: THREE.DoubleSide, roughness: 0.7, specularIntensity: 0.12,
       sheen: 0.12, sheenColor: c.clone().lerp(new THREE.Color(0xffffff), 0.15), sheenRoughness: 0.5, envMapIntensity: 0.2,
     });
@@ -3427,7 +3635,7 @@ export function createCharacter(opts = {}) {
     jaw = new THREE.Object3D();
     jaw.position.fromArray(JAW_PIVOT);
     head.add(jaw);
-    human = new THREE.SkinnedMesh(o.build === 'gown' ? gownFit(H) : H.geometry, humanSkin(H, o.skin));
+    human = new THREE.SkinnedMesh(o.build === 'gown' ? gownFit(H) : H.geometry, humanSkin(H, o.skin, hooded || veiled ? null : o.hair, hooded));
     human.castShadow = true;
     body.add(human);
     const [dy, dz, k] = H.key === 'f' ? [-0.004, 0.034, 1.0] : [-0.004, 0.032, 1.0];
@@ -3613,6 +3821,12 @@ export function createCharacter(opts = {}) {
   const mask = new THREE.Mesh(maskGeometry(o.mask, H), maskMaterial(o.mask, H));
   mask.position.set(0, 0.004, 0.0);
   head.add(mask);
+  if (H && HALF_MASKS.has(o.mask) && !hooded && !veiled) {
+    // tied on behind
+    const tie = new THREE.Mesh(maskRibbon(H), cached(matCache, 'maskTie', () => Object.assign(cloneMat(fabric(0x0a090c, 'velvet')), { side: THREE.DoubleSide })));
+    tie.position.copy(mask.position);
+    head.add(tie);
+  }
   if (H) {
     // the sculpt is the face
   } else if (HALF_MASKS.has(o.mask) && !hooded && !veiled) {

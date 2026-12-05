@@ -100,7 +100,7 @@ export async function loadAssets(onProgress = () => {}) {
       fetch(dir + 'hair_' + key + '.bin').then((r) => r.arrayBuffer()), tex('hair_lock.webp', true, true), tex('hair_shell.webp', true, true),
     ]).then(([bin, info, face, col, nrm, rao, pores, micro, hair, lock, shell]) => {
       A.humans[key] = {
-        key, geometry: mouthInside(humanGeometry(bin, info), info, new Float32Array(face)), info, face: new Float32Array(face), col, nrm, rao, pores, micro,
+        key, geometry: scalp(mouthInside(humanGeometry(bin, info), info, new Float32Array(face)), key), info, face: new Float32Array(face), col, nrm, rao, pores, micro,
         hair: hairGeometry(hair), lock, shell,
       };
     }).catch((e) => console.warn('human', key, e)).finally(tick));
@@ -245,6 +245,43 @@ function mouthInside(g, info, face) {
     out[i] = 0.92 * sm(0.003, 0.007, grid(x, y) - z) * (1 - sm(0.022, 0.034, Math.abs(x)));
   }
   g.setAttribute('mouth', new THREE.BufferAttribute(out, 1));
+  return g;
+}
+
+// Where the hair grows on the sculpted head, and where a hood's coif
+// covers it. 'scalp' x: 1 above the hairline the wig is groomed from
+// (tools/humans/groom.py, hairline_elev), fading through the fine hairs
+// below it, so that what shows between the combed strands is hair and not
+// skin; y: 1 everywhere a full mask does not cover (a hood's black coif
+// is worn under it), 0 on the face.
+const HAIRLINE = {
+  f: [[0, 0.44], [0.5, 0.39], [0.9, 0.27], [1.08, 0.14], [1.2, 0.04], [1.3, 0.08], [1.45, 0.17], [1.85, 0.1], [2.05, -0.45], [2.35, -0.85], [2.8, -1.0], [Math.PI, -1.02]],
+  m: [[0, 0.42], [0.5, 0.37], [0.9, 0.27], [1.15, 0.2], [1.55, 0.16], [1.85, 0.08], [2.05, -0.45], [2.35, -0.83], [2.8, -0.98], [Math.PI, -1.0]],
+};
+function hairlineElev(az, key) {
+  const pts = HAIRLINE[key], a = Math.abs(az);
+  for (let k = 1; k < pts.length; k++) {
+    if (a <= pts[k][0]) { const t = (a - pts[k - 1][0]) / (pts[k][0] - pts[k - 1][0]); return pts[k - 1][1] + (pts[k][1] - pts[k - 1][1]) * t; }
+  }
+  return pts[pts.length - 1][1];
+}
+function scalp(g, key) {
+  const P = g.attributes.position, out = new Float32Array(P.count * 2);
+  const sm = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+  for (let i = 0; i < P.count; i++) {
+    const x = P.getX(i), y = P.getY(i) - 1.64, z = P.getZ(i) - 0.01;
+    if (y < -0.3) continue;
+    // about the skull's centre, as groom.py lays the hair
+    const qx = x, qy = y - 0.02, qz = z - 0.035, r = Math.hypot(qx, qy, qz);
+    const az = Math.atan2(qx, qz), el = Math.asin(Math.max(-1, Math.min(1, qy / r)));
+    const root = hairlineElev(az, key) - 0.03;
+    const ear = Math.abs(x) > 0.0855 && y > -0.085 && y < 0.055 && z > -0.04 && z < 0.085;
+    out[i * 2] = ear || y < -0.16 ? 0 : sm(root - 0.06, root + 0.03, el);
+    // a full mask's outline (characters.js maskOutline), a little inside its edge
+    const e = Math.hypot(x / 0.078, (y + 0.0065) / 0.1155);
+    out[i * 2 + 1] = Math.max(sm(0.9, 0.98, e), sm(0.075, 0.045, z));
+  }
+  g.setAttribute('scalp', new THREE.BufferAttribute(out, 2));
   return g;
 }
 
