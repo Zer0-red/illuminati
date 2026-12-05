@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { TessellateModifier } from 'three/addons/modifiers/TessellateModifier.js';
-import { featherTexture, creaseNormal, heightToNormal, broadcloth, flowerSilk } from './textures.js';
+import { featherTexture, creaseNormal, heightToNormal, broadcloth, flowerSilk, silkKnit } from './textures.js';
 import { materials } from './materials.js';
 import { texView, A, JAW_PIVOT } from './assets.js';
 import { mulberry32 } from './util.js';
@@ -1220,6 +1220,69 @@ function footGeometry() {
   });
 }
 
+// The skinned legs' materials, by part: silk stockings, the breeches and
+// their knee bands in the coat's wool, shoes of polished black calf on a
+// sole and stacked heel of brown leather.
+function legMaterials(breeches, m) {
+  return cached(matCache, 'legs', () => {
+    const knit = silkKnit();
+    const rep = (t, n) => { const v = t.clone(); v.repeat.set(n, n); v.needsUpdate = true; return v; };
+    const stocking = new THREE.MeshPhysicalMaterial({
+      color: 0xb8ae9c,
+      map: rep(knit.map, 10),
+      normalMap: rep(knit.normal, 10),
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      roughness: 0.5,
+      specularIntensity: 0.5,
+      // silk's sheen: bright along the leg's outline, where the fine thread
+      // is seen edge-on
+      sheen: 0.45,
+      sheenColor: new THREE.Color(0xf4e6d0),
+      sheenRoughness: 0.3,
+      envMapIntensity: 0.35,
+    });
+    const leather = m.leather;
+    const calf = new THREE.MeshPhysicalMaterial({
+      color: 0x15100e,
+      normalMap: leather.normalMap ? rep(leather.normalMap, 2) : null,
+      normalScale: new THREE.Vector2(0.35, 0.35),
+      roughness: 0.42,
+      // blacked and boned to a shine
+      clearcoat: 0.7,
+      clearcoatRoughness: 0.22,
+      envMapIntensity: 0.9,
+    });
+    const sole = new THREE.MeshStandardMaterial({ color: 0x4a2f20, roughness: 0.75, envMapIntensity: 0.4 });
+    return { stocking, breeches, band: breeches, shoe: calf, sole, heel: sole };
+  });
+}
+
+// A shoe or knee buckle: a rounded rectangular frame of gilt metal, w by h,
+// lying in its xy plane, with the bar and tongue across its middle.
+function buckleGeometry(w, h) {
+  return geo('buckle-' + w + '-' + h, () => {
+    const t = Math.min(w, h) * 0.2, r = t * 0.9;
+    const rr = (s, W, H, R) => {
+      s.moveTo(-W / 2 + R, -H / 2);
+      s.lineTo(W / 2 - R, -H / 2); s.quadraticCurveTo(W / 2, -H / 2, W / 2, -H / 2 + R);
+      s.lineTo(W / 2, H / 2 - R); s.quadraticCurveTo(W / 2, H / 2, W / 2 - R, H / 2);
+      s.lineTo(-W / 2 + R, H / 2); s.quadraticCurveTo(-W / 2, H / 2, -W / 2, H / 2 - R);
+      s.lineTo(-W / 2, -H / 2 + R); s.quadraticCurveTo(-W / 2, -H / 2, -W / 2 + R, -H / 2);
+      return s;
+    };
+    const shape = rr(new THREE.Shape(), w, h, r * 1.4);
+    shape.holes.push(rr(new THREE.Path(), w - 2 * t, h - 2 * t, r * 0.6));
+    const frame = new THREE.ExtrudeGeometry(shape, { depth: t * 0.35, bevelEnabled: true, bevelThickness: t * 0.3, bevelSize: t * 0.28, bevelSegments: 2, curveSegments: 4 });
+    const bar = new THREE.CylinderGeometry(t * 0.32, t * 0.32, h - t, 8).translate(0, 0, t * 0.1);
+    const tongue = new THREE.BoxGeometry(t * 0.5, h * 0.42, t * 0.35).translate(0, h * 0.2, t * 0.45);
+    return mergeGeometries([frame, bar, tongue].map((g) => {
+      const n = g.index ? g.toNonIndexed() : g;
+      for (const k of Object.keys(n.attributes)) if (!['position', 'normal', 'uv'].includes(k)) n.deleteAttribute(k);
+      return n;
+    }));
+  });
+}
+
 // ---------------------------------------------------------------- hands & sleeves
 
 // A gloved hand, the wrist at the origin and the fingers along -y, the
@@ -1313,6 +1376,115 @@ function limbGeometry(key, pts, radius, v0 = 0, v1 = 1) {
       const r = radius(t, a);
       return p.clone().addScaledVector(Nn, Math.cos(a) * r).addScaledVector(B, Math.sin(a) * r);
     }, 20, 28, { uvScale: [2, 2] });
+  });
+}
+
+// The coat sleeve as one skinned length of cloth, in the arm's own frame
+// (the shoulder joint at the origin, the arm hanging down -y, the elbow at
+// 0.26 below): a rounded sleeve head that tucks under the coat's shoulder,
+// the upper arm, the elbow and the forearm down under the turned-back cuff,
+// with a slight forward curve, as an 18th-century sleeve was cut. Weights:
+// the head shares the body's motion, so it stays in the armhole as the arm
+// swings; the elbow blends over 8 cm. One morph target: the crook of the
+// elbow pushed into concertina folds and the point of the elbow drawn taut,
+// for the arm fully bent.
+function skinnedSleeveGeometry(side) {
+  return geo('skinnedSleeve' + side, () => {
+    const NU = 36, NV = 64;
+    const curve = new THREE.CatmullRomCurve3([[0, 0, 0], [0, -0.14, 0.003], [0, -0.26, 0.008], [0, -0.38, 0.02], [0, -0.495, 0.034]]
+      .map((p) => new THREE.Vector3(...p)), false, 'centripetal');
+    const L = 0.495, DOME = 0.12; // the share of the rows in the sleeve head
+    const YE = -0.26;
+    // the cloth's distance from the arm down its length
+    const R = (y) => {
+      const k = [[0, 0.052], [-0.1, 0.05], [-0.2, 0.0495], [-0.26, 0.052], [-0.36, 0.055], [-0.45, 0.058], [-0.495, 0.057]];
+      for (let i = 1; i < k.length; i++) {
+        if (y >= k[i][0]) {
+          const t = (y - k[i - 1][0]) / (k[i][0] - k[i - 1][0]);
+          return k[i - 1][1] + (k[i][1] - k[i - 1][1]) * t;
+        }
+      }
+      return k[k.length - 1][1];
+    };
+    const meta = [];
+    const tan = new THREE.Vector3(), nrm = new THREE.Vector3(), bin = new THREE.Vector3(), radial = new THREE.Vector3();
+    const g = gridSurface((u, v) => {
+      const a = u * Math.PI * 2;
+      let p, y, rad;
+      if (v < DOME) {
+        // the sleeve head: a dome over the top of the tube, its crown leant
+        // in toward the neck
+        const phi = (v / DOME) * (Math.PI / 2);
+        const r0 = R(0);
+        const sx = Math.cos(a), sz = Math.sin(a);
+        radial.set(sx, 0, sz);
+        p = new THREE.Vector3(sx * r0 * Math.sin(phi) - side * 0.012 * Math.cos(phi), 0.5 * r0 * Math.cos(phi), sz * r0 * Math.sin(phi) * (1 - 0.1 * Math.cos(phi)) + 0.004 * Math.cos(phi));
+        y = p.y;
+        rad = radial.clone();
+      } else {
+        const t = (v - DOME) / (1 - DOME);
+        const c = curve.getPointAt(t);
+        curve.getTangentAt(t, tan);
+        // a frame round the arm: x across, z forward
+        nrm.set(1, 0, 0);
+        bin.crossVectors(tan, nrm).normalize();
+        nrm.crossVectors(bin, tan).normalize();
+        if (bin.z < 0) bin.negate();
+        y = c.y;
+        // soft vertical folds in the cloth, fading out at the elbow and the head
+        const fold = 0.0035 * Math.sin(a * 5 + y * 9) * Math.min(1, -y / 0.08);
+        const r = R(y) + fold;
+        radial.copy(nrm).multiplyScalar(Math.cos(a)).addScaledVector(bin, Math.sin(a));
+        p = c.clone().addScaledVector(radial, r);
+        rad = radial.clone();
+      }
+      meta.push({ y, rad });
+      return p;
+    }, NU, NV, { uvScale: [2, 2] });
+    // weights: 0 the body, 1 the upper arm, 2 the forearm
+    const n = g.attributes.position.count;
+    const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
+    const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    const dPos = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      const { y, rad } = meta[i];
+      const wb = 0.55 * sm(-0.06, 0.02, y);
+      const we = sm(YE + 0.04, YE - 0.04, y);
+      si.set([0, 1, 2, 0], i * 4);
+      sw.set([wb, (1 - wb) * (1 - we), (1 - wb) * we, 0], i * 4);
+      // the bent elbow: on the inside, the cloth pushed out and folded
+      // across the crook, the folds fanning a little round its sides; over
+      // the point of the elbow, drawn in close
+      const win = Math.exp(-(((y - YE) / 0.05) ** 2));
+      const front = Math.max(0, rad.z), back = Math.max(0, -rad.z);
+      const ridge = 0.5 + 0.5 * Math.cos(((y - YE) / 0.024) * Math.PI * 2 + rad.x * side * 2.2);
+      const d = win * (Math.pow(front, 1.3) * (0.006 + 0.008 * ridge) - back * 0.004);
+      dPos[i * 3] = rad.x * d; dPos[i * 3 + 1] = rad.y * d; dPos[i * 3 + 2] = rad.z * d;
+    }
+    g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
+    g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+    // the bent shape's normals, as differences from the straight one's
+    const bent = new THREE.BufferGeometry();
+    const bp = g.attributes.position.array.slice();
+    for (let i = 0; i < bp.length; i++) bp[i] += dPos[i];
+    bent.setAttribute('position', new THREE.Float32BufferAttribute(bp, 3));
+    bent.setIndex(g.index);
+    bent.computeVertexNormals();
+    const bn = bent.attributes.normal;
+    for (let j = 0; j <= NV; j++) {
+      const a = j * (NU + 1), b = a + NU;
+      const x = bn.getX(a) + bn.getX(b), y = bn.getY(a) + bn.getY(b), z = bn.getZ(a) + bn.getZ(b);
+      const l = Math.hypot(x, y, z) || 1;
+      bn.setXYZ(a, x / l, y / l, z / l); bn.setXYZ(b, x / l, y / l, z / l);
+    }
+    const dN = bent.attributes.normal.array.slice();
+    const n0 = g.attributes.normal.array;
+    for (let i = 0; i < dN.length; i++) dN[i] -= n0[i];
+    g.morphAttributes.position = [new THREE.Float32BufferAttribute(dPos, 3)];
+    g.morphAttributes.normal = [new THREE.Float32BufferAttribute(dN, 3)];
+    g.morphTargetsRelative = true;
+    g.computeBoundingSphere();
+    return g;
   });
 }
 
@@ -2998,6 +3170,12 @@ const WIG_LIGHT = 'float gLock = 1.0;\n' + THREE.ShaderChunk.lights_physical_par
     // the highlight lies on single hairs, not evenly across the lock
     float hairs = gLock * gLock * 2.2;
     reflectedLight.directSpecular += directLight.color * wrap * ( 0.16 * s1 * hairs + 0.22 * s2 * material.diffuseColor * 2.0 * ( 0.5 + 0.5 * hairs ) ) * uWigShine;
+    // and with the light behind the hair, what comes through it: the thin
+    // edges of each lock glow in the hair's own colour, a halo round the
+    // head against a candle
+    float back = saturate( dot( - directLight.direction, geometryViewDir ) );
+    float edge = 1.0 - saturate( abs( dot( geometryNormal, geometryViewDir ) ) );
+    reflectedLight.directDiffuse += directLight.color * material.diffuseColor * pow( back, 6.0 ) * ( 0.35 + 0.9 * edge ) * ( 1.2 - gLock * 0.6 );
   }`,
 );
 // the combed surface (H.shell) and the locks over it (H.lock), as the wig
@@ -4170,16 +4348,18 @@ export function createCharacter(opts = {}) {
       const pivot = new THREE.Group();
       pivot.position.set(s * 0.172, 1.37, -0.005);
       const wool = body.children[0].material;
-      pivot.add(new THREE.Mesh(sleeveGeometry('coatUpper', [[0, -0.01, 0], [0, -0.14, 0.003], [0, -0.285, 0.008]], 0.05, 0.053), wool));
-      // the sleeve head, tucked under the shoulder line of the coat
-      const cap = new THREE.Mesh(geo('shoulderCap', () => new THREE.SphereGeometry(0.05, 24, 14).scale(1.0, 0.7, 0.86)), wool);
-      cap.position.set(-s * 0.012, -0.014, 0.004);
-      pivot.add(cap);
       const elbow = new THREE.Group();
       elbow.position.set(0, -0.26, 0.008);
       pivot.add(elbow);
-      elbow.add(new THREE.Mesh(geo('elbowCap', () => new THREE.SphereGeometry(0.051, 20, 12)), wool));
-      elbow.add(new THREE.Mesh(sleeveGeometry('coatFore', [[0, 0.01, 0], [0, -0.12, 0.012], [0, -0.24, 0.027]], 0.051, 0.063), wool));
+      // the sleeve: one length of cloth from the sleeve head to the cuff,
+      // skinned to the shoulder, the upper arm and the forearm (bound once
+      // the figure is built, below)
+      const sleeve = new THREE.SkinnedMesh(skinnedSleeveGeometry(s), wool);
+      sleeve.frustumCulled = false;
+      // the crook of the elbow gathers into folds as the arm bends
+      sleeve.onBeforeRender = () => { sleeve.morphTargetInfluences[0] = Math.min(1, Math.max(0, -elbow.rotation.x / 1.5)); };
+      pivot.add(sleeve);
+      pivot.userData.sleeve = sleeve;
       // a deep turned-back cuff, flaring toward the elbow, edged in gold
       // and closed with three buttons on the outside of the arm
       elbow.add(new THREE.Mesh(geo('coatCuff', () => {
@@ -4305,8 +4485,13 @@ export function createCharacter(opts = {}) {
     }
   }
 
-  // Legs for coat-wearers (the player).
+  // Legs for coat-wearers (the player): the realistic body's legs in
+  // breeches, silk stockings and buckled shoes, one skinned mesh over the
+  // joints (assets.js legsAsset), or, until it has loaded, jointed pieces.
   const legs = [];
+  const LJ = o.build === 'coat' && A.legs ? A.legs.joints : null;
+  const dims = LJ ? { thigh: LJ.thigh, shin: LJ.shin, ankle: LJ.ankle } : { thigh: THIGH, shin: SHIN, ankle: ANKLE };
+  let legMesh = null;
   if (o.build === 'coat') {
     const breeches = fabric(0x0e0c10, 'wool');
     const bootMat = cached(matCache, 'boot', () => {
@@ -4317,20 +4502,47 @@ export function createCharacter(opts = {}) {
     });
     for (const s of [-1, 1]) {
       const pivot = new THREE.Group();
-      pivot.position.set(s * 0.095, THIGH + SHIN + ANKLE, 0);
-      pivot.add(new THREE.Mesh(thighGeometry(), breeches));
+      pivot.position.set(s * (LJ ? LJ.hipX : 0.095), dims.thigh + dims.shin + dims.ankle, 0);
       const knee = new THREE.Group();
-      knee.position.y = -THIGH;
+      knee.position.y = -dims.thigh;
       pivot.add(knee);
-      knee.add(new THREE.Mesh(shinGeometry(), bootMat));
       const ankle = new THREE.Group();
-      ankle.position.y = -SHIN;
+      ankle.position.y = -dims.shin;
       knee.add(ankle);
-      ankle.add(new THREE.Mesh(footGeometry(), bootMat));
+      if (!LJ) {
+        pivot.add(new THREE.Mesh(thighGeometry(), breeches));
+        knee.add(new THREE.Mesh(shinGeometry(), bootMat));
+        ankle.add(new THREE.Mesh(footGeometry(), bootMat));
+      }
       body.add(pivot);
       pivot.userData.knee = knee;
       pivot.userData.ankle = ankle;
       legs.push(pivot);
+    }
+    if (LJ) {
+      const mats = legMaterials(breeches, m);
+      legMesh = new THREE.SkinnedMesh(A.legs.geometry, A.legs.parts.map((p) => mats[p] || breeches));
+      legMesh.frustumCulled = false;
+      body.add(legMesh);
+      // a gilt buckle on each shoe, over the instep, and a smaller one on the
+      // outside of each knee band, each riding on its bone
+      for (const b of A.legs.buckles) {
+        const leg = legs.find((l) => Math.sign(l.position.x) === b.side);
+        const { knee, ankle } = leg.userData;
+        const at = (p, n, bone, origin, long, w, h) => {
+          const N = new THREE.Vector3().fromArray(n).normalize();
+          const X = long.clone().addScaledVector(N, -long.dot(N)).normalize();
+          const Y = new THREE.Vector3().crossVectors(N, X);
+          const g = new THREE.Mesh(buckleGeometry(w, h), m.gold);
+          g.matrixAutoUpdate = true;
+          g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Y, N));
+          g.position.fromArray(p).sub(origin).addScaledVector(N, 0.0015);
+          bone.add(g);
+        };
+        const hx = b.side * LJ.hipX;
+        at(b.shoe, b.shoeN, ankle, new THREE.Vector3(hx, LJ.ankle, 0), new THREE.Vector3(1, 0, 0), 0.036, 0.027);
+        at(b.knee, b.kneeN, knee, new THREE.Vector3(hx, LJ.ankle + LJ.shin, 0), new THREE.Vector3(0, 0, 1), 0.024, 0.017);
+      }
     }
   }
 
@@ -4686,7 +4898,7 @@ export function createCharacter(opts = {}) {
 
   // Collapse each rigid part (body, head) into one mesh per material: a
   // figure costs about a dozen draw calls instead of a hundred.
-  bake(body, new Set([head, ...arms, ...legs, human].filter(Boolean)));
+  bake(body, new Set([head, ...arms, ...legs, human, legMesh].filter(Boolean)));
   // the garment's skirts get a material of their own that bends with the
   // figure's motion (see swayMaterial)
   const sway = {
@@ -4727,14 +4939,14 @@ export function createCharacter(opts = {}) {
   }
   // (a mask that will be lifted away is kept whole, not merged into the head)
   bake(head, new Set([wig, ...lids, o.face ? mask : null].filter(Boolean)));
-  const ch = { root, body, head, arms, legs, mask, sway, blob, jaw: null, opts: o, gaze: null, dims: { thigh: THIGH, shin: SHIN, ankle: ANKLE } };
+  const ch = { root, body, head, arms, legs, mask, sway, blob, jaw: null, opts: o, gaze: null, dims };
   if (H && eyeMat) {
     const eyes = head.children.find((c) => c.isMesh && c.material === eyeMat);
     if (eyes) gazeEyes(eyes, eyeMat, H.info.eyes, seed, ch, gz);
   }
   for (const limb of [...arms, ...legs]) {
-    const { elbow, knee, ankle } = limb.userData;
-    bake(limb, new Set([elbow || knee].filter(Boolean)));
+    const { elbow, knee, ankle, sleeve } = limb.userData;
+    bake(limb, new Set([elbow || knee, sleeve].filter(Boolean)));
     if (elbow) bake(elbow, new Set());
     if (knee) {
       bake(knee, new Set([ankle]));
@@ -4748,15 +4960,31 @@ export function createCharacter(opts = {}) {
   // cost the shadow pass nothing. (The player, close to the lens, keeps all.)
   root.traverse((c) => {
     if (!c.isMesh || c === blob) return;
-    if (o.build === 'coat') { c.castShadow = true; return; }
+    if (o.build === 'coat') { c.castShadow = c.receiveShadow = true; return; }
     const g = c.geometry;
     if (!g.boundingSphere) g.computeBoundingSphere();
     const r = g.boundingSphere.radius, tris = (g.index ? g.index.count : g.attributes.position.count) / 3;
     let inHead = false;
     for (let p = c.parent; p; p = p.parent) if (p === head) inHead = true;
     c.castShadow = inHead ? r >= 0.12 && tris < 10000 : r >= 0.2;
+    // and everything takes the shadows that fall on it: a hood's over the
+    // face, an arm's across the coat, a neighbour's across the gown
+    c.receiveShadow = true;
   });
   root.scale.setScalar(o.scale);
+  for (const arm of arms) {
+    // the sleeve's head with the body, the rest with the arm's two bones
+    const { sleeve, elbow } = arm.userData;
+    if (!sleeve) continue;
+    root.updateMatrixWorld(true);
+    sleeve.bind(new THREE.Skeleton([body, arm, elbow]));
+  }
+  if (legMesh) {
+    // the pelvis, then each leg's thigh, shin and foot, left (+x) first
+    root.updateMatrixWorld(true);
+    const L = legs.find((l) => l.position.x > 0), R = legs.find((l) => l.position.x < 0);
+    legMesh.bind(new THREE.Skeleton([body, L, L.userData.knee, L.userData.ankle, R, R.userData.knee, R.userData.ankle]));
+  }
   if (human) {
     // two "bones", the body and the head: the neck bends between them
     root.updateMatrixWorld(true);

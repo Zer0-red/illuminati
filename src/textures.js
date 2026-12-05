@@ -1985,6 +1985,42 @@ export function broadcloth() {
   });
 }
 
+// Silk stocking knit, one tile to 2.5 cm: plain knitting, its loops in
+// columns (wales) running up the leg, each loop two slanted legs of thread
+// making a V, the courses stacked. The colour map holds only the shade in the
+// hollows between the threads; the normal map the threads' round relief.
+export function silkKnit() {
+  return cached('silk-knit', () => {
+    const S = 256, W = 16, C = 22; // wales across the tile, courses up it
+    const r = mulberry32(31);
+    const col = canvas(S), hgt = canvas(S);
+    const cc = col.getContext('2d'), hc = hgt.getContext('2d');
+    const ci = cc.createImageData(S, S), hi = hc.createImageData(S, S);
+    // a little unevenness in each course's tension, as in any hand knitting
+    const tension = Array.from({ length: C }, () => 0.9 + r() * 0.2);
+    for (let j = 0; j < S; j++) {
+      for (let i = 0; i < S; i++) {
+        const u = (i / S) * W, v = (j / S) * C;
+        const fx = u - Math.floor(u), fy = v - Math.floor(v);
+        const k = tension[Math.floor(v) % C];
+        // the two legs of the V: from the top corners down to the middle
+        const leg = (x0) => {
+          const x = x0 + (0.5 - x0) * (1 - fy);
+          return Math.abs(fx - x) / (0.2 * k);
+        };
+        const d = Math.min(leg(0.06), leg(0.94));
+        const h = Math.max(0, 1 - d * d) * (0.75 + 0.25 * Math.sin(Math.PI * fy));
+        const q = (j * S + i) * 4;
+        const g = 150 + h * 105;
+        ci.data[q] = ci.data[q + 1] = ci.data[q + 2] = g; ci.data[q + 3] = 255;
+        hi.data[q] = hi.data[q + 1] = hi.data[q + 2] = 40 + h * 200; hi.data[q + 3] = 255;
+      }
+    }
+    cc.putImageData(ci, 0, 0); hc.putImageData(hi, 0, 0);
+    return { map: finish(col), normal: heightToNormal(hgt, 2.2) };
+  });
+}
+
 // Flowered dress silk of the 1750s, at the scale it was woven: two trails
 // of flowers climbing the length of the cloth on serpentine stems, half a
 // repeat apart, a rose spray at each outer bend and a carnation at each

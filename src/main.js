@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { buildWorld, ROOMS, neighbours, roomAt } from './world.js';
 import { paintNext } from './portraits.js';
 import { captureProbe, boxProjected } from './probes.js';
+import { GI, applyGI, probeGrid, captureSH } from './gi.js';
 import { FloorReflection } from './reflect.js';
 import { LightManager } from './lights.js';
 import { Player, CameraRig, Input } from './player.js';
@@ -24,6 +25,10 @@ import { A, loadAssets } from './assets.js';
 import { resolveCircle } from './collision.js';
 import { BACKGROUNDS, STAT_NAMES, LEVELS, ITEMS, CLUES, DIALOGUES, ENDINGS, EXAMINE, DOCS } from './story.js';
 import { clamp, damp, rollCheck } from './util.js';
+
+// Baked bounce light: its strength, and the flat fill that remains under it.
+const GI_GAIN = 1.0;
+const GI_HEMI = 0.2;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const $ = (id) => document.getElementById(id);
@@ -104,6 +109,7 @@ class Game {
     this.audio = new AudioEngine();
     this.input = new Input(this.renderer.domElement);
     this.initScene();
+    this.useGI(A.gi);
     this.defineInteractables();
     this.bindScreens();
     this.resize();
@@ -142,6 +148,16 @@ class Game {
     // A soft fill on the player from over the camera's shoulder: a narrow
     // spot, so polished floors never catch it as a glaring orb.
     this.playerLight = new THREE.SpotLight(0xffd2a0, 3.5, 7, 0.42, 0.85, 2);
+    // it shadows: in conversation it is the key on a face, and a hood, a
+    // brow and a nose must throw their shade across it
+    const ks = this.playerLight.shadow;
+    this.playerLight.castShadow = true;
+    ks.mapSize.set(1024, 1024);
+    ks.camera.near = 0.3;
+    ks.camera.far = 8;
+    ks.bias = -0.0004;
+    ks.normalBias = 0.012;
+    ks.radius = 4;
     scene.add(this.playerLight, this.playerLight.target);
 
     this.buildEnvironment();
@@ -1239,13 +1255,80 @@ class Game {
     input.endFrame();
   }
 
+  // Bake the irradiance volumes (src/gi.js). Run from a script; it returns
+  // the probes to save as public/assets/gi.json. The first pass sees the
+  // candles' direct light, each further pass the previous one's bounce too.
+  async bakeGI({ spacing = 2.6, size = 16, passes = 2, rooms = Object.keys(ROOMS), log = () => {} } = {}) {
+    const hidden = this.probeHidden();
+    const was = hidden.map((o) => o.visible);
+    for (const o of hidden) o.visible = false;
+    const fog = this.scene.fog;
+    this.scene.fog = null;
+    const key = this.playerLight.intensity;
+    this.playerLight.intensity = 0;
+    const auto = this.renderer.shadowMap.autoUpdate;
+    this.renderer.shadowMap.autoUpdate = false;
+    const env = GI.envDiffuse;
+    GI.envDiffuse = 0;
+    this.hemi.intensity = GI_HEMI;
+    const plans = Object.fromEntries(rooms.map((id) => [id, probeGrid(ROOMS[id], spacing)]));
+    let data = null;
+    for (let pass = 0; pass < passes; pass++) {
+      GI.gain = pass === 0 ? 0 : 1;
+      const out = { spacing, rooms: {} };
+      for (const id of rooms) {
+        const P = plans[id];
+        const vis = neighbours(id);
+        for (const [rid, g] of Object.entries(this.world.roomGroups)) g.visible = vis.has(rid);
+        const sh = [];
+        for (const at of P.pos) {
+          for (let k = 0; k < 2; k++) {
+            this.lights.timer = 0;
+            this.lights.update(1, 0, at, vis);
+          }
+          this.renderer.shadowMap.needsUpdate = true;
+          const c = await captureSH(this.renderer, this.scene, at, size);
+          for (const v of c) sh.push(+v.toPrecision(4));
+        }
+        out.rooms[id] = { min: P.min, max: P.max, res: P.res, sh };
+        log(`gi pass ${pass} ${id} ${P.pos.length}`);
+      }
+      data = out;
+      applyGI(data);
+    }
+    hidden.forEach((o, i) => { o.visible = was[i]; });
+    this.scene.fog = fog;
+    this.playerLight.intensity = key;
+    this.renderer.shadowMap.autoUpdate = auto;
+    GI.envDiffuse = env;
+    this.useGI(data);
+    this.lights.timer = 0;
+    this.applyVisibility();
+    return data;
+  }
+
+  // Light the house from its baked probes, in place of the flat fill.
+  useGI(data) {
+    const off = new URLSearchParams(location.search).get('gi') === '0';
+    if (!data || off) {
+      GI.gain = 0;
+      GI.envDiffuse = 1;
+      this.hemi.intensity = 0.6;
+      return;
+    }
+    applyGI(data);
+    GI.gain = GI_GAIN;
+    GI.envDiffuse = 0;
+    this.hemi.intensity = GI_HEMI;
+  }
+
   // Reflection probes: each state room is captured once into a cube map,
   // with its own candles lit and the guests stepped out of frame, then
   // box-projected onto its polished floor (and the ballroom's pier
   // mirrors), so the chandeliers and columns reflect where they stand.
-  captureProbe() {
-    this.probe = true;
-    const m = materials();
+  // What a probe should not see: the figures, the dust, the mirrors, the
+  // flames themselves and the small things that stand right against a light.
+  probeHidden() {
     const hidden = [this.player.char.root, ...this.npcs.all.map((n) => n.char.root), ...this.world.mirrors, this.dust.points];
     // Flames (the candle sprites, the oil lamps' emissive wicks) stand in
     // the middle of a room, not on its walls: box-projected, their glare
@@ -1274,6 +1357,13 @@ class Game {
         }
       }
     });
+    return hidden;
+  }
+
+  captureProbe() {
+    this.probe = true;
+    const m = materials();
+    const hidden = this.probeHidden();
     const was = hidden.map((o) => o.visible);
     for (const o of hidden) o.visible = false;
     const rooms = ['ballroom', 'foyer', 'gallery', 'library', 'study'];

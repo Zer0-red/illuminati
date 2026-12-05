@@ -67,6 +67,8 @@ export async function loadAssets(onProgress = () => {}) {
     }
   }
   const hdr = new HDRLoader(manager).setDataType(THREE.FloatType);
+  // the baked bounce light (src/gi.js), if it has been baked
+  jobs.push(fetch(`${BASE}gi.json`).then((r) => (r.ok ? r.json() : null)).then((d) => { A.gi = d; }).catch(() => { A.gi = null; }).finally(tick));
   jobs.push(hdr.loadAsync(`${BASE}hdri/old_hall.hdr`).then((t) => { A.hdri = t; }).catch((e) => console.warn('hdri', e)).finally(tick));
   for (const id of MODEL_IDS) {
     jobs.push(
@@ -108,6 +110,10 @@ export async function loadAssets(onProgress = () => {}) {
   // the gloved hands (tools/humans/build_hands.py): one sculpt, two poses
   jobs.push(fetch(`${BASE}humans/hand.bin`).then((r) => r.arrayBuffer()).then((b) => { A.hands = handPoses(b); })
     .catch((e) => console.warn('hands', e)).finally(tick));
+  // the gentleman's legs (tools/humans/build_legs.py): breeches, stockings
+  // and shoes over the realistic body, skinned to the leg joints
+  jobs.push(fetch(`${BASE}humans/legs.bin`).then((r) => r.arrayBuffer()).then((b) => { A.legs = legsAsset(b); })
+    .catch((e) => console.warn('legs', e)).finally(tick));
   // the robed figures' cloak and cape, draped in Blender (tools/cloth/drape_robe.py)
   // and the gowns' skirts, hung over their hoops (tools/cloth/drape_gown.py)
   for (const f of ['robe_drape', 'gown_drape']) {
@@ -151,6 +157,29 @@ function drapes(buf) {
 // right hand with the fingers along -z and the palm toward +y; the game's
 // hands run their fingers along -y with the back toward +z. geometry(pose,
 // left) turns it into that frame, mirrored for a left hand.
+// A header (its length, then JSON: counts, the parts' index ranges, the
+// joints the legs were straightened to, where the buckles sit), then
+// positions, uvs, four joint indices and weights per vertex, and triangles.
+// Joints: 0 the pelvis, 1-3 the left thigh, shin, foot, 4-6 the right.
+function legsAsset(buf) {
+  const n = new Uint32Array(buf, 0, 1)[0];
+  const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n)));
+  const nv = head.vertices;
+  let o = 4 + n;
+  const take = (T, count) => { const a = new T(buf.slice(o, o + count * T.BYTES_PER_ELEMENT)); o += count * T.BYTES_PER_ELEMENT; return a; };
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(take(Float32Array, nv * 3), 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(take(Float32Array, nv * 2), 2));
+  g.setAttribute('skinIndex', new THREE.BufferAttribute(take(Uint8Array, nv * 4), 4));
+  g.setAttribute('skinWeight', new THREE.BufferAttribute(take(Float32Array, nv * 4), 4));
+  g.setIndex(new THREE.BufferAttribute(take(Uint32Array, head.indices), 1));
+  head.ranges.forEach((r, i) => g.addGroup(r.start, r.count, i));
+  g.computeVertexNormals();
+  g.computeTangents();
+  g.computeBoundingSphere();
+  return { geometry: g, parts: head.ranges.map((r) => r.name), joints: head.joints, buckles: head.buckles };
+}
+
 function handPoses(buf) {
   const [magic, nv, ni, np] = new Uint32Array(buf, 0, 4);
   if (magic !== 0x444e4148) throw new Error('not a HAND mesh');
