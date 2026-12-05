@@ -1990,77 +1990,284 @@ function maskGeometry(type, H = null) {
   });
 }
 
-// A stomacher embroidered in gold thread and coloured silks on satin: a
-// sinuous stem up the middle, leaf sprays, tendrils and small flowers to
-// either side, a border down each edge. One tile is repeated up the panel.
-function stomacherMaterial(accent) {
-  return cached(matCache, 'stomacher-' + accent, () => {
-    const S = 256;
+// A stomacher embroidered stitch by stitch, as the real ones were: the
+// stem and tendrils in couched gold twist, leaves in fishbone stitch in
+// three greens with a gold vein, flowers needle-painted in long-and-short
+// stitch from a deep heart to a pale tip round gold French knots, rosettes
+// on the stem, seed pearls and spangles strewn between. Every stitch goes
+// into the colour (the floss darker at its edges, where it dives into the
+// cloth), the roughness and metal, the relief, and the lay of its thread:
+// the anisotropy map turns each stitch's highlight across its thread, so
+// the light runs over the silk floss and glints on the gold stitch by
+// stitch as the wearer moves. One tile, 0.17 m square on the panel, holds
+// two sprays and repeats up it; only the satin ground takes the gown's
+// colour.
+const EMB_S = 1024;
+function embroideryLayers() {
+  return cached(matCache, 'embroidery', () => {
+    const S = EMB_S;
     const mk = () => { const c = document.createElement('canvas'); c.width = c.height = S; return c; };
-    const col = mk(), rm = mk(), hgt = mk();
-    const c = col.getContext('2d'), r = rm.getContext('2d'), h = hgt.getContext('2d', { willReadFrequently: true });
-    c.fillStyle = '#' + new THREE.Color(accent).getHexString(); c.fillRect(0, 0, S, S);
-    r.fillStyle = 'rgb(0,102,0)'; r.fillRect(0, 0, S, S); // satin: roughness 0.4, not metal
-    h.fillStyle = '#000'; h.fillRect(0, 0, S, S);
-    const GOLD = ['#c9a24a', 'rgb(0,90,255)'], SILK = ['#e8c9c4', 'rgb(0,128,0)'], CREAM = ['#efe3c8', 'rgb(0,128,0)'], LEAF = ['#7d8a52', 'rgb(0,128,0)'];
-    // every stroke goes into the colour, the roughness/metal and the relief
-    const draw = ([fill, rmFill], fn, lift = 200) => {
-      for (const [ctx, st] of [[c, fill], [r, rmFill], [h, `rgb(${lift},${lift},${lift})`]]) {
-        ctx.save(); ctx.fillStyle = ctx.strokeStyle = st; ctx.lineCap = 'round'; fn(ctx); ctx.restore();
+    const col = mk(), rm = mk(), hgt = mk(), ani = mk(), warp = mk();
+    const C = col.getContext('2d'), R = rm.getContext('2d'), H = hgt.getContext('2d'), N = ani.getContext('2d'), W = warp.getContext('2d');
+    for (const x of [C, R, H, N, W]) x.lineCap = 'round';
+    // the lay of a thread running (fx, fy) across the canvas, as an
+    // anisotropy direction in tangent space: across the thread (that is
+    // the way its highlight runs), y up, folded into one half-plane
+    const lay = (fx, fy, s) => {
+      let tx = -fy, ty = -fx;
+      const l = Math.hypot(tx, ty) || 1;
+      tx /= l; ty /= l;
+      if (tx < 0 || (tx === 0 && ty < 0)) { tx = -tx; ty = -ty; }
+      return `rgb(${Math.round(127.5 + 127.5 * tx)},${Math.round(127.5 + 127.5 * ty)},${Math.round(255 * s)})`;
+    };
+    const grey = (v) => { v = Math.max(0, Math.min(255, v | 0)); return `rgb(${v},${v},${v})`; };
+    // the satin ground: satin's roughness, its floats running up the
+    // panel, faint streaks of lighter and darker warp
+    R.fillStyle = 'rgb(0,108,0)'; R.fillRect(0, 0, S, S);
+    H.fillStyle = grey(40); H.fillRect(0, 0, S, S);
+    N.fillStyle = lay(0, 1, 0.4); N.fillRect(0, 0, S, S);
+    const r0 = mulberry32(17);
+    for (let i = 0; i < 1600; i++) {
+      const x0 = r0() * S, y0 = r0() * S, len = 20 + r0() * 110, v = r0(), lw = 0.7 + r0() * 1.4;
+      for (const oy of [0, -S]) {
+        H.strokeStyle = grey(34 + v * 14); H.lineWidth = lw;
+        H.beginPath(); H.moveTo(x0, y0 + oy); H.lineTo(x0, y0 + oy + len); H.stroke();
+        W.strokeStyle = v < 0.5 ? 'rgba(0,0,0,0.07)' : 'rgba(255,255,255,0.05)'; W.lineWidth = lw;
+        W.beginPath(); W.moveTo(x0, y0 + oy); W.lineTo(x0, y0 + oy + len); W.stroke();
+      }
+    }
+    const rgb = (h) => [(h >> 16) & 255, (h >> 8) & 255, h & 255];
+    const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+    const T = (hex, r, m, h, a) => ({ c: rgb(hex), r, m, h, a });
+    const GOLD = T(0xc9a04c, 0.3, 1, 225, 0.75);
+    const COUCH = T(0xa8883a, 0.5, 0, 240, 0.5);
+    const PEARL = T(0xeee6d6, 0.22, 0, 255, 0);
+    const KNOT = T(0xd0a850, 0.32, 1, 235, 0);
+    const SILK = T(0x808080, 0.36, 0, 178, 0.8);
+    const GREENS = [rgb(0x46522a), rgb(0x6b7a3c), rgb(0x9aa760)];
+    const FLOWERS = [[0x6e2032, 0xb85666, 0xf2c8c4], [0x283a64, 0x5674a6, 0xccd8ea], [0x8a6a3a, 0xd6b87c, 0xfbf2dc]].map((f) => f.map(rgb));
+    const sty = (c, k) => `rgb(${Math.min(255, c[0] * k) | 0},${Math.min(255, c[1] * k) | 0},${Math.min(255, c[2] * k) | 0})`;
+    let oy = 0, rnd = mulberry32(1789);
+    const seg = (x, w, st, x0, y0, x1, y1) => {
+      x.lineWidth = w; x.strokeStyle = st;
+      x.beginPath(); x.moveTo(x0, y0 + oy); x.lineTo(x1 + 0.01, y1 + oy); x.stroke();
+    };
+    // one stitch of a thread, from (x0, y0) to (x1, y1)
+    const stitch = (x0, y0, x1, y1, w, th, c = th.c, k = 1) => {
+      if (Math.max(y0, y1) + oy < -w || Math.min(y0, y1) + oy > S + w) return;
+      seg(C, w, sty(c, 0.42 * k), x0, y0, x1, y1);
+      seg(C, w * 0.62, sty(c, k), x0, y0, x1, y1);
+      seg(R, w, `rgb(0,${(th.r * 255) | 0},${(th.m * 255) | 0})`, x0, y0, x1, y1);
+      seg(H, w, grey(th.h * 0.72), x0, y0, x1, y1);
+      seg(H, w * 0.5, grey(th.h), x0, y0, x1, y1);
+      seg(N, w, lay(x1 - x0, y1 - y0, th.a), x0, y0, x1, y1);
+    };
+    // a bead or knot: a dome
+    const dome = (x, y, r, th, k = 1) => {
+      if (y + oy < -r || y + oy > S + r) return;
+      for (const [f, ck, hk] of [[1, 0.5, 0.55], [0.78, 0.85 * k, 0.82], [0.45, k, 1]]) {
+        seg(C, 2 * r * f, sty(th.c, ck), x, y, x, y);
+        seg(H, 2 * r * f, grey(th.h * hk), x, y, x, y);
+      }
+      seg(R, 2 * r, `rgb(0,${(th.r * 255) | 0},${(th.m * 255) | 0})`, x, y, x, y);
+      seg(N, 2 * r, lay(1, 0, 0), x, y, x, y);
+    };
+    // a spangle: a disc of beaten metal with a hole in the middle, held
+    // down by one stitch
+    const spangle = (x, y, r = 5.5) => {
+      if (y + oy < -r || y + oy > S + r) return;
+      seg(C, 2 * r, sty(rgb(0x8a6a2a), 1), x, y, x, y);
+      seg(C, 2 * r - 2, sty(rgb(0xd8ba6a), 0.9 + 0.2 * rnd()), x, y, x, y);
+      seg(C, 2.6, sty(rgb(0x3a2a10), 1), x, y, x, y);
+      seg(R, 2 * r, 'rgb(0,36,255)', x, y, x, y);
+      seg(H, 2 * r, grey(120), x, y, x, y);
+      seg(H, 2 * r - 2, grey(150), x, y, x, y);
+      seg(H, 2.6, grey(70), x, y, x, y);
+      seg(N, 2 * r, lay(1, 0, 0), x, y, x, y);
+      const a = rnd() * Math.PI * 2;
+      stitch(x, y, x + Math.cos(a) * r * 1.1, y + Math.sin(a) * r * 1.1, 1.4, COUCH);
+    };
+    // a shape filled with parallel stitches at angle ang, sp apart, each
+    // broken into lengths of about len (long-and-short) and shaded by
+    // where it lies: shade(along 0..1, across -1..1) gives [colour, k]
+    const fill = (inside, cx, cy, rad, ang, w, sp, th, shade, len = 1e9) => {
+      const dx = Math.cos(ang), dy = Math.sin(ang);
+      const run = (a, b, o) => {
+        let s = a, first = true;
+        const j0 = (rnd() - 0.5) * 0.8, j1 = (rnd() - 0.5) * 0.8;
+        while (s < b - 0.3) {
+          const e = Math.min(b, s + len * (first ? 0.35 + 0.65 * rnd() : 0.8 + 0.4 * rnd()));
+          first = false;
+          const m = (s + e) / 2;
+          const [c, k] = shade((m + rad) / (2 * rad), o / rad);
+          const P = (q, j) => [cx + dx * q - dy * (o + j), cy + dy * q + dx * (o + j)];
+          const [x0, y0] = P(s, j0), [x1, y1] = P(e, j1);
+          stitch(x0, y0, x1, y1, w, th, c, k);
+          s = e;
+        }
+      };
+      for (let o = -rad; o <= rad; o += sp) {
+        let s0 = null;
+        for (let s = -rad; s <= rad + 0.7; s += 0.7) {
+          const inn = s <= rad && inside(cx + dx * s - dy * o, cy + dy * s + dx * o);
+          if (inn && s0 === null) s0 = s;
+          if (!inn && s0 !== null) { run(s0, s - 0.7, o); s0 = null; }
+        }
       }
     };
-    const stem = (y) => S / 2 + 6 * Math.sin((y / S) * Math.PI * 2);
-    // the stem, drawn across the tile's top and bottom edges so it tiles
-    draw(GOLD, (x) => { x.lineWidth = 4; x.beginPath(); for (let y = -4; y <= S + 4; y += 2) (y < -3 ? x.moveTo : x.lineTo).call(x, stem(y), y); x.stroke(); });
-    const NS = 4;
-    for (let k = 0; k < NS; k++) {
-      const y0 = (k + 0.5) * S / NS;
-      for (const sd of [-1, 1]) {
-        const sx = stem(y0);
-        // a tendril curling out from the stem
-        draw(GOLD, (x) => {
-          x.lineWidth = 2.6; x.beginPath(); x.moveTo(sx, y0 + 8);
-          x.bezierCurveTo(sx + sd * 34, y0 + 12, sx + sd * 70, y0 - 4, sx + sd * 74, y0 - 24);
-          x.stroke();
-          x.beginPath(); x.arc(sx + sd * 67, y0 - 27, 7, 0, Math.PI * 1.5, sd < 0); x.stroke();
-        });
-        // three leaves along the tendril, veined in gold
-        for (const [t, ang, len] of [[0.25, -0.3, 15], [0.55, -0.7, 16], [0.85, -1.0, 12]]) {
-          const lx = sx + sd * 70 * t, ly = y0 + 10 - 26 * t * t;
-          draw(LEAF, (x) => { x.translate(lx, ly); x.rotate(sd * ang); x.beginPath(); x.ellipse(0, -len * 0.6, len * 0.42, len * 0.8, 0, 0, Math.PI * 2); x.fill(); }, 150);
-          draw(GOLD, (x) => { x.translate(lx, ly); x.rotate(sd * ang); x.lineWidth = 1.2; x.beginPath(); x.moveTo(0, 0); x.lineTo(0, -len * 1.3); x.stroke(); });
+    // a petal from (x, y) out along ang: L long, W half-wide, its stitches
+    // running out from the heart, deep there and pale at the tip
+    const petal = (x, y, ang, L, Wd, pal) => {
+      const ca = Math.cos(ang), sa = Math.sin(ang);
+      const inside = (px, py) => {
+        const u = ((px - x) * ca + (py - y) * sa) / L, v = (-(px - x) * sa + (py - y) * ca) / Wd;
+        if (u < 0 || u > 1) return false;
+        const hw = u < 0.6 ? Math.pow(Math.sin((u / 0.6) * Math.PI / 2), 0.8) : Math.sqrt(1 - ((u - 0.6) / 0.4) ** 2);
+        return Math.abs(v) <= hw * (1 - 0.06 * Math.cos(v * 9) * smooth(0.8, 1, u));
+      };
+      fill(inside, x + ca * L / 2, y + sa * L / 2, L / 2 + 2, ang, 3, 2.3, SILK, (t, q) => {
+        const c = t < 0.5 ? mix(pal[0], pal[1], t / 0.5) : mix(pal[1], pal[2], (t - 0.5) / 0.5);
+        return [c, (0.92 + 0.16 * rnd()) * (1 - 0.1 * q)];
+      }, L * 0.36);
+    };
+    const flower = (x, y, n, L, Wd, pal, a0) => {
+      for (let i = 0; i < n; i++) petal(x, y, a0 + (i / n) * Math.PI * 2, L, Wd, pal);
+      for (let i = 0; i < 12; i++) { const a = i * 2.4, r = i ? 5 + 6 * Math.sqrt(i / 12) : 0; dome(x + Math.cos(a) * r, y + Math.sin(a) * r, 4, KNOT, 0.85 + 0.3 * rnd()); }
+    };
+    const rosette = (x, y, pal) => {
+      for (let i = 0; i < 9; i++) petal(x, y, (i / 9) * Math.PI * 2, 56, 18, pal);
+      for (let i = 0; i < 6; i++) petal(x, y, (i / 6) * Math.PI * 2 + 0.3, 32, 13, [pal[0], pal[1], pal[2]]);
+      dome(x, y, 7, PEARL);
+      for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; dome(x + Math.cos(a) * 12, y + Math.sin(a) * 12, 4, KNOT); }
+    };
+    // a twisted gold cord laid along a path and couched down: each turn
+    // of its ply lies slantwise across it, and every few turns a stitch of
+    // yellow silk holds it to the cloth
+    const cord = (pts, w) => {
+      const holds = [];
+      let acc = 0, next = 0, n = 0;
+      const a = 0.7, ca = Math.cos(a), sa = Math.sin(a), h = w * 0.62;
+      for (let i = 1; i < pts.length; i++) {
+        const [x0, y0] = pts[i - 1], [x1, y1] = pts[i];
+        const L = Math.hypot(x1 - x0, y1 - y0);
+        if (!L) continue;
+        const tx = (x1 - x0) / L, ty = (y1 - y0) / L;
+        while (next <= acc + L) {
+          const f = (next - acc) / L, x = x0 + (x1 - x0) * f, y = y0 + (y1 - y0) * f;
+          const ux = tx * ca - ty * sa, uy = tx * sa + ty * ca;
+          stitch(x - ux * h, y - uy * h, x + ux * h, y + uy * h, w * 0.55, GOLD, GOLD.c, 0.8 + 0.35 * rnd());
+          if (n++ % 6 === 3) holds.push([x, y, tx, ty]);
+          next += w * 0.5;
         }
-        // a flower at the tendril's end: six silk petals round a gold knot
-        const fx = sx + sd * 86, fy = y0 - 4;
-        draw(k % 2 ? CREAM : SILK, (x) => { for (let p = 0; p < 6; p++) { const a = p / 6 * Math.PI * 2 + k; x.beginPath(); x.ellipse(fx + Math.cos(a) * 7.5, fy + Math.sin(a) * 7.5, 6, 4.2, a, 0, Math.PI * 2); x.fill(); } }, 170);
-        draw(GOLD, (x) => { x.beginPath(); x.arc(fx, fy, 4, 0, Math.PI * 2); x.fill(); }, 235);
-        // a spray of seed pearls toward the stem
-        draw(CREAM, (x) => { for (let q = 0; q < 4; q++) { x.beginPath(); x.arc(sx + sd * (20 + q * 9), y0 + 22 - q * 3, 2.1, 0, Math.PI * 2); x.fill(); } }, 220);
+        acc += L;
       }
-      // a bud on the stem between the sprays
-      draw(GOLD, (x) => { x.beginPath(); x.ellipse(stem(y0 + S / NS / 2), y0 + S / NS / 2, 5, 7.5, 0, 0, Math.PI * 2); x.fill(); }, 235);
-    }
-    // the borders: a gold cord and a row of spangles inside it
-    for (const bx of [10, S - 10]) {
-      draw(GOLD, (x) => { x.lineWidth = 3; x.beginPath(); x.moveTo(bx, 0); x.lineTo(bx, S); x.stroke(); });
-      draw(GOLD, (x) => { for (let y = 8; y < S; y += 16) { x.beginPath(); x.arc(bx + (bx < S / 2 ? 9 : -9), y, 2.4, 0, Math.PI * 2); x.fill(); } }, 230);
-    }
+      for (const [x, y, tx, ty] of holds) stitch(x - ty * w * 0.62, y + tx * w * 0.62, x + ty * w * 0.62, y - tx * w * 0.62, Math.max(1.1, w * 0.2), COUCH);
+    };
+    const bez = (p0, p1, p2, p3, n = 48) => Array.from({ length: n + 1 }, (_, i) => {
+      const t = i / n, u = 1 - t;
+      return [0, 1].map((k) => u * u * u * p0[k] + 3 * u * u * t * p1[k] + 3 * u * t * t * p2[k] + t * t * t * p3[k]);
+    });
+    const tangentAt = (pts, t) => {
+      const i = Math.min(pts.length - 2, Math.floor(t * (pts.length - 1)));
+      return Math.atan2(pts[i + 1][1] - pts[i][1], pts[i + 1][0] - pts[i][0]);
+    };
+    // a leaf in fishbone stitch: from base (x, y) out along ang, each
+    // stitch slanting from the edge in to the vein toward the tip, the two
+    // halves in different greens as if it turned to the light; a gold vein
+    const leaf = (x, y, ang, L, Wd, flip = 1) => {
+      const ca = Math.cos(ang), sa = Math.sin(ang);
+      const P = (u, v) => [x + ca * u * L - sa * v, y + sa * u * L + ca * v];
+      const hw = (t) => Wd * Math.pow(Math.max(0, Math.sin(Math.PI * Math.pow(t, 0.8))), 0.8);
+      for (let t = 0.03; t < 0.97; t += 2.1 / L) {
+        for (const s of [-1, 1]) {
+          const [x0, y0] = P(t, s * hw(t) * (0.92 + 0.1 * rnd()));
+          const [x1, y1] = P(Math.min(0.99, t + 0.13), s * 1.0);
+          const g = s * flip > 0 ? mix(GREENS[1], GREENS[2], t) : mix(GREENS[0], GREENS[1], t * 0.8);
+          stitch(x0, y0, x1, y1, 2.8, SILK, g, 0.9 + 0.2 * rnd());
+        }
+      }
+      cord([P(0, 0), P(0.4, 0.4), P(0.85, 0)], 2.6);
+    };
+    const curl = (x, y, r0, a0, turns, dir) => Array.from({ length: 40 }, (_, i) => {
+      const t = i / 39, a = a0 + dir * t * turns * Math.PI * 2, r = r0 * (1 - 0.75 * t);
+      return [x + Math.cos(a) * r, y + Math.sin(a) * r];
+    });
+    const sx = (y) => S / 2 + 18 * Math.sin((4 * Math.PI * y) / S);
+    const motif = () => {
+      rnd = mulberry32(1789);
+      // spangles strewn over the ground first, the work laid over them
+      for (const y0 of [S / 4, (3 * S) / 4]) {
+        for (const sd of [-1, 1]) {
+          for (const [dx, dy] of [[120, 205], [345, 30], [440, -110], [360, -215], [455, 150], [150, -205], [300, 225], [60, -150]]) spangle(S / 2 + sd * dx, y0 + dy, 8.5);
+        }
+      }
+      // the stem: two gold cords side by side, waving up the panel
+      for (const off of [-8, 8]) cord(Array.from({ length: 120 }, (_, i) => { const y = -40 + (i / 119) * (S + 80); return [sx(y) + off, y]; }), 10);
+      for (let k = 0; k < 2; k++) {
+        const y0 = (k + 0.5) * (S / 2), pal = FLOWERS[k];
+        for (const sd of [-1, 1]) {
+          const c = (dx, dy) => [S / 2 + sd * dx, y0 + dy];
+          const ten = bez(c(12, 60), c(120, 115), c(250, 70), c(262, -40));
+          // a side shoot down to a bud, then the tendril, its leaves and curl
+          const sh = ten[Math.round(0.4 * 48)];
+          const bud = [S / 2 + sd * 175, y0 + 188];
+          cord(bez(sh, [sh[0] + sd * 26, sh[1] + 40], [bud[0] - sd * 22, bud[1] - 46], bud, 24), 6);
+          leaf(bud[0], bud[1], Math.PI / 2 + sd * 0.9, 30, 10, sd);
+          leaf(bud[0], bud[1], Math.PI / 2 - sd * 0.25, 26, 9, -sd);
+          for (const a of [-0.5, 0, 0.5]) petal(bud[0], bud[1], -Math.PI / 2 + sd * 0.35 + a, 42, 13, FLOWERS[2]);
+          cord(ten, 7.5);
+          const ce = ten[Math.round(0.8 * 48)];
+          cord(curl(ce[0] + sd * 6, ce[1] - 36, 26, Math.PI / 2, 1.1, -sd), 5);
+          [[0.24, -1, 100, 25], [0.52, 1, 110, 27], [0.78, -1, 78, 21]].forEach(([t, up, L, Wd]) => {
+            const p = ten[Math.round(t * 48)], a = tangentAt(ten, t);
+            leaf(p[0], p[1], a + sd * up * -0.95, L, Wd, up * sd);
+          });
+          // seed pearls in an arc between the stem and the flower
+          for (let i = 0; i < 7; i++) { const t = i / 6; dome(S / 2 + sd * (62 + 118 * t), y0 - 95 - 52 * Math.sin(t * Math.PI) - 26 * t, 5, PEARL); }
+          flower(S / 2 + sd * 268, y0 - 82, 5, 80, 27, pal, -Math.PI / 2 + sd * 0.3);
+          // a sprig in the outer field
+          const q = c(405, 170);
+          cord(bez(q, c(430, 130), c(440, 80), c(425, 40), 20), 5);
+          leaf(...c(434, 110), -Math.PI / 2 + sd * 0.95, 52, 14, sd);
+          leaf(...c(428, 70), -Math.PI / 2 - sd * 0.75, 44, 12, -sd);
+          for (const a of [-0.45, 0, 0.45]) petal(...c(425, 40), -Math.PI / 2 + a, 30, 10, FLOWERS[1 - k]);
+        }
+      }
+      // rosettes on the stem between the sprays
+      for (const y of [0, S / 2, S]) rosette(sx(y), y, FLOWERS[2]);
+    };
+    for (const o of [-S, 0, S]) { oy = o; motif(); }
     // the relief rounded, so threads swell rather than step
-    const blur = mk(); const b = blur.getContext('2d'); b.filter = 'blur(1.2px)'; b.drawImage(hgt, 0, 0);
+    const blur = mk(); const b = blur.getContext('2d'); b.filter = 'blur(0.7px)'; b.drawImage(hgt, 0, 0);
     const tex = (cv, srgb) => {
       const t = new THREE.CanvasTexture(cv);
       t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
       return t;
     };
-    const normalMap = heightToNormal(blur, 3);
+    const normalMap = heightToNormal(blur, 1.6);
     normalMap.wrapS = normalMap.wrapT = THREE.RepeatWrapping;
-    const rmT = tex(rm, false);
+    normalMap.anisotropy = 8;
+    return { col, warp, rm: tex(rm, false), ani: tex(ani, false), normalMap };
+  });
+}
+
+function stomacherMaterial(accent) {
+  return cached(matCache, 'stomacher-' + accent, () => {
+    const L = embroideryLayers();
+    const cv = document.createElement('canvas'); cv.width = cv.height = EMB_S;
+    const c = cv.getContext('2d');
+    c.fillStyle = '#' + new THREE.Color(accent).getHexString(); c.fillRect(0, 0, EMB_S, EMB_S);
+    c.drawImage(L.warp, 0, 0);
+    c.drawImage(L.col, 0, 0);
+    const map = new THREE.CanvasTexture(cv);
+    map.colorSpace = THREE.SRGBColorSpace; map.wrapS = map.wrapT = THREE.RepeatWrapping; map.anisotropy = 8;
     return new THREE.MeshPhysicalMaterial({
-      map: tex(col, true), roughnessMap: rmT, metalnessMap: rmT, roughness: 1, metalness: 1,
-      normalMap, normalScale: new THREE.Vector2(0.8, 0.8),
-      sheen: 0.6, sheenColor: new THREE.Color(accent).lerp(new THREE.Color(0xffffff), 0.25), sheenRoughness: 0.35,
-      anisotropy: 0.4, envMapIntensity: 0.6,
+      map, roughnessMap: L.rm, metalnessMap: L.rm, roughness: 1, metalness: 1,
+      normalMap: L.normalMap, normalScale: new THREE.Vector2(0.9, 0.9),
+      anisotropy: 1, anisotropyMap: L.ani,
+      sheen: 0.3, sheenColor: new THREE.Color(accent).lerp(new THREE.Color(0xffffff), 0.3), sheenRoughness: 0.4,
+      envMapIntensity: 0.7,
     });
   });
 }
@@ -3356,20 +3563,42 @@ export function createCharacter(opts = {}) {
     body.add(new THREE.Mesh(g.pet, petticoat));
     body.add(new THREE.Mesh(g.robings, robing));
     body.add(new THREE.Mesh(g.tucker, laceMaterial()));
-    const stomacher = new THREE.Mesh(geo('stomacher-' + Math.round(seed), () => gridSurface((u, v) => {
-      const y = 0.98 + v * (1.33 - 0.98);
+    const stomF = (u, v) => {
+      // up to the neckline, under its trim
+      const top = neckline((u - 0.5) * 2 * 0.08 / 0.15) + 0.002;
+      const y = 0.98 + v * (top - 0.98);
       const half = 0.02 + 0.06 * smooth(0.98, 1.3, y);
       const t = (u - 0.5) * 2 * half / 0.15;
       const p = gownPoint(t, y, Math.round(seed));
       return new THREE.Vector3(p.x * 1.012, p.y, p.z * 1.012 + 0.002);
-    }, 12, 20, { uvScale: [1, 2] })), stomacherMaterial(o.trim || 0x7a0c16));
+    };
+    // the embroidery laid out in metres, so it is cut by the panel's
+    // tapering edges rather than squeezed between them
+    const stomacher = new THREE.Mesh(geo('stomacher2-' + Math.round(seed), () => gridSurface(stomF, 16, 28,
+      { uvFn: (u, v, p) => [0.5 + p.x / 0.17, (p.y - 0.98) / 0.17] })), stomacherMaterial(o.trim || 0x7a0c16));
     body.add(stomacher);
+    // gold galloon down both edges of the panel
+    body.add(new THREE.Mesh(geo('stomGalloon-' + Math.round(seed), () => mergeGeometries([0, 1].map((ue) => {
+      const pts = [], nrm = [];
+      for (let j = 0; j <= 48; j++) {
+        const v = j / 48;
+        const e = stomF(ue, v), i = stomF(ue ? 0.9 : 0.1, v);
+        const a = stomF(ue, Math.min(1, v + 0.01)), b = stomF(ue, Math.max(0, v - 0.01));
+        const inward = i.clone().sub(e).normalize();
+        const n = new THREE.Vector3().subVectors(a, b).cross(inward).normalize();
+        if (n.z < 0) n.negate();
+        pts.push(e.addScaledVector(inward, 0.0038).addScaledVector(n, 0.0009));
+        nrm.push(n);
+      }
+      return galloonBand(pts, nrm, 0.0085);
+    }))), galloonMaterial()));
     // the échelle: a ladder of silk ribbon bows down the stomacher, each a
     // little smaller than the one above, tilted to lie on it
-    const ribbon = cached(matCache, 'ribbon-' + robing.uuid, () => {
-      const r2 = robing.clone();
-      r2.onBeforeCompile = robing.onBeforeCompile;
-      r2.customProgramCacheKey = robing.customProgramCacheKey;
+    // (in the gown's own silk, so they stand out on the embroidery)
+    const ribbon = cached(matCache, 'ribbon-' + cloth.uuid, () => {
+      const r2 = cloth.clone();
+      r2.onBeforeCompile = cloth.onBeforeCompile;
+      r2.customProgramCacheKey = cloth.customProgramCacheKey;
       r2.side = THREE.DoubleSide;
       return r2;
     });
