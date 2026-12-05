@@ -9,14 +9,15 @@
 // (characters.js only touches the DOM when it paints textures; a stub will do)
 globalThis.document = { createElement: () => ({ getContext: () => new Proxy({}, { get: () => () => ({}) }) }) };
 globalThis.window = globalThis.self = globalThis;
-const { gownPoint, cloakPoint, coatPoint, COAT_VENT } = await import('../../src/characters.js');
+const { gownPoint, cloakPoint, coatPoint } = await import('../../src/characters.js');
 
 const build = process.argv[2] || 'gown';
 // HIP matches the sway shader's uHip for the build (characters.js), PIN the
 // height above which the proxy is held fast: the hoops of a gown, the hips
 // under a cloak, a coat's waist; HEM where the cloth ends (the rows below
 // repeat it). `open` says where a coat has no cloth: it hangs open in front
-// below the waist, and is split up the back from the hem to the vent's top.
+// below the waist. (Its vent is left closed: the tails, free to part there,
+// flap apart like torn cloth, and the game's coat has nothing inside.)
 const coatAt = (t, y) => { const [x, z] = coatPoint(t, y); return { x, y, z }; };
 const SPEC = {
   gown: { HIP: 1.02, PIN: 0.88, HEM: 0.004, at: (t, y) => gownPoint(t, y, 0, true) },
@@ -26,12 +27,9 @@ const SPEC = {
     // as coatGeometry cuts it (its v runs from the hem at 0.5 over 1.03 m)
     open: (ang, y) => {
       const v = (y - 0.5) / 1.03;
-      if (v < 0.42) {
-        const q = coatAt(Math.PI * 2 * (0.055 + (0.42 - v) * 0.12), y);
-        if (Math.abs(ang) < Math.atan2(q.x, q.z)) return true;
-      }
-      // one face wide, on the left of the centre back
-      return y < COAT_VENT && ang > Math.PI - 0.035;
+      if (v >= 0.42) return false;
+      const q = coatAt(Math.PI * 2 * (0.055 + (0.42 - v) * 0.12), y);
+      return Math.abs(ang) < Math.atan2(q.x, q.z);
     },
   },
 }[build];

@@ -450,7 +450,7 @@ const COAT = [
 // out below it. Occlusion in the pleats, seams and vent is baked into the
 // vertex colours.
 const COAT_NU = 216, COAT_NV = 72;
-export const COAT_VENT = 0.84; // the top of the vent
+const COAT_VENT = 0.84; // the top of the vent
 const COAT_PLEAT = 0.6; // radians from the centre back to the first fold of each fan
 const coatVentRow = Math.floor(((COAT_VENT - 0.5) / 1.03) * COAT_NV);
 

@@ -10,7 +10,7 @@
 // Under that, a gown's skirt, a cloak or a coat plays back one stride of a
 // real cloth simulation (tools/cloth/bake_walk.py, run in Blender): how the
 // bell swings against the hips, the hem rolling round it, the folds each
-// knee pushes through, a coat's tails parting at the vent, all as offsets
+// knee pushes through, a coat's fronts kicked by the thighs, all as offsets
 // from the rest shape by angle, height and the phase of the step, read by
 // the sway shader from a texture. The walk sets the phase and how much of it
 // shows (clothWalk); standing, it fades.
@@ -72,7 +72,7 @@ function fit(ch, b) {
 }
 
 // how strongly the baked stride shows on each build at a full walk
-const VAT_GAIN = { gown: 1.15, robe: 1.0, coat: 0.9 };
+const VAT_GAIN = { gown: 1.3, robe: 1.0, coat: 0.9 };
 
 // Each frame of a walk: the phase of the stride (radians, the left foot
 // forward as its cosine peaks) and how far into the walk the figure is
