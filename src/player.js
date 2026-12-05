@@ -5,6 +5,7 @@ import { Gait } from './gait.js';
 import { moveCircle, raycastOccluders } from './collision.js';
 import { clamp, damp, dampAngle, wrapAngle } from './util.js';
 import { ROOMS, roomAt } from './world.js';
+import { clothStep, clothWalk } from './cloth.js';
 
 const smoothstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
@@ -149,6 +150,15 @@ export class Player {
     ch.root.rotation.y = this.facing;
     this.gait.update(dt, this.t, { speed: this.speed, moving: this.moving, mode: this.mode, facing: this.facing, look: this.look });
     this.crouch = this.gait.crouch;
+    clothStep(this.char, dt, this.pos.x, this.pos.z, this.facing, this.t);
+    // the coat's skirts swing through each stride as the simulation of them
+    // did (cloth.js), timed by the left foot: its cycle starts at heel strike
+    const gt = this.gait, L = ch.legs.findIndex((l) => l.position.x > 0);
+    const q = (gt.p + (L > 0 ? 0.5 * L : 0)) % 1;
+    if (clothWalk(ch, q * Math.PI * 2, gt.w * (1 - 0.35 * gt.run) * (1 - 0.4 * gt.crouch))) {
+      ch.sway.legs.value.x *= 0.5;
+      ch.sway.legs.value.y *= 0.5;
+    }
     const G = this.gesture;
     if (G) {
       G.t += dt;

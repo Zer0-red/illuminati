@@ -10,6 +10,7 @@ import { seatMusician } from './quartet.js';
 import { rigCouple, holdHands } from './hold.js';
 import { coinTrick, talkingHands } from './gestures.js';
 import { damp, dampAngle, wrapAngle, mulberry32 } from './util.js';
+import { clothStep, clothWalk } from './cloth.js';
 
 const clampAbs = (x, m) => Math.max(-m, Math.min(m, x));
 const ROBES = [0x1a1820, 0x3a1018, 0x141c30, 0x261a30, 0x2a2219, 0x4a0a10, 0x1e1e1e, 0x16261c];
@@ -429,10 +430,14 @@ export class NPCManager {
     n.phase += ((v * dt) / (0.5 + 0.12 * Math.min(v, 2)) + Math.min(turn, 3) * dt * 0.35 * (1 - Math.min(1, v / 0.4))) * Math.PI;
     const ph = n.phase, w = n.walkAmt;
     const b = n.char.body;
-    b.position.y = (n.baseBodyY || 0) + (Math.abs(Math.sin(ph)) - 0.6) * 0.024 * w;
-    b.position.x = Math.sin(ph) * 0.016 * w;
-    b.rotation.z = -Math.sin(ph) * 0.018 * w;
-    b.rotation.y = Math.cos(ph) * 0.03 * w;
+    // in a gown the walk is a glide: hardly a rise and fall, but the hips
+    // carried from side to side and turning with each step, which the
+    // skirts on their panniers swing against
+    const g = n.char.opts.build === 'gown' ? 1 : 0;
+    b.position.y = (n.baseBodyY || 0) + (Math.abs(Math.sin(ph)) - 0.6) * (0.024 - 0.012 * g) * w;
+    b.position.x = Math.sin(ph) * (0.016 + 0.018 * g) * w;
+    b.rotation.z = -Math.sin(ph) * (0.018 + 0.01 * g) * w;
+    b.rotation.y = Math.cos(ph) * (0.03 + 0.05 * g) * w;
     b.rotation.x = (n.baseLean || 0) + 0.03 * w;
     // the knees, felt through the cloth: the leading side of the hem pushed
     // out, the trailing side drawn back
@@ -442,6 +447,10 @@ export class NPCManager {
     sw.legs.value.x = -k;
     sw.lag.value.set(0, -0.05 * Math.min(1, v / 1.1), 0, 0);
     sw.ripple.value.set(0.006 + 0.008 * w, ph * 0.5, 0.004 * w, 0);
+    // a gown's or a cloak's skirt swings and folds as the simulation of it
+    // did; the knees then need pressing through it only a little
+    n.clothW = w;
+    if (clothWalk(n.char, ph, w)) { sw.legs.value.x *= 0.45; sw.legs.value.y *= 0.45; }
   }
 
   // Standing guests breathe, shift their weight, glance about; in a
@@ -485,6 +494,10 @@ export class NPCManager {
     sw.legs.value.x = sw.legs.value.y = 0;
     sw.lag.value.set(-shift * 0.02, 0, 0, 0);
     sw.ripple.value.set(0.004, t * 0.7 * tp + k, 0.002, 0);
+    // the stride's swing dies out of the skirt, the springs carrying on
+    n.clothW = damp(n.clothW || 0, 0, 4, dt);
+    n.walkAmt = damp(n.walkAmt || 0, 0, 4, dt);
+    clothWalk(n.char, n.phase, n.clothW);
   }
 
   update(dt, t, game) {
@@ -564,6 +577,8 @@ export class NPCManager {
           // one step a beat, the lead changing foot each time
           sw.legs.value.x = Math.sin(beats * Math.PI) * 0.09 * sgn;
           sw.legs.value.y = -sw.legs.value.x;
+          // a stride every two beats, small steps on the turn
+          clothWalk(n.char, beats * Math.PI + sgn * Math.PI / 2, 0.5);
         }
         holdHands(p, rise);
         p.a.dancing = p.b.dancing = true;
@@ -630,6 +645,13 @@ export class NPCManager {
     }
 
     this.updateSentinels(dt, t, game, pHead);
+
+    // and the clothes follow through on all of it
+    for (const n of this.all) {
+      if (n.hidden || n.lying || n.musician) continue;
+      if (!n.global && !visible.has(n.room)) continue;
+      clothStep(n.char, dt, n.pos.x, n.pos.z, n.facing, t);
+    }
   }
 
   updateSentinels(dt, t, game, pHead) {

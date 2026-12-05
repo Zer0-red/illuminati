@@ -110,7 +110,7 @@ const CLOAK = [
   [1.2, 0.238, 0.178], [1.32, 0.226, 0.158], [1.41, 0.203, 0.136], [1.47, 0.133, 0.104], [1.52, 0.075, 0.072], [1.56, 0.052, 0.052],
 ];
 
-function cloakPoint(u, v, seed, flare = 1) {
+export function cloakPoint(u, v, seed, flare = 1, plain = false) {
   const y = v * 1.56;
   const { a, b } = profileAt(CLOAK, y);
   const theta = u * Math.PI * 2;
@@ -126,7 +126,7 @@ function cloakPoint(u, v, seed, flare = 1) {
   const amp = 0.04 * (1 - smooth(0.1, 1.2, y)) + 0.007 * (1 - smooth(1.1, 1.4, y));
   const tw = theta > Math.PI ? theta - Math.PI * 2 : theta;
   const front = 1 - 0.55 * Math.exp(-(((tw / 0.5)) ** 2));
-  let dr = amp * folds(theta, y, seed) * front;
+  let dr = plain ? 0 : amp * folds(theta, y, seed) * front;
   // the front closure: a soft valley where the two edges meet, one edge over the other
   if (y < 1.45) {
     dr -= 0.012 * Math.exp(-(((tw / 0.05)) ** 2));
@@ -134,7 +134,7 @@ function cloakPoint(u, v, seed, flare = 1) {
   }
   const nx = Math.sin(theta), nz = Math.cos(theta);
   // hem undulates with the folds
-  const hy = v < 0.02 ? 0.018 * (folds(theta, 0, seed) + 1) * 0.5 : 0;
+  const hy = v < 0.02 && !plain ? 0.018 * (folds(theta, 0, seed) + 1) * 0.5 : 0;
   return new THREE.Vector3(x + nx * dr, y + hy, z + nz * dr);
 }
 
@@ -262,7 +262,7 @@ function robeOpening(y) {
   return y >= 1.0 ? 0 : 0.09 + 0.5 * Math.pow(1 - y, 0.85);
 }
 
-function gownPoint(theta, y, seed, plain = false) {
+export function gownPoint(theta, y, seed, plain = false) {
   const { a: a0, b: b0 } = profileAt(GOWN, y);
   const { shelf, fall } = pannier(y);
   const a = a0 + (fall - a0) * shelf;
@@ -450,7 +450,7 @@ const COAT = [
 // out below it. Occlusion in the pleats, seams and vent is baked into the
 // vertex colours.
 const COAT_NU = 216, COAT_NV = 72;
-const COAT_VENT = 0.84; // the top of the vent
+export const COAT_VENT = 0.84; // the top of the vent
 const COAT_PLEAT = 0.6; // radians from the centre back to the first fold of each fan
 const coatVentRow = Math.floor(((COAT_VENT - 0.5) / 1.03) * COAT_NV);
 
@@ -483,7 +483,7 @@ function coatPleats(ad, y) {
   return { r: depth * (tooth - 0.5) + full, ao: 1 - 0.7 * tuck * below * (k > 0 && k < 1 ? 1 : 0), fold: tooth };
 }
 
-function coatPoint(theta, y) {
+export function coatPoint(theta, y) {
   const { a, b } = profileAt(COAT, y);
   const sq = smooth(1.12, 1.34, y) * (1 - smooth(1.4, 1.5, y));
   const e = 2 / (2 + sq * 1.4);
@@ -1682,28 +1682,81 @@ function gloveMaterial(white) {
 // fabric's physical material. Below the hip, weighted toward the hem, the
 // cloth trails behind the figure's motion (lag.xy), flares outward in a turn
 // (lag.z), carries a slow wave around the hem (ripple), is pushed forward by
-// the knee on its side (legs.xy, gain legs.z), and is kept out of a dance
+// the knee on its side (legs.xy, gain legs.z), swings and twists with its own
+// momentum (dyn, from cloth.js), folds and swings through each stride as a
+// simulation of it did (vat, vatInfo: cloth.js), and is kept out of a dance
 // partner standing in front (lag.w: the furthest the hem may reach).
+let blankVat;
+function noCloth() {
+  if (!blankVat) {
+    blankVat = new THREE.DataTexture(new Float32Array(4), 1, 1, THREE.RGBAFormat, THREE.FloatType);
+    blankVat.needsUpdate = true;
+  }
+  return blankVat;
+}
+
 function swayMaterial(base, u) {
   const m = base.clone();
   const hook = base.onBeforeCompile, key = base.customProgramCacheKey();
   m.onBeforeCompile = (sh, r) => {
     hook.call(base, sh, r);
-    Object.assign(sh.uniforms, { uLag: u.lag, uLegs: u.legs, uRipple: u.ripple, uHip: u.hip });
+    Object.assign(sh.uniforms, { uLag: u.lag, uLegs: u.legs, uRipple: u.ripple, uHip: u.hip, uDyn: u.dyn, uVat: u.vat, uVatInfo: u.vatInfo });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
         uniform vec4 uLag;
         uniform vec4 uLegs;
         uniform vec4 uRipple;
-        uniform float uHip;`)
+        uniform vec4 uDyn;
+        uniform float uHip;
+        // the stride the cloth simulation baked (cloth.js): a texture of
+        // angle round the skirt across, and height down it by frame of the
+        // stride; uVatInfo is the phase (0-1), its weight, rows and frames
+        uniform sampler2D uVat;
+        uniform vec4 uVatInfo;
+        vec3 clothD;
+        vec3 vatAt(float u, float jf) {
+          float NV = uVatInfo.z, F = uVatInfo.w;
+          jf = clamp(jf, 0.0, NV - 1.0);
+          float fp = fract(uVatInfo.x) * F;
+          float k0 = floor(fp), k1 = mod(k0 + 1.0, F);
+          vec3 a = texture2D(uVat, vec2(u, (k0 * NV + jf + 0.5) / (NV * F))).xyz;
+          vec3 b = texture2D(uVat, vec2(u, (k1 * NV + jf + 0.5) / (NV * F))).xyz;
+          return mix(a, b, fp - k0) * uVatInfo.y;
+        }`)
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+        clothD = vec3(0.0);
+        if (uVatInfo.y > 0.0 && position.y < uHip) {
+          // where the cloth has been carried this frame of the stride, and
+          // the slope of that across the surface, round and down, which
+          // turns the normal into the folds
+          float NA = float(textureSize(uVat, 0).x);
+          float u = atan(position.x, position.z) / (2.0 * PI) + 0.5 + 0.5 / NA;
+          float rows = uVatInfo.z - 1.0;
+          float dy = uHip / rows;
+          float jf = (1.0 - position.y / uHip) * rows;
+          clothD = vatAt(u, jf);
+          float r = max(length(position.xz), 0.05);
+          vec3 dA = (vatAt(u + 1.0 / NA, jf) - clothD) / (r * 2.0 * PI / NA);
+          float js = jf < rows - 0.5 ? 1.0 : -1.0;
+          vec3 dV = (clothD - vatAt(u, jf + js)) / (dy * js);
+          vec3 T1 = normalize(vec3(position.z, 0.0, -position.x) + 1e-5);
+          vec3 T2 = normalize(cross(objectNormal, T1));
+          objectNormal = normalize(cross(T1 + dA, T2 + dV * T2.y));
+        }`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
+        transformed += clothD;
         {
           float w = smoothstep(uHip, 0.0, transformed.y);
           w *= w;
+          // the momentum of the cloth (cloth.js): the hem twisted about the
+          // body, then carried off to one side and spread
+          float tw = uDyn.z * w;
+          float tc = cos(tw), ts = sin(tw);
+          transformed.xz = vec2(transformed.x * tc + transformed.z * ts, -transformed.x * ts + transformed.z * tc);
           vec2 rxz = transformed.xz;
           float ang = atan(rxz.x, rxz.y);
           vec2 radial = rxz / max(length(rxz), 1e-4);
-          vec2 off = uLag.xy * w + rxz * uLag.z * w;
+          vec2 off = (uLag.xy + uDyn.xy) * w + rxz * (uLag.z + uDyn.w) * w;
           off += radial * w * uRipple.x * sin(ang * 3.0 + uRipple.y + transformed.y * 3.0);
           off += radial * w * uRipple.z * sin(ang * 5.0 - uRipple.y * 1.7 + 1.3);
           // each knee, coming through, pushes out the cloth in front of it and
@@ -2664,6 +2717,9 @@ export function createCharacter(opts = {}) {
     lag: { value: new THREE.Vector4() },
     legs: { value: new THREE.Vector4(0, 0, o.build === 'coat' ? 1.3 : 0.7, 0) },
     ripple: { value: new THREE.Vector4() },
+    dyn: { value: new THREE.Vector4() },
+    vat: { value: noCloth() },
+    vatInfo: { value: new THREE.Vector4(0, 0, 1, 1) },
     hip: { value: o.build === 'coat' ? 1.0 : o.build === 'gown' ? 1.02 : 1.15 },
   };
   const swayMat = swayMaterial(garment, sway);
