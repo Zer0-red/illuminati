@@ -1695,12 +1695,16 @@ function noCloth() {
   return blankVat;
 }
 
-function swayMaterial(base, u) {
+// A cape (band = [top, hem, share]) swings from its shoulders instead: from
+// `top` down to `hem`, carried by `share` of the skirt's momentum, without
+// the knees or the baked stride.
+function swayMaterial(base, u, band = null) {
   const m = base.clone();
   const hook = base.onBeforeCompile, key = base.customProgramCacheKey();
+  const uBand = { value: band ? new THREE.Vector3(...band) : new THREE.Vector3(0, 0, -1) };
   m.onBeforeCompile = (sh, r) => {
     hook.call(base, sh, r);
-    Object.assign(sh.uniforms, { uLag: u.lag, uLegs: u.legs, uRipple: u.ripple, uHip: u.hip, uDyn: u.dyn, uVat: u.vat, uVatInfo: u.vatInfo });
+    Object.assign(sh.uniforms, { uLag: u.lag, uLegs: u.legs, uRipple: u.ripple, uHip: u.hip, uDyn: u.dyn, uVat: u.vat, uVatInfo: u.vatInfo, uBand });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
         uniform vec4 uLag;
@@ -1708,6 +1712,7 @@ function swayMaterial(base, u) {
         uniform vec4 uRipple;
         uniform vec4 uDyn;
         uniform float uHip;
+        uniform vec3 uBand; // a cape's top, hem and share of the motion; z < 0 for a skirt
         // the stride the cloth simulation baked (cloth.js): a texture of
         // angle round the skirt across, and height down it by frame of the
         // stride; uVatInfo is the phase (0-1), its weight, rows and frames
@@ -1725,7 +1730,7 @@ function swayMaterial(base, u) {
         }`)
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
         clothD = vec3(0.0);
-        if (uVatInfo.y > 0.0 && position.y < uHip) {
+        if (uBand.z < 0.0 && uVatInfo.y > 0.0 && position.y < uHip) {
           // where the cloth has been carried this frame of the stride, and
           // the slope of that across the surface, round and down, which
           // turns the normal into the folds
@@ -1746,8 +1751,9 @@ function swayMaterial(base, u) {
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         transformed += clothD;
         {
-          float w = smoothstep(uHip, 0.0, transformed.y);
-          w *= w;
+          bool skirt = uBand.z < 0.0;
+          float w = skirt ? smoothstep(uHip, 0.0, transformed.y) : smoothstep(uBand.x, uBand.y, transformed.y);
+          w *= skirt ? w : w * uBand.z;
           // the momentum of the cloth (cloth.js): the hem twisted about the
           // body, then carried off to one side and spread
           float tw = uDyn.z * w;
@@ -1767,6 +1773,7 @@ function swayMaterial(base, u) {
             float c = cos(ang - (L == 0 ? -0.42 : 0.42));
             float k = d > 0.0 ? max(c, 0.0) : max(-c, 0.0);
             k *= k;
+            k *= skirt ? 1.0 : 0.0;
             off.y += d * uLegs.z * w * k;
             lift += max(d, 0.0) * uLegs.z * w * k * 0.35;
           }
@@ -1988,7 +1995,7 @@ export function createCharacter(opts = {}) {
   const seed = (seedCounter++ % 4) * 1.7 + 0.4;
   const cloth = fabric(o.robe, o.build === 'gown' ? (o.brocade ? 'brocade' : 'satin') : 'velvet');
   let garment = cloth;
-  let petticoat = null, robing = null, coatTrim = null;
+  let petticoat = null, robing = null, coatTrim = null, capeMat = null;
   const white = o.gloves === 'white' || (o.mask === 'bauta' && o.headwear === 'tricorn');
   const glove = gloveMaterial(white || (o.build === 'gown' && new THREE.Color(o.robe).getHSL({}).l > 0.25));
   const skin = skinMaterial(o.skin);
@@ -2215,7 +2222,10 @@ export function createCharacter(opts = {}) {
     const flare = o.scale > 1.04 ? 1.08 : 1;
     garment = shaded(cloth);
     body.add(new THREE.Mesh(cloakGeometry(cloakSeed, flare), garment));
-    body.add(new THREE.Mesh(capeGeometry(cloakSeed), garment));
+    // the cape on a material of its own, to swing from the shoulders (below);
+    // one stand-in a cloth, so that figures alike still share baked meshes
+    capeMat = cached(matCache, 'cape-' + garment.uuid, () => garment.clone());
+    body.add(new THREE.Mesh(capeGeometry(cloakSeed), capeMat));
   }
 
   // An uncovered head on a robed figure: a white stock round the throat,
@@ -2729,6 +2739,13 @@ export function createCharacter(opts = {}) {
     if (!mat) continue;
     const sm = swayMaterial(mat, sway);
     for (const c of body.children) if (c.isMesh && c.material === mat) c.material = sm;
+  }
+  // a robe's shoulder cape: still across the shoulders, its hem over the
+  // folded arms swinging with a third of the cloak's momentum (it stands off
+  // the cloak by only a few centimetres)
+  if (capeMat) {
+    const sm = swayMaterial(garment, sway, [1.4, 0.99, 0.35]);
+    for (const c of body.children) if (c.isMesh && c.material === capeMat) c.material = sm;
   }
   bake(head, new Set());
   for (const limb of [...arms, ...legs]) {
