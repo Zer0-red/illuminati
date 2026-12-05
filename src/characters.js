@@ -405,6 +405,19 @@ function drapeFrontZ(seed, y) {
   return pts[pts.length - 1].z;
 }
 
+// How far a figure's eyes are closed at time t (seconds): a blink every
+// few seconds at uneven intervals, each shutting in a few hundredths of a
+// second and opening a little more slowly, now and then two together.
+export function blinkClosure(t, seed = 0) {
+  if (globalThis.__blink !== undefined) return globalThis.__blink;
+  const P = 3.7, ph = (seed * 0.618) % 1;
+  const k = Math.floor(t / P + ph);
+  const h = (n) => { const x = Math.sin(n * 127.1 + seed * 311.7) * 43758.5453; return x - Math.floor(x); };
+  const s = t - (k - ph) * P - h(k) * (P - 0.6);
+  const one = (u) => (u < 0 ? 0 : u < 0.06 ? u / 0.06 : u < 0.17 ? 1 - (u - 0.06) / 0.11 : 0);
+  return Math.max(one(s), h(k + 0.5) < 0.2 ? one(s - 0.3) : 0);
+}
+
 // A bow of silk ribbon (front +z, about 6 cm across): two loops, each a
 // flattened turn of ribbon pinched into the knot and full at its tip, the
 // knot wrapped round them, and two tails cut in a swallowtail.
@@ -3999,6 +4012,10 @@ export function createCharacter(opts = {}) {
   }
 
   // Eyes glinting in the dark behind the mask openings
+  const lids = [];
+  const lidMat = cached(matCache, 'lid-' + o.skin, () => new THREE.MeshStandardMaterial({
+    color: new THREE.Color(o.skin ?? 0xd8b8a0).multiplyScalar(0.78), roughness: 0.55,
+  }));
   if (o.mask !== 'sleeper') {
     const iris = Math.round((seed - 0.4) / 1.7) % IRISES.length;
     const eyeMat = cached(matCache, 'eye-' + iris, () => new THREE.MeshPhysicalMaterial({
@@ -4013,6 +4030,18 @@ export function createCharacter(opts = {}) {
         // into the sculpt's sockets, under its own lids
         eye.position.fromArray(H.info.eyes[side > 0 ? 0 : 1]);
         eye.scale.setScalar(H.info.eyeR / 0.013);
+        // and a lid that blinks: a shell of skin over the top of the eye,
+        // drawn up out of sight under the sculpt's own lid when it is open
+        const lid = new THREE.Mesh(geo('blinkLid', () => new THREE.SphereGeometry(0.0141, 24, 10, 0, Math.PI, 0, Math.PI / 2 + 0.6)), lidMat);
+        lid.position.copy(eye.position);
+        lid.scale.copy(eye.scale);
+        lid.onBeforeRender = () => {
+          const c = blinkClosure(performance.now() / 1000, seed);
+          lid.rotation.x = -1.35 * (1 - c);
+          lid.updateMatrixWorld();
+        };
+        head.add(lid);
+        lids.push(lid);
         continue;
       }
       // lids, so the eye shows as an almond and not a stare: the upper lid
@@ -4197,7 +4226,7 @@ export function createCharacter(opts = {}) {
       for (const c of body.children) if (c.isMesh && c.material === capeTrim) c.material = st;
     }
   }
-  bake(head, new Set([wig].filter(Boolean)));
+  bake(head, new Set([wig, ...lids].filter(Boolean)));
   for (const limb of [...arms, ...legs]) {
     const { elbow, knee, ankle } = limb.userData;
     bake(limb, new Set([elbow || knee].filter(Boolean)));
