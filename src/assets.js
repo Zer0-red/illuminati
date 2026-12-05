@@ -100,7 +100,7 @@ export async function loadAssets(onProgress = () => {}) {
       fetch(dir + 'hair_' + key + '.bin').then((r) => r.arrayBuffer()), tex('hair_lock.webp', true, true), tex('hair_shell.webp', true, true),
     ]).then(([bin, info, face, col, nrm, rao, pores, micro, hair, lock, shell]) => {
       A.humans[key] = {
-        key, geometry: humanGeometry(bin), info, face: new Float32Array(face), col, nrm, rao, pores, micro,
+        key, geometry: mouthInside(humanGeometry(bin, info), info, new Float32Array(face)), info, face: new Float32Array(face), col, nrm, rao, pores, micro,
         hair: hairGeometry(hair), lock, shell,
       };
     }).catch((e) => console.warn('human', key, e)).finally(tick));
@@ -109,8 +109,11 @@ export async function loadAssets(onProgress = () => {}) {
   jobs.push(fetch(`${BASE}humans/hand.bin`).then((r) => r.arrayBuffer()).then((b) => { A.hands = handPoses(b); })
     .catch((e) => console.warn('hands', e)).finally(tick));
   // the robed figures' cloak and cape, draped in Blender (tools/cloth/drape_robe.py)
-  jobs.push(fetch(`${BASE}cloth/robe_drape.bin`).then((r) => r.arrayBuffer()).then((b) => { A.drape = drapes(b); })
-    .catch((e) => console.warn('drape', e)).finally(tick));
+  // and the gowns' skirts, hung over their hoops (tools/cloth/drape_gown.py)
+  for (const f of ['robe_drape', 'gown_drape']) {
+    jobs.push(fetch(`${BASE}cloth/${f}.bin`).then((r) => r.arrayBuffer()).then((b) => { A.drape = Object.assign(A.drape || {}, drapes(b)); })
+      .catch((e) => console.warn('drape', f, e)).finally(tick));
+  }
   await Promise.all(jobs);
   return A;
 }
@@ -207,7 +210,45 @@ function hairGeometry(buf) {
 // 'HUMN': vertex count, index count; positions (float), normals and
 // tangents (int16, the tangent's w its handedness), UVs (uint16), the weight
 // each vertex takes from the head (uint8), then the triangles.
-function humanGeometry(buf) {
+// How much of the jaw's turn a point of the sculpted head follows, in the
+// head's frame (tools/humans: info.mouth is the parting of the lips, [y, z]):
+// all of it below the lips (and the floor of the mouth inside them), easing
+// off over the cheeks from the corners of the mouth, behind the angle of the
+// jaw, and down the throat.
+export const JAW_PIVOT = [0, -0.03, 0.025];
+function jawWeight(x, y, z, info) {
+  const m = info.mouth[0];
+  const sm = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const ax = Math.abs(x);
+  const lip = sm(m + 0.0015, m - 0.0035, y);
+  const cheek = sm(m + 0.008, m - 0.032, y - 0.25 * Math.max(0, ax - 0.03));
+  const c = sm(0.016, 0.032, ax);
+  return (lip * (1 - c) + cheek * c) * sm(-0.03, 0.045, z) * sm(-0.165, -0.115, y);
+}
+
+// How dark each point of the sculpted head is for lying inside the mouth:
+// the inner lips and the mouth behind them, found by how far they lie
+// behind the face's frontal surface (info.depth, the relief the masks rest
+// on, which bridges the parting of the lips). Seen when the jaw drops.
+function mouthInside(g, info, face) {
+  const d = info.depth, m = info.mouth[0], P = g.attributes.position;
+  const sm = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const grid = (x, y) => {
+    const fx = Math.min(d.nx - 1.001, Math.max(0, (x - d.x0) / d.step)), fy = Math.min(d.ny - 1.001, Math.max(0, (y - d.y0) / d.step));
+    const i = Math.floor(fx), j = Math.floor(fy), tx = fx - i, ty = fy - j, at = (a, b) => face[b * d.nx + a];
+    return (at(i, j) * (1 - tx) + at(i + 1, j) * tx) * (1 - ty) + (at(i, j + 1) * (1 - tx) + at(i + 1, j + 1) * tx) * ty;
+  };
+  const out = new Float32Array(P.count);
+  for (let i = 0; i < P.count; i++) {
+    const x = P.getX(i), y = P.getY(i) - 1.64, z = P.getZ(i) - 0.01;
+    if (Math.abs(x) > 0.035 || Math.abs(y - m) > 0.025 || z < 0.08) continue;
+    out[i] = 0.92 * sm(0.003, 0.007, grid(x, y) - z) * (1 - sm(0.022, 0.034, Math.abs(x)));
+  }
+  g.setAttribute('mouth', new THREE.BufferAttribute(out, 1));
+  return g;
+}
+
+function humanGeometry(buf, info) {
   const [magic, , nv, ni] = new Uint32Array(buf, 0, 4);
   if (magic !== 0x4e4d5548) throw new Error('not a HUMN mesh');
   let o = 16;
@@ -224,12 +265,16 @@ function humanGeometry(buf) {
   g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3, true));
   g.setAttribute('tangent', new THREE.BufferAttribute(tan, 4, true));
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2, true));
-  // two "bones": the body (0) and the head (1)
+  // three "bones": the body (0), the head (1) and the jaw (2), which
+  // carries the lower lip, the chin and the skin over the mandible
   const si = new Uint16Array(nv * 4), sw = new Float32Array(nv * 4);
   for (let i = 0; i < nv; i++) {
+    const h = w[i] / 255, j = info ? jawWeight(pos[i * 3], pos[i * 3 + 1] - 1.64, pos[i * 3 + 2] - 0.01, info) : 0;
     si[i * 4 + 1] = 1;
-    sw[i * 4] = 1 - w[i] / 255;
-    sw[i * 4 + 1] = w[i] / 255;
+    si[i * 4 + 2] = 2;
+    sw[i * 4] = 1 - h;
+    sw[i * 4 + 1] = h * (1 - j);
+    sw[i * 4 + 2] = h * j;
   }
   g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
   g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));

@@ -18,6 +18,21 @@ const ROBES = [0x1a1820, 0x3a1018, 0x141c30, 0x261a30, 0x2a2219, 0x4a0a10, 0x1e1
 const GOWNS = [0x7a1020, 0x1a2c66, 0x144a2c, 0x6a4a16, 0x4a1c54, 0x121216, 0x7a2410, 0x24384a];
 const MASKS = ['volto', 'gold', 'bauta', 'colombina', 'silver', 'plague', 'volto', 'bauta', 'gold'];
 
+// A guest whose lips are bare is seen to speak: the jaw drops on each
+// syllable, four or five to the second, in phrases with pauses between.
+function speakJaw(n, t, speaking, dt) {
+  const jaw = n.char.jaw;
+  if (!jaw) return;
+  let a = 0;
+  if (speaking) {
+    const k = n.phase;
+    const syl = Math.max(0, Math.sin(t * 28.3 + k) * 0.6 + Math.sin(t * 12.7 + k * 1.7) * 0.4 + 0.2);
+    const phrase = Math.min(1, Math.max(0, (Math.sin(t * 0.83 + k * 2.1) + 0.55) * 1.6));
+    a = 0.075 * Math.min(1.2, syl) * phrase;
+  }
+  jaw.rotation.x = damp(jaw.rotation.x, a, 22, dt);
+}
+
 export class NPC {
   constructor(char, opts) {
     this.char = char;
@@ -492,6 +507,7 @@ export class NPCManager {
       }
     }
     b.rotation.x = (n.baseLean || 0) + lean + breath * 0.006;
+    speakJaw(n, t, n.speakUntil > t || (cl && cl.members[cl.speaker] === n), dt);
     const sw = n.char.sway;
     sw.legs.value.x = sw.legs.value.y = 0;
     sw.lag.value.set(-shift * 0.02, 0, 0, 0);

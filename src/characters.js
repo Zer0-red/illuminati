@@ -8,7 +8,7 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 import { TessellateModifier } from 'three/addons/modifiers/TessellateModifier.js';
 import { featherTexture, creaseNormal, heightToNormal, broadcloth } from './textures.js';
 import { materials } from './materials.js';
-import { texView, A } from './assets.js';
+import { texView, A, JAW_PIVOT } from './assets.js';
 import { mulberry32 } from './util.js';
 
 const geoCache = new Map();
@@ -251,11 +251,15 @@ const drapeVariant = (seed) => {
 // (where layers pressed together at the shoulders): two passes of Taubin
 // smoothing over the grid take them out without shrinking the folds.
 const drapeSmoothed = new Map();
-function smoothDrape(src) {
+// (A skirt open down the front has columns that do not wrap: its two edges
+// are smoothed only along themselves.)
+function smoothDrape(src, open = false, extra = null) {
   if (drapeSmoothed.has(src)) return drapeSmoothed.get(src);
   const { NA, NR } = src;
   let P = Float32Array.from(src.pos);
-  const pass = (k) => {
+  // (where `extra` gives a point a weight, it is smoothed further by as much)
+  const W = extra ? Float32Array.from({ length: NA * NR }, (_, k) => extra(src.pos[k * 3 + 1])) : null;
+  const pass = (k, only = false) => {
     const Q = Float32Array.from(P);
     for (let j = 1; j < NR; j++) {
       for (let i = 0; i < NA; i++) {
@@ -263,17 +267,20 @@ function smoothDrape(src) {
         const l = (j * NA + (i + NA - 1) % NA) * 3, r = (j * NA + (i + 1) % NA) * 3;
         const u = ((j - 1) * NA + i) * 3, d = (Math.min(NR - 1, j + 1) * NA + i) * 3;
         // (the hem only along itself)
-        const nb = j === NR - 1 ? [l, r] : [l, r, u, d];
+        const edge = open && (i === 0 || i === NA - 1);
+        const nb = edge ? (j === NR - 1 ? [] : [u, d]) : j === NR - 1 ? [l, r] : [l, r, u, d];
+        if (!nb.length) continue;
         for (let a = 0; a < 3; a++) {
           let m = 0;
           for (const q of nb) m += P[q + a];
-          Q[c + a] = P[c + a] + k * (m / nb.length - P[c + a]);
+          Q[c + a] = P[c + a] + k * (only ? W[j * NA + i] : 1) * (m / nb.length - P[c + a]);
         }
       }
     }
     P = Q;
   };
   for (let it = 0; it < 2; it++) { pass(0.5); pass(-0.53); }
+  if (W) for (let it = 0; it < 8; it++) { pass(0.5, true); pass(-0.53, true); }
   drapeSmoothed.set(src, P);
   return P;
 }
@@ -424,6 +431,59 @@ function drapeTrim(seed, flare, part) {
     ];
     return mergeGeometries(parts.map((g) => g.toNonIndexed()));
   });
+}
+
+// The skirt of a robe à la française as Blender hung it over the hoops
+// (tools/cloth/drape_gown.py, A.drape.gown0...): a grid from one edge of the
+// opening round the back to the other, waist to hem. The gowns' seeds run
+// 0, 2, 4, 6: two drapes, each also worn mirrored.
+function gownDrape(seed) {
+  const n = A.drape ? Object.keys(A.drape).filter((k) => k.startsWith('gown')).length : 0;
+  if (!n) return null;
+  const k = Math.round(seed / 2), v = k % n, mirror = Math.floor(k / n) % 2 === 1;
+  return { src: A.drape['gown' + v], mirror, key: v + (mirror ? 'm' : '') };
+}
+
+function gownSkirt(seed) {
+  const d = gownDrape(seed);
+  return geo('gownSkirt-' + d.key, () => {
+    const { NA, NR, uv, ao } = d.src;
+    // (over the hoops, where it lies smooth, the cloth is smoothed of the
+    // fine crumples the simulation leaves)
+    const pos = smoothDrape(d.src, true, (y) => smooth(0.78, 0.9, y));
+    const sx = d.mirror ? -1 : 1;
+    const at = (u, w) => (Math.round(w * (NR - 1)) * NA + Math.round(u * (NA - 1)));
+    const g = gridSurface((u, w) => {
+      const k = at(u, w) * 3;
+      return new THREE.Vector3(pos[k] * sx, pos[k + 1], pos[k + 2]);
+    }, NA - 1, NR - 1, {
+      uvFn: (u, w) => { const k = at(u, w); return [uv[k * 2] * sx, uv[k * 2 + 1]]; },
+      // occlusion as simulated: in the folds, under the hoops' edge, along
+      // the floor
+      shade: (u, w) => 0.16 + 0.84 * ao[at(u, w)] / 255,
+    });
+    g.userData.grid = { NA, NR };
+    return g;
+  });
+}
+
+// A point on the draped skirt at a fractional column c from one edge of the
+// opening (side 0 or 1; c < 0 runs on past the edge) and row r from the
+// waist, stood off the cloth by `off`.
+function skirtAt(g, side, c, r, off = 0) {
+  const { NA, NR } = g.userData.grid, P = g.attributes.position, N = g.attributes.normal;
+  const col = (i) => (side ? NA - 1 - i : i);
+  const i0 = Math.max(0, Math.min(NA - 2, Math.floor(c))), fi = c - i0;
+  const j0 = Math.max(0, Math.min(NR - 2, Math.floor(r))), fj = Math.min(1, Math.max(0, r - j0));
+  const out = new THREE.Vector3(), n = new THREE.Vector3(), q = new THREE.Vector3();
+  for (const [di, wi] of [[0, 1 - fi], [1, fi]]) {
+    for (const [dj, wj] of [[0, 1 - fj], [1, fj]]) {
+      const k = (j0 + dj) * NA + col(i0 + di);
+      out.add(q.fromBufferAttribute(P, k).multiplyScalar(wi * wj));
+      n.add(q.fromBufferAttribute(N, k).multiplyScalar(Math.max(0, wi) * wj));
+    }
+  }
+  return out.addScaledVector(n.normalize(), off);
 }
 
 const GOWN = [
@@ -595,10 +655,25 @@ function neckRing(H, y, n = 48) {
 const PETTICOAT_EDGE = 0.07; // how far the robings and petticoat run under the robe
 
 function gownGeometry(seed) {
-  return geo('gown-' + seed, () => {
+  const drape = gownDrape(seed);
+  return geo('gown-' + seed + (drape ? '-d' + drape.key : ''), () => {
     // the robe: open down the front of the skirt
     const robeT = (u, v) => { const w = robeOpening(v * 1.34); return w + u * (Math.PI * 2 - 2 * w); };
-    const fab = gridSurface((u, v) => {
+    // Where the skirt has been draped, the bodice is drawn from a little
+    // below the waist (under the skirt's pleated top) to the neckline, and
+    // the skirt as it hung: its grain metres of cloth, as is the bodice's.
+    const Y0 = 0.985;
+    const fab = drape ? mergeGeometries([gridSurface((u, v) => {
+      const t = u * Math.PI * 2;
+      return gownPoint(t, Y0 + v * (neckline(t) - Y0), seed);
+    }, 112, 30, {
+      uvFn: (u, v, p) => [(u - 0.5) * Math.PI * 2 * 0.36, -(p.y - 1.0) / 0.4],
+      shade: (u, v, p) => {
+        const tb = Math.atan2(Math.sin(u * Math.PI * 2), -Math.cos(u * Math.PI * 2));
+        const pleat = Math.sin(tb * 15) * gauss(tb / 0.3, 0) * (1 - smooth(1.36, 1.43, p.y));
+        return 1 - 0.25 * Math.max(0, -pleat);
+      },
+    }), gownSkirt(seed)]) : gridSurface((u, v) => {
       const t = robeT(u, v);
       const y = v * neckline(t);
       const p = gownPoint(t, y, seed);
@@ -651,7 +726,27 @@ function gownGeometry(seed) {
     // the robings: a ruched band of the trimming down each edge of the
     // opening, gathered into puffs every few centimetres
     const robings = [];
-    for (const side of [1, -1]) {
+    if (drape) {
+      // on the draped skirt, down each edge of the opening from the waist
+      // to the hem: wrapped over the edge and down to the petticoat, then
+      // puffed out across the robe
+      const sk = gownSkirt(seed);
+      const { NR } = sk.userData.grid;
+      for (const side of [0, 1]) {
+        robings.push(gridSurface((u, v) => {
+          const r = v * (NR - 1);
+          const q = skirtAt(sk, side, -0.5 + u * 2.7, r);
+          const puff = Math.pow(Math.abs(Math.sin(q.y * 62)), 0.6);
+          const p = skirtAt(sk, side, -0.5 + u * 2.7, r, 0.0015 + (0.003 + 0.006 * puff) * Math.pow(Math.sin(u * Math.PI), 0.7));
+          if (u === 0) {
+            const k = 1 - 0.013 / Math.hypot(p.x, p.z);
+            p.x *= k; p.z *= k;
+          }
+          return p;
+        }, 8, 220, { uvScale: [0.5, 8] }));
+      }
+    }
+    for (const side of drape ? [] : [1, -1]) {
       robings.push(gridSurface((u, v) => {
         const y = 0.02 + v * 0.98;
         const w = robeOpening(y);
@@ -1973,7 +2068,7 @@ function fabric(color, kind = 'velvet') {
       color: c.clone().multiplyScalar(map ? (brocade ? 1.9 : wool ? 2.6 : 1.25) : 1),
       map,
       normalMap,
-      roughness: kind === 'satin' ? 0.4 : brocade ? 0.48 : kind === 'wool' ? 0.8 : 0.84,
+      roughness: kind === 'satin' ? 0.46 : brocade ? 0.48 : kind === 'wool' ? 0.8 : 0.84,
       // (velvet's pile hides the weave's own gloss: its light is in the sheen)
       specularIntensity: kind === 'velvet' ? 0.35 : 1,
       // wool is matte: a faint, broad sheen; velvet and satin a strong rim
@@ -1982,18 +2077,22 @@ function fabric(color, kind = 'velvet') {
       sheen: kind === 'wool' ? 0.7 : 1,
       sheenColor: wool ? c.clone().lerp(new THREE.Color(0x77727c), 0.4) : sheen,
       sheenRoughness: kind === 'satin' ? 0.3 : kind === 'wool' ? 0.85 : 0.32,
-      envMapIntensity: kind === 'satin' ? 0.5 : kind === 'wool' ? 0.3 : 0.45,
+      envMapIntensity: kind === 'satin' ? 0.32 : kind === 'wool' ? 0.3 : 0.45,
     });
-    // silk: its long floats throw a highlight drawn out along the threads
+    // silk: its long floats throw a highlight drawn out along the threads,
+    // and the light that leaves them has been through the dyed fibre: the
+    // gloss of a coloured silk is coloured, not the white of a varnish
     if (kind === 'satin' || brocade) {
-      mat.anisotropy = kind === 'satin' ? 0.45 : 0.3;
-      mat.specularIntensity = kind === 'satin' ? 0.8 : 0.6;
+      mat.anisotropy = kind === 'satin' ? 0.5 : 0.3;
+      mat.specularIntensity = kind === 'satin' ? 0.95 : 0.6;
+      const hsl = c.getHSL({});
+      mat.specularColor = new THREE.Color().setHSL(hsl.h, Math.min(1, hsl.s * 0.7), 0.72);
     }
     if (normalMap) {
       mat.normalScale.setScalar(kind === 'velvet' ? 0.6 : kind === 'satin' ? 0.18 : wool ? 0.5 : 0.4);
       // the creases, a tile to each unit of the garments' UVs whatever the
       // weave's repeat; heavier cloth folds deeper and rounder
-      const uCrease = { value: new THREE.Vector2(1 / normalMap.repeat.x, kind === 'satin' ? 0.28 : kind === 'wool' ? 0.3 : brocade ? 0.3 : 0.3) };
+      const uCrease = { value: new THREE.Vector2(1 / normalMap.repeat.x, kind === 'satin' ? 0.14 : kind === 'wool' ? 0.3 : brocade ? 0.3 : 0.3) };
       const uCreaseMap = { value: creaseNormal() };
       mat.onBeforeCompile = (sh) => {
         Object.assign(sh.uniforms, { uCrease, uCreaseMap });
@@ -2094,7 +2193,12 @@ function humanSkin(H, color) {
   vec3 pA = texture2D( uPores, vNormalMapUv * uPore.x ).xyz * 2.0 - 1.0;
   vec3 pB = texture2D( uMicro, vNormalMapUv * uPore.x * 0.29 ).xyz * 2.0 - 1.0;
   mapN.xy += pA.xy * uPore.y + pB.xy * uPore.y * 0.5;
-  roughnessFactor = clamp( roughnessFactor + ( length( pA.xy ) + 0.7 * length( pB.xy ) ) * 0.3, 0.0, 1.0 );`) + '\n  gSkinGeo = nonPerturbedNormal;');
+  roughnessFactor = clamp( roughnessFactor + ( length( pA.xy ) + 0.7 * length( pB.xy ) ) * 0.3, 0.0, 1.0 );`) + '\n  gSkinGeo = nonPerturbedNormal;')
+        // the inside of the mouth, in shadow behind the lips (assets.js)
+        .replace('#include <opaque_fragment>', 'outgoingLight *= 1.0 - vMouth;\n#include <opaque_fragment>');
+      shader.fragmentShader = 'varying float vMouth;\n' + shader.fragmentShader;
+      shader.vertexShader = 'attribute float mouth;\nvarying float vMouth;\n' + shader.vertexShader
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vMouth = mouth;');
     };
     mat.customProgramCacheKey = () => 'hskin';
     return mat;
@@ -3295,8 +3399,13 @@ export function createCharacter(opts = {}) {
   // head sits further forward over the neck, its crown a little lower
   const dress = new THREE.Group();
   head.add(dress);
-  let human = null, wig = null;
+  let human = null, wig = null, jaw = null;
   if (H) {
+    // the jaw turns about the hinge in front of the ear (assets.js
+    // jawWeight); only a face whose lips are bare is seen to speak
+    jaw = new THREE.Object3D();
+    jaw.position.fromArray(JAW_PIVOT);
+    head.add(jaw);
     human = new THREE.SkinnedMesh(o.build === 'gown' ? gownFit(H) : H.geometry, humanSkin(H, o.skin));
     human.castShadow = true;
     body.add(human);
@@ -3622,6 +3731,8 @@ export function createCharacter(opts = {}) {
   const swayMat = swayMaterial(garment, sway);
   // a draped cloak's deep folds turn over as it swings: its cloth has two sides
   if (capeMat && A.drape) swayMat.side = THREE.DoubleSide;
+  // and so does a draped gown's skirt, open in front
+  if (o.build === 'gown' && gownDrape(Math.round(seed))) swayMat.side = THREE.DoubleSide;
   for (const c of body.children) if (c.isMesh && c.material === garment) c.material = swayMat;
   // the petticoat and robings swing with the robe
   for (const mat of [petticoat, robing, coatTrim, robeTrim]) {
@@ -3671,8 +3782,9 @@ export function createCharacter(opts = {}) {
   if (human) {
     // two "bones", the body and the head: the neck bends between them
     root.updateMatrixWorld(true);
-    human.bind(new THREE.Skeleton([body, head]));
+    human.bind(new THREE.Skeleton([body, head, jaw]));
     human.castShadow = true;
   }
-  return { root, body, head, arms, legs, mask, sway, blob, opts: o, dims: { thigh: THIGH, shin: SHIN, ankle: ANKLE } };
+  const speaks = !!jaw && (HALF_MASKS.has(o.mask) || o.mask === 'none');
+  return { root, body, head, arms, legs, mask, sway, blob, jaw: speaks ? jaw : null, opts: o, dims: { thigh: THIGH, shin: SHIN, ankle: ANKLE } };
 }
