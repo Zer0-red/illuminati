@@ -100,6 +100,14 @@ export class UI {
     $('bark').innerHTML = (speaker ? `<b>${esc(speaker)}</b>` : '') + esc(text);
     $('bark').classList.add('show');
     this.barkTimer = dur;
+    // a long passage would run up under the interaction prompt: lift it clear
+    $('prompt').style.bottom = `calc(13% + ${$('bark').offsetHeight + 14}px)`;
+  }
+
+  hideBark() {
+    $('bark').classList.remove('show');
+    $('prompt').style.bottom = '';
+    this.barkTimer = 0;
   }
 
   clickHint(on) { $('click-hint').classList.toggle('show', on); }
@@ -112,7 +120,7 @@ export class UI {
     }
     if (this.barkTimer > 0) {
       this.barkTimer -= dt;
-      if (this.barkTimer <= 0) $('bark').classList.remove('show');
+      if (this.barkTimer <= 0) this.hideBark();
     }
     if (this.locTimer > 0) {
       this.locTimer -= dt;
@@ -147,8 +155,7 @@ export class UI {
 
   showDialogue(speaker, text, options, stats, onPick) {
     // a narration line still on screen would sit under the conversation
-    $('bark').classList.remove('show');
-    this.barkTimer = 0;
+    this.hideBark();
     // and so would the name of the room
     $('location').classList.remove('show');
     this.locTimer = 0;
@@ -193,6 +200,9 @@ export class UI {
     const d = DOCS[id];
     $('doc-title').textContent = d.title;
     $('doc-body').textContent = d.body;
+    $('doc-pencil').innerHTML = d.pencil ? `<b>${esc(d.pencil.label)}</b>${esc(d.pencil.text)}` : '';
+    $('doc-pencil').classList.toggle('show', !!d.pencil);
+    $('doc').querySelector('.parchment').classList.toggle('wheel', d.seal === 'wheel');
     this.show('doc');
   }
 

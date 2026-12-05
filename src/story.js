@@ -181,13 +181,14 @@ Remember what your Founder was before the Wheel lent him the price of his first 
 The Eye sees. The Wheel turns.
 Rota omnia volvit.
 
-— for the House of Rotaldi, by the hand of its secretary
-
-(In the margin, in pencil, in a hand you know at once — Élise's:)
-
-R. = ROTALDI. Rome, Trastevere. Papal nobility; marchesi since the 1500s. Nothing in any archive, any register, any paper. Then I asked an old woman at the fish market. She spat on the ground. "Quelli? La famiglia del crimine." The crime family. Everyone in the quarter knows. No one in any newspaper.
+— for the House of Rotaldi, by the hand of its secretary`,
+  seal: 'wheel',
+  pencil: {
+    label: "In the margin, in pencil — Élise's hand",
+    text: `R. = ROTALDI. Rome, Trastevere. Papal nobility; marchesi since the 1500s. Nothing in any archive, any register, any paper. Then I asked an old woman at the fish market. She spat on the ground. "Quelli? La famiglia del crimine." The crime family. Everyone in the quarter knows. No one in any newspaper.
 
 The Vauclairs are not the top. Nobody in this house is. The Eye is just the debt collector.`,
+  },
 };
 
 export const EXAMINE = {
