@@ -189,7 +189,11 @@ function capePoint(theta, y, seed, off = 0) {
   const sq = smooth(1.05, 1.36, y) * (1 - smooth(1.44, 1.51, y));
   const e = 2 / (2 + sq * 0.9);
   const s = Math.sin(theta), c = Math.cos(theta);
-  const x = Math.sign(s) * Math.pow(Math.abs(s), e) * a;
+  // at the sides the bodice rides out over the point of the shoulder to
+  // meet the sleeve, so the strap lies on the shoulder, not inside it
+  const capR = 0.19 - 0.02 * Math.pow(smooth(1.4, 1.45, y), 1.5) - 1.1 * Math.max(0, y - 1.452) ** 1.3;
+  const cap = Math.max(0, capR - a) * smooth(1.33, 1.405, y) * Math.pow(Math.abs(s), 7);
+  const x = Math.sign(s) * (Math.pow(Math.abs(s), e) * a + cap);
   const z = Math.sign(c) * Math.pow(Math.abs(c), e) * b;
   // folds break from the points of the shoulders and open toward the hem
   const below = smooth(1.4, 1.08, y);
@@ -659,7 +663,11 @@ export function gownPoint(theta, y, seed, plain = false) {
   const sq = smooth(1.27, 1.37, y) * (1 - smooth(1.43, 1.49, y)) * 1.3 + shelf * 1.3;
   const e = 2 / (2 + sq);
   const s = Math.sin(theta), c = Math.cos(theta);
-  const x = Math.sign(s) * Math.pow(Math.abs(s), e) * a;
+  // at the sides the bodice rides out over the point of the shoulder to
+  // meet the sleeve, so the strap lies on the shoulder, not inside it
+  const capR = 0.19 - 0.02 * Math.pow(smooth(1.4, 1.45, y), 1.5) - 1.1 * Math.max(0, y - 1.452) ** 1.3;
+  const cap = Math.max(0, capR - a) * smooth(1.33, 1.405, y) * Math.pow(Math.abs(s), 7);
+  const x = Math.sign(s) * (Math.pow(Math.abs(s), e) * a + cap);
   let z = Math.sign(c) * Math.pow(Math.abs(c), e) * b;
   // bust, collarbones, shoulder blades
   z += Math.max(0, c) * 0.026 * gauss((y - 1.25) / 0.05, (Math.abs(x) - 0.055) / 0.06);
@@ -688,7 +696,8 @@ export function gownPoint(theta, y, seed, plain = false) {
   // box pleats, pressed flat where they are stitched at the neckline and
   // opening into deep folds as they fall free below the shoulder blades
   const low = 0.011 * Math.tanh(3 * Math.sin(tb * 15)) * gauss(tb / 0.3, 0) * smooth(0.0, 0.3, y);
-  const pleats = (low * (1 - smooth(0.9, 0.96, y)) + sackPleat(tb, y) * smooth(0.9, 0.96, y)) * (1 - smooth(1.37, 1.43, y));
+  const nl = neckline(theta);
+  const pleats = (low * (1 - smooth(0.9, 0.96, y)) + sackPleat(tb, y) * smooth(0.9, 0.96, y)) * (1 - smooth(nl - 0.055, nl - 0.01, y));
   // folds on the skirt, below the hoops
   const skirt = 1 - smooth(0.85, 1.02, y);
   const dr = skirt * (0.02 * folds(theta, y, seed, 9) + 0.006 * Math.sin(28 * theta + seed)) * (0.4 + 0.6 * (1 - y)) * (1 - 0.7 * back) + cord * fr + pleats;
@@ -712,7 +721,8 @@ function sackPleat(tb, y) {
 function neckline(theta) {
   const c = Math.cos(theta), s = Math.abs(Math.sin(theta));
   const side = smooth(0.5, 0.78, s);
-  return 1.338 + 0.1 * side + 0.035 * Math.max(0, -c) * (1 - side) + 0.006 * Math.max(0, c) * Math.cos(s * 9) * (1 - side);
+  // (the strap dipping a little as it runs out over the shoulder)
+  return 1.338 + 0.1 * side - 0.005 * smooth(0.86, 1, s) + 0.035 * Math.max(0, -c) * (1 - side) + 0.006 * Math.max(0, c) * Math.cos(s * 9) * (1 - side);
 }
 
 // The woman's sculpted shoulders and breast drawn in to lie just inside the
@@ -826,7 +836,7 @@ function gownGeometry(seed) {
       // dark down the valleys of the sack's pleats, deepest where they open
       shade: (u, v, p) => {
         const tb = Math.atan2(Math.sin(u * Math.PI * 2), -Math.cos(u * Math.PI * 2));
-        const f = sackFold(tb) * (1 - smooth(1.37, 1.43, p.y)) * (0.5 + 0.5 * smooth(1.36, 1.15, p.y));
+        const f = sackFold(tb) * (1 - smooth(neckline(u * Math.PI * 2) - 0.055, neckline(u * Math.PI * 2) - 0.01, p.y)) * (0.5 + 0.5 * smooth(1.36, 1.15, p.y));
         return 1 - 0.55 * f * f;
       },
     }), gownSkirt(seed)]) : gridSurface((u, v) => {
@@ -956,15 +966,19 @@ function gownGeometry(seed) {
     });
     // a lace tucker standing above the neckline, gathered as it was sewn in;
     // its scalloped edge (the lace's hem, v = 0) uppermost
+    // along the front only: it dies away into the corners, where the
+    // neckline turns up toward the shoulders, rather than standing up
+    // there as a wall of lace
     const tucker = gridSurface((u, v) => {
-      const t = (u - 0.5) * 1.9;
+      const t = (u - 0.5) * 1.44;
       const y0 = neckline(t) - 0.004;
       const p = gownPoint(t, y0, seed);
       const r = Math.hypot(p.x, p.z);
-      const gather = 0.003 * Math.sin(t * 64) * (0.3 + 0.7 * v);
-      const k = 1 + (0.007 + 0.009 * v + gather) / r;
-      return new THREE.Vector3(p.x * k, y0 + v * 0.03, p.z * k);
-    }, 160, 3, { uvFn: (u, v) => [u * 3.2, (1 - v) * 0.15] });
+      const fade = 1 - smooth(0.42, 0.64, Math.abs(Math.sin(t)));
+      const gather = 0.003 * Math.sin(t * 64) * (0.3 + 0.7 * v) * fade;
+      const k = 1 + (0.007 + 0.009 * v * fade + gather) / r;
+      return new THREE.Vector3(p.x * k, y0 + v * 0.03 * fade, p.z * k);
+    }, 128, 3, { uvFn: (u, v) => [u * 2.45, (1 - v) * 0.15] });
     return { fab, skin, trim, robings: mergeGeometries(robings), pet, tucker };
   });
 }
