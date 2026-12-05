@@ -334,7 +334,7 @@ export class NPCManager {
       { from: [R + 0.985, BIER.z + 0.015], to: [R + 0.79, BIER.z + 0.088], bend: 0.014 },
     ]));
 
-    const gm = this.add({ build: 'robe', robe: 0x5c0408, mask: 'gm', headwear: 'hood', hoodColor: 0x5c0408, trim: 0xc59a42, trimMetal: true, halo: true, staff: 'gold', wheel: true, scale: 1.06 }, { id: 'gm', name: 'The Grand Master', x: 65.5, z: -27.5, facing: Math.PI, room: 'crypt', watcher: false, kind: 'escort' });
+    const gm = this.add({ build: 'robe', robe: 0x5c0408, mask: 'gm', headwear: 'hood', hoodColor: 0x5c0408, trim: 0xc59a42, trimMetal: true, halo: true, staff: 'gold', wheel: true, face: true, age: 1, skin: 0x8a6248, scale: 1.06 }, { id: 'gm', name: 'The Grand Master', x: 65.5, z: -27.5, facing: Math.PI, room: 'crypt', watcher: false, kind: 'escort' });
     gm.char.root.visible = false;
     gm.hidden = true;
     this.escorts = [];

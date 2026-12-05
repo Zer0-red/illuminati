@@ -1125,6 +1125,22 @@ class Game {
     setTimeout(watch, 250);
   }
 
+  // He lifts the golden mask up and away from his face, and lowers it out of
+  // sight: what is under it is not the Baron's.
+  unmaskGM() {
+    const mask = this.npcs.named.gm && this.npcs.named.gm.char.mask;
+    if (!mask || !mask.visible || mask.userData.lifting) return;
+    mask.userData.lifting = true;
+    const p0 = mask.position.clone(), t0 = this.t;
+    mask.onBeforeRender = () => {
+      const k = Math.min(1, (this.t - t0) / 1.1), e = k * k * (3 - 2 * k);
+      mask.position.set(p0.x, p0.y + 0.1 * Math.sin(e * Math.PI * 0.6) - 0.3 * e * e, p0.z + 0.16 * e);
+      mask.rotation.x = -1.1 * e;
+      mask.updateMatrixWorld();
+      if (k >= 1) mask.visible = false;
+    };
+  }
+
   // ------------------------------------------------------------ failure & endings
 
   async caught(reason) {

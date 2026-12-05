@@ -2814,8 +2814,79 @@ const HSKIN_LIGHT = 'float gSkinThin = 0.2;\nvec3 gSkinGeo = vec3( 0.0, 0.0, 1.0
 );
 // `hair`: the colour the scalp takes under the wig (null: bare, as under
 // a hat or a hood); `coif`: a black silk coif, under a hood, round the mask
-function humanSkin(H, color, hair = null, coif = false) {
-  return cached(matCache, 'hskin-' + H.key + '-' + color + '-' + hair + (coif ? '-coif' : ''), () => {
+// An old face: the lines that years fold into it, as a height drawn over the
+// sculpt in the head's own frame (metres about the midpoint of the eyes,
+// x across, y up) and turned into a bent normal by its screen derivatives,
+// with a little shadow in each crease; and heavy grey brows.
+const AGE_CHUNK = `
+varying vec3 vAgePos;
+uniform vec3 uEyeMid;
+uniform float uAge;
+float agCrease( float d, float w ) { return exp( - d * d / ( w * w ) ); }
+float agSeg( vec2 p, vec2 a, vec2 b ) { vec2 pa = p - a, ba = b - a; float h = clamp( dot( pa, ba ) / dot( ba, ba ), 0.0, 1.0 ); return length( pa - ba * h ); }
+float agHash( float n ) { return fract( sin( n ) * 43758.5453 ); }
+float agNoise( vec3 p ) {
+  vec3 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f );
+  float n = i.x + i.y * 57.0 + i.z * 113.0;
+  return mix( mix( mix( agHash( n ), agHash( n + 1.0 ), f.x ), mix( agHash( n + 57.0 ), agHash( n + 58.0 ), f.x ), f.y ),
+              mix( mix( agHash( n + 113.0 ), agHash( n + 114.0 ), f.x ), mix( agHash( n + 170.0 ), agHash( n + 171.0 ), f.x ), f.y ), f.z );
+}
+float ageHeight( vec3 q, out float cav, out float brow, out float shade ) {
+  float x = q.x, y = q.y, ax = abs( x ), h = 0.0, c;
+  cav = 0.0; brow = 0.0;
+  // the eyes sunk deep in their sockets, the cheeks fallen in under the bone
+  float dxe = ax - 0.0344;
+  shade = exp( - ( dxe * dxe / 0.00028 + ( y + 0.002 ) * ( y + 0.002 ) / 0.00018 ) ) * 0.8;
+  shade += exp( - ( ( ax - 0.045 ) * ( ax - 0.045 ) / 0.00012 + ( y + 0.05 ) * ( y + 0.05 ) / 0.0003 ) ) * 0.55;
+  shade += exp( - ( ( ax - 0.058 ) * ( ax - 0.058 ) / 0.00008 + ( y - 0.022 ) * ( y - 0.022 ) / 0.0002 ) ) * 0.4;
+  float front = smoothstep( -0.055, -0.03, q.z );
+  // the forehead: four long furrows, arched a little, broken here and there
+  for ( int k = 0; k < 4; k++ ) {
+    float fk = float( k );
+    float yk = 0.036 + fk * 0.0088 - 3.5 * x * x + 0.0012 * sin( x * 70.0 + fk * 1.7 );
+    float run = ( 1.0 - smoothstep( 0.038 + 0.004 * fk, 0.056, ax ) ) * ( 0.55 + 0.45 * smoothstep( -0.3, 0.6, sin( x * 95.0 + fk * 2.3 ) ) );
+    c = agCrease( y - yk, 0.0016 ) * run * ( 1.0 - 0.15 * fk );
+    h -= 0.00045 * c; cav = max( cav, c * 0.45 );
+  }
+  // the frown: two short upright lines between the brows
+  c = agCrease( ax - 0.0062 - 0.06 * ( y - 0.012 ), 0.0008 ) * smoothstep( 0.008, 0.014, y ) * ( 1.0 - smoothstep( 0.024, 0.032, y ) );
+  h -= 0.0005 * c; cav = max( cav, c );
+  // crow's feet fanning from the outer corner of each eye
+  vec2 cf = vec2( ax - 0.049, y + 0.001 );
+  float r = length( cf ), th = atan( cf.y, cf.x );
+  c = smoothstep( 0.6, 0.95, 0.5 + 0.5 * cos( th * 7.0 + r * 60.0 ) ) * smoothstep( 0.002, 0.006, r ) * ( 1.0 - smoothstep( 0.008, 0.015, r ) ) * smoothstep( -1.1, -0.5, -abs( th ) );
+  h -= 0.00022 * c; cav = max( cav, c * 0.35 );
+  // the hollows under the eyes, a crescent and a fainter one below it
+  float dx = ax - 0.0344;
+  c = agCrease( y + 0.0135 - 22.0 * dx * dx, 0.0014 ) * ( 1.0 - smoothstep( 0.012, 0.02, abs( dx ) ) );
+  c += 0.5 * agCrease( y + 0.021 - 14.0 * dx * dx, 0.0018 ) * ( 1.0 - smoothstep( 0.01, 0.02, abs( dx + 0.003 ) ) );
+  h -= 0.0005 * c; cav = max( cav, min( c, 1.0 ) );
+  // the folds from the wings of the nose to the corners of the mouth, and
+  // on down to the jaw
+  c = agCrease( agSeg( vec2( ax, y ), vec2( 0.02, -0.03 ), vec2( 0.033, -0.074 ) ), 0.0034 );
+  h -= 0.0013 * c; cav = max( cav, c * 0.75 );
+  c = agCrease( agSeg( vec2( ax, y ), vec2( 0.03, -0.08 ), vec2( 0.034, -0.094 ) ), 0.003 ) * 0.5;
+  h -= 0.0005 * c; cav = max( cav, c * 0.4 );
+  // fine crêpe over the cheeks
+  h -= 0.00008 * ( 0.5 + 0.5 * sin( x * 900.0 + y * 400.0 ) * sin( y * 1100.0 - x * 300.0 ) ) * smoothstep( 0.02, 0.04, ax ) * ( 1.0 - smoothstep( -0.07, -0.02, -y - 0.0 ) );
+  // the brows: thick at the inner end, thinning as they arch outward, in
+  // stiff grey hairs that run along them
+  float bx = ax - 0.012, bu = clamp( bx / 0.046, 0.0, 1.0 );
+  float by = 0.0175 + 0.0075 * sin( bu * 3.1 ) - 0.002 * bu;
+  float bw = mix( 0.0055, 0.0024, bu );
+  float band = ( 1.0 - smoothstep( bw * 0.6, bw, abs( y - by ) ) ) * smoothstep( -0.002, 0.003, bx ) * ( 1.0 - smoothstep( 0.042, 0.05, bx ) );
+  // (streaked along the brow in strands about a millimetre across)
+  float hairs = agNoise( vec3( ( y - by ) * 2600.0 + bx * 500.0, bx * 120.0, 0.5 ) );
+  brow = band * mix( 0.5, 1.0, smoothstep( 0.25, 0.6, hairs ) );
+  // (the lips thinned and paled with the years)
+  shade = max( shade, 0.0 );
+  h += 0.0001 * brow;
+  return h * front;
+}
+`;
+
+function humanSkin(H, color, hair = null, coif = false, age = 0) {
+  return cached(matCache, 'hskin-' + H.key + '-' + color + '-' + hair + (coif ? '-coif' : '') + (age ? '-age' + age : ''), () => {
     const mat = new THREE.MeshPhysicalMaterial({
       color: new THREE.Color(color).lerp(new THREE.Color(0xf2e6e0), 0.25),
       map: H.col, normalMap: H.nrm, aoMap: H.rao, roughnessMap: H.rao, roughness: 1,
@@ -2867,8 +2938,42 @@ function humanSkin(H, color, hair = null, coif = false) {
       shader.fragmentShader = 'varying float vMouth;\n' + shader.fragmentShader;
       shader.vertexShader = 'attribute float mouth;\nvarying float vMouth;\nattribute vec2 scalp;\nvarying vec2 vScalp;\n' + shader.vertexShader
         .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vMouth = mouth;\n  vScalp = scalp;');
+      if (age) {
+        // (the eyes in the mesh's frame: the head's, raised to the neck)
+        const e = H.info.eyes;
+        shader.uniforms.uEyeMid = { value: new THREE.Vector3((e[0][0] + e[1][0]) / 2, (e[0][1] + e[1][1]) / 2 + 1.64, (e[0][2] + e[1][2]) / 2 + 0.01) };
+        shader.uniforms.uAge = { value: age };
+        shader.vertexShader = 'varying vec3 vAgePos;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vAgePos = position;');
+        shader.fragmentShader = AGE_CHUNK + shader.fragmentShader.replace('#include <emissivemap_fragment>', `{
+    float aCav, aBrow, aShade;
+    vec3 aQ = vAgePos - uEyeMid;
+    float aH = ageHeight( aQ, aCav, aBrow, aShade ) * uAge;
+    vec2 dH = vec2( dFdx( aH ), dFdy( aH ) );
+    vec3 sp = - vViewPosition, sX = dFdx( sp ), sY = dFdy( sp );
+    vec3 R1 = cross( sY, normal ), R2 = cross( normal, sX );
+    float det = dot( sX, R1 ) * faceDirection;
+    normal = normalize( abs( det ) * normal - sign( det ) * ( dH.x * R1 + dH.y * R2 ) );
+    // a Roman's skin, darkened and sallowed by seventy summers, mottled
+    float aMot = agNoise( aQ * 90.0 + 3.0 ) * 0.7 + agNoise( aQ * 210.0 ) * 0.3;
+    diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.74, 0.62, 0.52 ), uAge ) * ( 1.0 - 0.09 * smoothstep( 0.5, 0.8, aMot ) * uAge );
+    diffuseColor.rgb *= ( 1.0 - 0.3 * aCav * uAge ) * ( 1.0 - 0.55 * aShade * uAge );
+    // the lips: paler, nearer the colour of the skin about them
+    float aLip = exp( - ( aQ.x * aQ.x / 0.00045 + ( aQ.y + 0.071 ) * ( aQ.y + 0.071 ) / 0.00006 ) );
+    diffuseColor.rgb = mix( diffuseColor.rgb, vec3( dot( diffuseColor.rgb, vec3( 0.3, 0.55, 0.15 ) ) ) * vec3( 0.95, 0.84, 0.78 ), 0.75 * aLip * uAge );
+    // iron-grey brows: dark hairs and white
+    float aTone = agNoise( vec3( aQ.y * 3200.0 + abs( aQ.x ) * 600.0, abs( aQ.x ) * 160.0, 2.0 ) );
+    diffuseColor.rgb = mix( diffuseColor.rgb, mix( vec3( 0.05, 0.045, 0.042 ), vec3( 0.26, 0.25, 0.24 ), smoothstep( 0.55, 0.75, aTone ) ), 0.9 * aBrow * uAge );
+    roughnessFactor = min( 1.0, roughnessFactor + 0.08 * uAge + 0.3 * aBrow );
+  }
+  #include <emissivemap_fragment>`);
+      }
     };
-    mat.customProgramCacheKey = () => 'hskin';
+    mat.customProgramCacheKey = () => 'hskin' + (age ? '-age' : '');
+    if (age) {
+      // an old skin: drier, its sheen and its varnish gone
+      mat.sheen *= 0.5;
+      mat.clearcoat *= 0.4;
+    }
     return mat;
   });
 }
@@ -3698,7 +3803,8 @@ export function createCharacter(opts = {}) {
   // the sculpted head (and for a gown the shoulders and breast) where its
   // maps have loaded; under a robe's hood the old head, which nobody sees,
   // stays, but a hooded lady's gown still shows her breast and shoulders
-  const H = o.headwear !== 'hood' || o.build === 'gown' ? A.humans[o.build === 'gown' ? 'f' : 'm'] || null : null;
+  // (and under the hood of one who will lift his mask, a face)
+  const H = o.headwear !== 'hood' || o.build === 'gown' || o.face ? A.humans[o.build === 'gown' ? 'f' : 'm'] || null : null;
   const cloakSeed = Math.round(seed * 10) % 4;
 
   if (o.build === 'gown') {
@@ -4246,7 +4352,7 @@ export function createCharacter(opts = {}) {
     jaw = new THREE.Object3D();
     jaw.position.fromArray(JAW_PIVOT);
     head.add(jaw);
-    human = new THREE.SkinnedMesh(o.build === 'gown' ? gownFit(H) : H.geometry, humanSkin(H, o.skin, hooded || veiled ? null : o.hair, hooded));
+    human = new THREE.SkinnedMesh(o.build === 'gown' ? gownFit(H) : H.geometry, humanSkin(H, o.skin, hooded || veiled ? null : o.hair, hooded, o.age || 0));
     human.castShadow = true;
     body.add(human);
     const [dy, dz, k] = H.key === 'f' ? [-0.004, 0.034, 1.0] : [-0.004, 0.032, 1.0];
@@ -4619,7 +4725,8 @@ export function createCharacter(opts = {}) {
       for (const c of body.children) if (c.isMesh && c.material === capeTrim) c.material = st;
     }
   }
-  bake(head, new Set([wig, ...lids].filter(Boolean)));
+  // (a mask that will be lifted away is kept whole, not merged into the head)
+  bake(head, new Set([wig, ...lids, o.face ? mask : null].filter(Boolean)));
   const ch = { root, body, head, arms, legs, mask, sway, blob, jaw: null, opts: o, gaze: null, dims: { thigh: THIGH, shin: SHIN, ankle: ANKLE } };
   if (H && eyeMat) {
     const eyes = head.children.find((c) => c.isMesh && c.material === eyeMat);

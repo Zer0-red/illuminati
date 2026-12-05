@@ -616,6 +616,7 @@ export const DIALOGUES = {
       },
       who: {
         speaker: 'The Marchese Rotaldi',
+        onEnter: (g) => g.unmaskGM(),
         text: (g) => 'He lifts the golden mask away. You were braced for the Baron' + (g.hasClue('saw_baron') ? ' — the pale, too-bright eyes from the portrait in the study.' : '.') + ' It is not him. It is an old man, older than the stair he came down: a Roman face, all bone and patience, with eyes as dark and still as wells. At his throat a gilt clasp holds the crimson closed — a wheel of five spokes' + (g.flag('wheel') ? ', the same wheel as on the red doors behind the Ledger.' : '.') + ' "Lucien is upstairs, pouring the wine. He kneels very gracefully; it is the thing he does best." A small bow. "Ottaviano Rotaldi, Marchese di Roccavelata. The Order calls me Grand Master. In Rome the people have a less flattering name for my family."',
         options: [
           { text: '"What do they call you?"', cond: (g) => !g.flag('wheel'), next: 'crime' },
