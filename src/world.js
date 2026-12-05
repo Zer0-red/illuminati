@@ -464,9 +464,11 @@ function furnishFoyer(ctx) {
     b.add(leaf.trim, m.oldGold, M);
   }
   const crown = F.grandDoorway(ctx, 0, R.z1 - WALL_T, Math.PI);
-  // the doorcase stands proud of the wall: backed against the doors, the
-  // camera stops in front of its face rather than inside the jamb
+  // the doorcase stands proud of the wall: backed against the doors, you
+  // stop at its face, and the camera in front of it rather than inside the
+  // jamb (a head inside the occluder would leave the camera nowhere to go)
   addOccluder(-2.05, 0, R.z1 - WALL_T - 0.42, 2.05, crown, R.z1 - WALL_T);
+  addCollider(-2.05, R.z1 - WALL_T - 0.42, 2.05, R.z1);
   F.gloire(ctx, 0, crown + 0.5, R.z1 - WALL_T - 0.22, Math.PI, 0.9);
   // twin staircases rising to a closed upper floor
   F.stairsDecor(ctx, 2.6, 6.1, Math.PI / 2, { steps: 12, w: 1.5, rise: 0.36, run: 0.4, rope: true });
