@@ -153,8 +153,9 @@ export class NPCManager {
         const g = this.add(this.randomGuest(r, talker ? { fold: false } : {}), { x, z, facing: face(x, z, cx, cz), room: 'ballroom' });
         g.cluster = cl;
         cl.members.push(g);
-        if (talker) g.play = talkingHands(g);
+        // (the goblet first: a talker holds it in the hand that rests)
         if (r() < 0.45) this.giveGoblet(g, ['brass_goblet_01', 'brass_goblet_02', 'brass_goblet_03'][i % 3]);
+        if (talker) g.play = talkingHands(g);
       }
       this.clusters.push(cl);
     }
@@ -338,6 +339,7 @@ export class NPCManager {
     g.position.set(gown ? 0.07 : 0.035, gown ? 0.985 : 1.005, gown ? 0.19 : 0.27);
     g.rotation.y = Math.random() * 6;
     g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    g.userData.goblet = true;
     n.char.body.add(g);
   }
 

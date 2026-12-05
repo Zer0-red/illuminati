@@ -1987,60 +1987,214 @@ function pearlMaterial() {
   return cached(matCache, 'pearl', () => new THREE.MeshPhysicalMaterial({ color: 0xf2ece0, roughness: 0.2, clearcoat: 1, sheen: 1, sheenColor: new THREE.Color(0xffd8f0) }));
 }
 
+// Bobbin lace, drawn as coverage (white on black, read as the alpha): a
+// hexagonal net ground; flowers, leaves and scrolls worked solid in linen
+// stitch and outlined with a raised cord; a sewn heading above, and below
+// the scalloped hem with its picots (v = 0 is the hem). Wraps along u.
 function laceTexture() {
   return cached(matCache, 'laceTex', () => {
-    const S = 256;
+    const S = 512;
     const cv = document.createElement('canvas');
     cv.width = cv.height = S;
     const x = cv.getContext('2d');
-    x.clearRect(0, 0, S, S);
-    // fine net ground
-    x.strokeStyle = 'rgba(255,255,255,0.9)';
-    x.lineWidth = 1.4;
-    for (let i = -S; i < S * 2; i += 9) {
-      x.beginPath(); x.moveTo(i, 0); x.lineTo(i + S, S); x.stroke();
-      x.beginPath(); x.moveTo(i, S); x.lineTo(i + S, 0); x.stroke();
+    x.fillStyle = '#000';
+    x.fillRect(0, 0, S, S);
+    const wrapX = (fn) => { for (const ox of [-S, 0, S]) { x.save(); x.translate(ox, 0); fn(); x.restore(); } };
+    // the net: three sets of threads at 60 degrees
+    x.strokeStyle = 'rgba(255,255,255,0.8)';
+    x.lineWidth = 1.5;
+    const step = 11;
+    for (const ang of [0, Math.PI / 3, (2 * Math.PI) / 3]) {
+      const dx = Math.cos(ang), dy = Math.sin(ang), nx = -dy, ny = dx;
+      for (let k = -80; k <= 80; k++) {
+        const cx = S / 2 + nx * k * step, cy = S / 2 + ny * k * step;
+        x.beginPath(); x.moveTo(cx - dx * S, cy - dy * S); x.lineTo(cx + dx * S, cy + dy * S); x.stroke();
+      }
     }
-    // floral motifs: petals around a ring, repeated in a tiling grid
+    // the motifs: two sprays across the tile
+    const r = mulberry32(31);
+    const flower = (cx, cy, R) => {
+      x.fillStyle = '#fff';
+      for (let k = 0; k < 7; k++) {
+        const a = (k / 7) * Math.PI * 2 + 0.2;
+        x.beginPath(); x.ellipse(cx + Math.cos(a) * R * 0.62, cy + Math.sin(a) * R * 0.62, R * 0.42, R * 0.24, a, 0, Math.PI * 2); x.fill();
+      }
+      // open centre ringed with cord
+      x.fillStyle = '#000'; x.beginPath(); x.arc(cx, cy, R * 0.26, 0, Math.PI * 2); x.fill();
+      x.strokeStyle = '#fff'; x.lineWidth = 3; x.beginPath(); x.arc(cx, cy, R * 0.26, 0, Math.PI * 2); x.stroke();
+      x.lineWidth = 1.5; x.beginPath(); x.arc(cx, cy, R * 0.1, 0, Math.PI * 2); x.stroke();
+    };
+    const leaf = (cx, cy, L, a) => {
+      x.save(); x.translate(cx, cy); x.rotate(a);
+      x.fillStyle = '#fff'; x.beginPath(); x.ellipse(L / 2, 0, L / 2, L * 0.2, 0, 0, Math.PI * 2); x.fill();
+      x.strokeStyle = '#000'; x.lineWidth = 1.6; x.beginPath(); x.moveTo(L * 0.1, 0); x.lineTo(L * 0.85, 0); x.stroke();
+      x.restore();
+    };
+    const scroll = (pts, w) => {
+      x.strokeStyle = '#fff'; x.lineWidth = w; x.lineCap = 'round';
+      x.beginPath(); x.moveTo(pts[0], pts[1]); x.bezierCurveTo(pts[2], pts[3], pts[4], pts[5], pts[6], pts[7]); x.stroke();
+    };
+    wrapX(() => {
+      for (const [cx, cy, R] of [[128, 250, 46], [384, 300, 40]]) {
+        scroll([cx - 90, cy + 110, cx - 70, cy + 20, cx - 20, cy + 60, cx, cy], 5);
+        scroll([cx, cy, cx + 40, cy - 70, cx + 100, cy - 40, cx + 120, cy - 110], 5);
+        for (let k = 0; k < 5; k++) leaf(cx - 80 + k * 38 + r() * 8, cy + 70 - k * 34 + r() * 8, 34 + r() * 10, -0.9 + r() * 1.8 + (k % 2 ? 2.4 : 0));
+        flower(cx, cy, R);
+        flower(cx + 105, cy - 120, R * 0.55);
+        flower(cx - 95, cy + 125, R * 0.5);
+      }
+    });
+    // the heading: a solid band, where it is gathered and sewn
     x.fillStyle = '#fff';
-    x.strokeStyle = '#fff';
-    for (const [cx, cy] of [[64, 64], [192, 64], [0, 192], [128, 192], [256, 192], [64, 320 - S], [192, 320 - S]]) {
-      for (let k = 0; k < 8; k++) {
-        const a = (k / 8) * Math.PI * 2;
-        x.beginPath();
-        x.ellipse(cx + Math.cos(a) * 20, cy + Math.sin(a) * 20, 11, 5, a, 0, Math.PI * 2);
-        x.fill();
+    x.fillRect(0, 0, S, 16);
+    x.fillStyle = '#000';
+    for (let i = 0; i < S; i += 8) x.fillRect(i + 2, 6, 3, 4);
+    // the hem: scallops edged in cord, picots standing off each
+    const SC = 64, depth = 30;
+    x.fillStyle = '#000';
+    x.beginPath(); x.moveTo(0, S);
+    for (let i = 0; i <= S / SC; i++) x.arc(i * SC, S - depth + 4, SC / 2, Math.PI, 0, true);
+    x.lineTo(S, S); x.closePath();
+    // cut away everything below the scallop curve
+    for (let i = 0; i < S / SC; i++) {
+      const cx = i * SC + SC / 2;
+      x.beginPath(); x.rect(i * SC, S - depth, SC, depth);
+      x.arc(cx, S - depth, SC / 2, 0, Math.PI, false);
+      x.fill('evenodd');
+    }
+    x.strokeStyle = '#fff'; x.lineWidth = 4;
+    for (let i = 0; i < S / SC; i++) {
+      const cx = i * SC + SC / 2;
+      x.beginPath(); x.arc(cx, S - depth, SC / 2 - 2, 0.05, Math.PI - 0.05); x.stroke();
+      x.lineWidth = 2;
+      for (let k = 1; k < 6; k++) {
+        const a = (k / 6) * Math.PI;
+        x.beginPath(); x.arc(cx + Math.cos(a) * (SC / 2 + 2), S - depth + Math.sin(a) * (SC / 2 + 2), 2.6, 0, Math.PI * 2); x.stroke();
       }
       x.lineWidth = 4;
-      x.beginPath(); x.arc(cx, cy, 8, 0, Math.PI * 2); x.stroke();
-      x.lineWidth = 2;
-      x.beginPath(); x.arc(cx, cy, 36, 0, Math.PI * 2); x.stroke();
-    }
-    // scalloped bottom edge (v = 0 is the hem)
-    x.globalCompositeOperation = 'destination-out';
-    for (let i = 0; i < 8; i++) {
-      x.beginPath(); x.arc(i * 32 + 16, S + 4, 14, 0, Math.PI * 2); x.fill();
     }
     const t = new THREE.CanvasTexture(cv);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.colorSpace = THREE.SRGBColorSpace;
-    t.anisotropy = 4;
+    t.anisotropy = 8;
     return t;
   });
 }
 
-function laceMaterial() {
-  return cached(matCache, 'lace', () => new THREE.MeshPhysicalMaterial({
-    color: 0xe8e2d4, alphaMap: laceTexture(), alphaTest: 0.45, roughness: 0.8, sheen: 1, sheenColor: new THREE.Color(0xffffff), side: THREE.DoubleSide,
-  }));
+// Lace drawn with alpha to coverage, its edges resolved by the multisampling.
+// Mip-mapping averages the open net toward nothing in the distance, so the
+// coverage is lifted with the mip level: the lace keeps its density instead
+// of breaking up into dots.
+function laceMaterial(hang = false) {
+  return cached(matCache, 'lace' + (hang ? '-hang' : ''), () => {
+    const m = new THREE.MeshPhysicalMaterial({
+      color: 0xece6d8, alphaMap: laceTexture(), alphaTest: 0.5, alphaToCoverage: true, roughness: 0.85,
+      sheen: 0.8, sheenColor: new THREE.Color(0xffffff), sheenRoughness: 0.6, side: THREE.DoubleSide,
+    });
+    m.onBeforeCompile = (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace('#include <alphamap_fragment>', `#include <alphamap_fragment>
+        {
+          vec2 tx = dFdx(vAlphaMapUv * 512.0), ty = dFdy(vAlphaMapUv * 512.0);
+          float mip = max(0.0, 0.5 * log2(max(dot(tx, tx), dot(ty, ty))));
+          diffuseColor.a *= 1.0 + mip * 0.35;
+        }`);
+      // a ruffle's lace is limp: whichever way the arm points, it falls
+      // toward the floor, the lace below the arm hanging away from it and
+      // the lace above folding over it rather than sinking in
+      if (hang) sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        {
+          float t = 1.0 - uv.y;
+          vec3 dn = normalize(transpose(mat3(modelMatrix)) * vec3(0.0, -1.0, 0.0));
+          vec3 d = dn * 0.024 * t * t;
+          vec2 rad = normalize(transformed.xz + 1e-6);
+          float inward = min(0.0, dot(d.xz, rad));
+          d.xz -= rad * inward * 0.75;
+          d.y *= 0.5;
+          transformed += d;
+        }`);
+    };
+    m.customProgramCacheKey = () => 'lace-mip' + (hang ? '-hang' : '');
+    return m;
+  });
+}
+
+// A lace ruffle gathered onto a band and falling open: radius r0 at the
+// band (y = 0) to r1 at the hem, h below; gathered into `folds` flutes that
+// deepen toward the hem, the hem itself rising and dipping with them and
+// hanging lower on one side (`droop`, toward -z). The lace's hem (v = 0)
+// along the bottom, `rep` repeats of it round.
+function ruffleGeometry(key, { r0, r1, h, folds = 16, amp = 0.12, rep = 4, droop = 0, seed = 0 }) {
+  return geo('ruffle-' + key, () => {
+    const NA = folds * 6, NT = 8;
+    const pos = [], uv = [], idx = [];
+    for (let j = 0; j <= NT; j++) {
+      const t = j / NT;
+      for (let i = 0; i <= NA; i++) {
+        const a = (i / NA) * Math.PI * 2;
+        const f = Math.sin(a * folds + seed) + 0.35 * Math.sin(a * folds * 2 + seed * 1.7);
+        const r = (r0 + (r1 - r0) * Math.pow(t, 0.75)) * (1 + amp * Math.pow(t, 0.8) * f);
+        const back = Math.max(0, -Math.sin(a));
+        const y = -t * h * (1 + droop * back) - 0.003 * t * Math.cos(a * folds + seed);
+        pos.push(Math.cos(a) * r, y, Math.sin(a) * r);
+        uv.push((i / NA) * rep, 1 - t);
+      }
+    }
+    for (let j = 0; j < NT; j++) {
+      for (let i = 0; i < NA; i++) {
+        const a = j * (NA + 1) + i, b = a + NA + 1;
+        idx.push(a, b, a + 1, a + 1, b, b + 1);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  });
+}
+
+// A lady's forearm in a long kid glove, elbow (y = 0) to wrist (y = -L): the
+// swell of the muscles below the elbow, the taper to a narrow wrist a little
+// wider than deep, and the leather bunched into soft, broken rings over the
+// lower forearm and wrist where the glove is pushed down.
+function gloveArmGeometry(L = 0.24) {
+  return geo('gloveArm-' + L, () => {
+    const NA = 32, NT = 110;
+    const r = mulberry32(5);
+    // kid crinkles where the glove is pushed down the arm: soft, broken,
+    // slanting rings, crowded toward the wrist
+    const wr = [];
+    for (let k = 0; k < 26; k++) {
+      const f = k / 25;
+      wr.push({ t: 0.36 + 0.62 * Math.pow(f, 0.8) + (r() - 0.5) * 0.04, a0: r() * Math.PI * 2, span: 1.1 + r() * 1.9,
+        amp: 0.0005 + r() * 0.0008, w: 0.009 + r() * 0.01, tilt: (r() - 0.5) * 0.06 });
+    }
+    return gridSurface((u, v) => {
+      const a = u * Math.PI * 2, t = v;
+      // the profile: full below the elbow where the muscles lie, tapering
+      // in a long curve to a slim wrist
+      let rad = 0.0245 + 0.0105 * Math.exp(-(((t - 0.2) / 0.3) ** 2));
+      let bunch = 0;
+      for (const w of wr) {
+        const da = Math.atan2(Math.sin(a - w.a0), Math.cos(a - w.a0));
+        const along = Math.exp(-(((t - w.t - w.tilt * Math.sin(a - w.a0)) / w.w) ** 2));
+        const arc = smooth(w.span / 2, w.span / 2 - 0.7, Math.abs(da));
+        bunch += w.amp * along * arc;
+      }
+      rad += bunch;
+      // round below the elbow, wider across than deep at the wrist
+      const sq = 1 + 0.2 * smooth(0.35, 1, t);
+      return new THREE.Vector3(Math.cos(a) * rad * sq, -t * L, Math.sin(a) * rad / sq);
+    }, NA, NT, { uvScale: [2, 2] });
+  });
 }
 
 // kid gloves: fine-grained leather, a soft sheen across the knuckles
 function gloveMaterial(white) {
   return cached(matCache, 'glove-' + white, () => new THREE.MeshPhysicalMaterial({
-    color: white ? 0xe8e4da : 0x0b0a0b, roughness: white ? 0.72 : 0.64, sheen: 0.6, sheenColor: new THREE.Color(white ? 0xffffff : 0x3a3a40),
-    sheenRoughness: 0.5, normalMap: texView('leather_red_02', 'nor', 9), normalScale: new THREE.Vector2(0.7, 0.7),
-    roughnessMap: texView('leather_red_02', 'rough', 9), envMapIntensity: 0.45,
+    color: white ? 0xe8e4da : 0x100e10, roughness: white ? 0.72 : 0.7, sheen: 0.7, sheenColor: new THREE.Color(white ? 0xffffff : 0x4a464e),
+    sheenRoughness: 0.55, normalMap: texView('leather_red_02', 'nor', 9), normalScale: new THREE.Vector2(0.7, 0.7),
+    roughnessMap: texView('leather_red_02', 'rough', 9), envMapIntensity: 0.3, specularIntensity: 0.75,
   }));
 }
 
@@ -2206,7 +2360,7 @@ export function setDissolve(ch, f) {
 // musicians): a sleeve from the shoulder to the elbow, another to the wrist,
 // and a gloved hand, posed each frame by reachArm. Added after the body is
 // baked, so they stay separate meshes. Index 0 is the right arm (-x).
-export function reachingArms(ch, { white = true, gripping = false } = {}) {
+export function reachingArms(ch, { white = true, gripping = false, gripSide = 0 } = {}) {
   const o = ch.opts, gown = o.build === 'gown';
   const cloth = fabric(o.robe, gown ? (o.brocade ? 'brocade' : 'satin') : 'velvet');
   const glove = gloveMaterial(gown ? new THREE.Color(o.robe).getHSL({}).l > 0.25 : white);
@@ -2216,36 +2370,28 @@ export function reachingArms(ch, { white = true, gripping = false } = {}) {
       // a fitted sleeve to the elbow, three tiers of lace, a long glove
       upper = new THREE.Mesh(sleeveGeometry('reachGownUpper', [[0, 0.03, 0], [0, -0.13, 0.003], [0, -0.27, 0]], 0.044, 0.05), cloth);
       fore = new THREE.Group();
-      fore.add(new THREE.Mesh(limbGeometry('reachGlove', [[0, 0.01, 0], [0, -0.12, 0], [0, -0.24, 0]], (t) => 0.029 - 0.007 * t), glove));
+      fore.add(new THREE.Mesh(gloveArmGeometry(0.24), glove));
+      // the engageantes: three tiers gathered at the elbow, each longer and
+      // fuller than the one above, deepest at the back of the arm
       for (let k = 0; k < 3; k++) {
-        fore.add(new THREE.Mesh(geo('reachLace' + k, () => new THREE.CylinderGeometry(0.046 + k * 0.004, 0.064 + k * 0.01, 0.06 - k * 0.01, 24, 1, true)
-          .translate(0, -0.02 - k * 0.018, 0)), laceMaterial()));
+        const tier = new THREE.Mesh(ruffleGeometry('engage' + k, { r0: 0.037 + k * 0.002, r1: 0.056 + k * 0.009, h: 0.042 + k * 0.016, folds: 13 + k * 2, amp: 0.13, rep: 5 + k, droop: 0.35, seed: k * 1.9 }), laceMaterial(true));
+        tier.position.y = 0.012 - k * 0.012;
+        fore.add(tier);
       }
     } else {
       upper = new THREE.Mesh(sleeveGeometry('reachUpper', [[0, 0.03, 0], [0, -0.15, 0.004], [0, -0.3, 0]], 0.058, 0.06), cloth);
       fore = new THREE.Mesh(sleeveGeometry('reachFore', [[0, 0.02, 0], [0, -0.13, 0], [0, -0.25, 0]], 0.052, 0.062), cloth);
       // the shirt's lace ruffles falling from the cuff over the glove
       for (let k = 0; k < 2; k++) {
-        fore.add(new THREE.Mesh(geo('reachRuffle' + k, () => {
-          const h = 0.05 - k * 0.01;
-          const g = new THREE.CylinderGeometry(0.037 + k * 0.004, 0.046 + k * 0.009, h, 72, 3, true);
-          // fluted: gathered at the cuff, falling open in soft pleats
-          const p = g.attributes.position;
-          for (let i = 0; i < p.count; i++) {
-            const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-            const t = 0.5 - y / h, a = Math.atan2(z, x);
-            const f = 1 + 0.08 * t * Math.sin(a * 15 + k * 1.3);
-            p.setXYZ(i, x * f, y - t * 0.004 * Math.cos(a * 15 + k * 1.3), z * f);
-          }
-          g.computeVertexNormals();
-          return g.translate(0, -0.252 - k * 0.014, 0);
-        }), laceMaterial()));
+        const ruff = new THREE.Mesh(ruffleGeometry('reachRuffle' + k, { r0: 0.036 + k * 0.004, r1: 0.047 + k * 0.008, h: 0.04 - k * 0.008, folds: 15, amp: 0.1, rep: 4, droop: 0.2, seed: k * 1.3 }), laceMaterial(true));
+        ruff.position.y = -0.228 - k * 0.014;
+        fore.add(ruff);
       }
     }
     // the bend of the elbow, closing the seam between the two sleeves
     const elbow = new THREE.Mesh(geo('reachElbow' + (gown ? 'G' : ''), () => new THREE.SphereGeometry(gown ? 0.044 : 0.056, 14, 10)), cloth);
     ch.body.add(elbow);
-    const hand = new THREE.Mesh(handGeometry(gripping ? 0.85 : 0.5, s), glove);
+    const hand = new THREE.Mesh(handGeometry(gripping || gripSide === s ? 0.85 : 0.5, s), glove);
     hand.scale.setScalar(gown ? 0.84 : 0.92);
     ch.body.add(upper, fore, hand);
     const shoulder = gown ? new THREE.Vector3(s * 0.14, 1.36, -0.01) : new THREE.Vector3(s * 0.17, 1.32, 0.07);
@@ -2383,17 +2529,6 @@ export function createCharacter(opts = {}) {
     body.add(new THREE.Mesh(g.pet, petticoat));
     body.add(new THREE.Mesh(g.robings, robing));
     body.add(new THREE.Mesh(g.tucker, laceMaterial()));
-    // ribbon at the waist
-    const sash = new THREE.Mesh(geo('sash', () => {
-      const pts = [];
-      for (let i = 0; i < 64; i++) {
-        const t = (i / 64) * Math.PI * 2;
-        const p = gownPoint(t, 1.04, 0);
-        pts.push(new THREE.Vector3(p.x * 1.025, p.y, p.z * 1.025 + 0.003));
-      }
-      return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 128, 0.009, 6, true);
-    }), o.trim ? fabric(o.trim, 'satin') : m.gold);
-    body.add(sash);
     const stomacher = new THREE.Mesh(geo('stomacher-' + Math.round(seed), () => gridSurface((u, v) => {
       const y = 0.98 + v * (1.33 - 0.98);
       const half = 0.02 + 0.06 * smooth(0.98, 1.3, y);
@@ -2726,8 +2861,9 @@ export function createCharacter(opts = {}) {
         b.position.set(s * r, y, 0.012 + ((-y - 0.12) / 0.12) * 0.015);
         elbow.add(b);
       }
-      const lace = new THREE.Mesh(geo('cuffLace', () => new THREE.CylinderGeometry(0.04, 0.056, 0.05, 18, 1, true).translate(0, -0.525, 0.035)), laceMaterial());
-      lace.position.set(0, 0.26, -0.008);
+      // the shirt's ruffle falling from under the cuff over the glove
+      const lace = new THREE.Mesh(ruffleGeometry('cuffLace', { r0: 0.04, r1: 0.054, h: 0.048, folds: 15, amp: 0.11, rep: 4, droop: 0.25, seed: 0.7 }), laceMaterial(true));
+      lace.position.set(0, -0.24, 0.027);
       elbow.add(lace);
       // palm to the thigh, the thumb forward
       const hand = new THREE.Mesh(handGeometry(0.45, s), glove);
@@ -2745,28 +2881,16 @@ export function createCharacter(opts = {}) {
       const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p)), false, 'centripetal');
       const tE = 0.5;
       body.add(new THREE.Mesh(limbGeometry('gownSleeve' + s, pts, (t, a) => 0.049 - 0.006 * t + 0.0025 * Math.sin(a * 5 + t * 9) * t, 0, tE + 0.02), cloth));
-      body.add(new THREE.Mesh(limbGeometry('gownGlove' + s, pts, (t) => 0.03 - 0.009 * smooth(tE, 1, t), tE - 0.04, 1), glove));
-      // three tiers of lace falling from the elbow, longer behind
+      // the gloved forearm, straight from the elbow to the wrist
       const at = curve.getPointAt(tE), dir = curve.getTangentAt(tE);
+      const fore = new THREE.Mesh(gloveArmGeometry(0.25), glove);
+      orientHand(fore, at, new THREE.Vector3(...pts[5]).sub(at), new THREE.Vector3(s * 0.2, 1, 0.5));
+      body.add(fore);
+      // three tiers of lace falling from the elbow, longer behind
       for (let k = 0; k < 3; k++) {
-        const ruffle = new THREE.Mesh(geo('engageante' + k, () => {
-          const g = new THREE.CylinderGeometry(0.048 + k * 0.004, 0.07 + k * 0.012, 0.07 - k * 0.012, 28, 3, true);
-          const uv = g.attributes.uv;
-          for (let n = 0; n < uv.count; n++) uv.setXY(n, uv.getX(n) * 3, uv.getY(n) * 0.35);
-          const p = g.attributes.position;
-          for (let n = 0; n < p.count; n++) {
-            const a = Math.atan2(p.getZ(n), p.getX(n));
-            const low = smooth(0.0, -0.035, p.getY(n));
-            const w = 1 + 0.1 * Math.sin(a * 13) * low;
-            p.setX(n, p.getX(n) * w);
-            p.setZ(n, p.getZ(n) * w);
-            p.setY(n, p.getY(n) - low * 0.03 * Math.max(0, -Math.sin(a)));
-          }
-          g.translate(0, -(0.035 - k * 0.006), 0);
-          g.computeVertexNormals();
-          return g;
-        }), laceMaterial());
-        ruffle.position.copy(at).addScaledVector(dir, 0.012 + k * 0.016);
+        const ruffle = new THREE.Mesh(ruffleGeometry('engageF' + k, { r0: 0.047 + k * 0.003, r1: 0.062 + k * 0.01, h: 0.045 + k * 0.016,
+          folds: 13 + k * 2, amp: 0.13, rep: 5 + k, droop: 0.35, seed: k * 1.9 + 0.4 }), laceMaterial(true));
+        ruffle.position.copy(at).addScaledVector(dir, 0.008 + k * 0.014);
         ruffle.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir.clone().add(new THREE.Vector3(0, -0.6, -0.25)).normalize());
         body.add(ruffle);
       }

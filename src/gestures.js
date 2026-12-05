@@ -107,20 +107,45 @@ const TALK = {
     ],
   },
 };
+// a goblet held by the stem in the left hand, before the waist: the fingers
+// wrap round it from the side, thumb uppermost, the palm toward the body
+const HOLD = {
+  gown: P(V(0.085, 1.03, 0.2), V(0.8, -0.3, -0.6), V(-0.68, -0.22, 0.68), V(0.7, 0, 0.7)),
+  robe: P(V(0.1, 1.06, 0.27), V(0.8, -0.3, -0.6), V(-0.68, -0.22, 0.68), V(0.7, 0, 0.7)),
+};
 const OUT = V(-1, 0, 0);
+const _box = new THREE.Box3();
 const ease = (x) => x * x * (3 - 2 * x);
 
 export function talkingHands(npc) {
   const ch = npc.char, o = ch.opts;
-  const arms = reachingArms(ch, { white: o.gloves === 'white' || (o.mask === 'bauta' && o.headwear === 'tricorn') });
+  const goblet = ch.body.children.find((c) => c.userData.goblet);
+  const arms = reachingArms(ch, { white: o.gloves === 'white' || (o.mask === 'bauta' && o.headwear === 'tricorn'), gripSide: goblet ? 1 : 0 });
   for (const a of arms) for (const k of ['upper', 'fore', 'elbow', 'hand']) a[k].traverse((m) => { m.userData.inMirror = true; });
-  const set = TALK[o.build === 'gown' ? 'gown' : 'robe'];
+  const kind = o.build === 'gown' ? 'gown' : 'robe';
+  const base = TALK[kind];
+  // the left hand keeps the rest it was given; with a goblet, it holds it
+  const set = goblet ? { ...base, rest: [base.rest[0], HOLD[kind]] } : base;
   const clone = (p) => P(p.at.clone(), p.pole.clone(), p.dir.clone(), p.up.clone());
   // the gesture the hand is moving toward, and where it has got to
   const cur = clone(set.talk[0]), out = clone(set.rest[0]);
   let w = 0, lift = 0, last = null, next = 0, pose = set.talk[0], seed = npc.phase * 7.13;
   const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
   for (let i = 0; i < 2; i++) reachArm(arms[i], set.rest[i].at, set.rest[i].pole, set.rest[i].dir, set.rest[i].up);
+  if (goblet) {
+    // the stem a third of the way up the goblet, in the curl of the fingers
+    const hand = arms[1].hand;
+    hand.updateMatrix();
+    const grip = V(0, -0.07, -0.026).applyMatrix4(hand.matrix);
+    // (measured on its own, so its height is in the body's units)
+    const parent = goblet.parent;
+    parent.remove(goblet);
+    goblet.position.set(0, 0, 0);
+    goblet.updateMatrixWorld(true);
+    _box.setFromObject(goblet);
+    parent.add(goblet);
+    goblet.position.set(grip.x, grip.y - (_box.min.y + 0.32 * (_box.max.y - _box.min.y)), grip.z);
+  }
   return {
     update(t) {
       const dt = last === null ? 0 : Math.min(0.1, Math.max(0, t - last));
