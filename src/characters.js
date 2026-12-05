@@ -2074,9 +2074,9 @@ function fabric(color, kind = 'velvet') {
       // wool is matte: a faint, broad sheen; velvet and satin a strong rim
       // wool's loose fibres catch the light at a glancing angle, greyer than
       // the dyed cloth
-      sheen: kind === 'wool' ? 0.7 : 1,
+      sheen: kind === 'wool' ? 0.7 : kind === 'satin' ? 0.5 : 1,
       sheenColor: wool ? c.clone().lerp(new THREE.Color(0x77727c), 0.4) : sheen,
-      sheenRoughness: kind === 'satin' ? 0.3 : kind === 'wool' ? 0.85 : 0.32,
+      sheenRoughness: kind === 'satin' ? 0.5 : kind === 'wool' ? 0.85 : 0.32,
       envMapIntensity: kind === 'satin' ? 0.32 : kind === 'wool' ? 0.3 : 0.45,
     });
     // silk: its long floats throw a highlight drawn out along the threads,
@@ -2100,7 +2100,8 @@ function fabric(color, kind = 'velvet') {
           .replace('#include <common>', `#include <common>
             uniform vec2 uCrease;
             uniform sampler2D uCreaseMap;`)
-          .replace('#include <normal_fragment_maps>', CREASE_CHUNK);
+          .replace('#include <normal_fragment_maps>', CREASE_CHUNK)
+          .replace('#include <roughnessmap_fragment>', SPECULAR_AA);
       };
       mat.customProgramCacheKey = () => 'crease';
     }
@@ -2109,11 +2110,31 @@ function fabric(color, kind = 'velvet') {
   });
 }
 
+// Geometric specular anti-aliasing (after Kaplanyan and Hoffman): where the
+// surface turns faster than a pixel can hold, as along the crest of a sharp
+// fold, the gloss is roughened by the spread of normals under the pixel, so
+// that the crest shows a soft line of light and not a hairline that crawls.
+const SPECULAR_AA = `#include <roughnessmap_fragment>
+  {
+    vec3 gN = normalize( vNormal );
+    vec3 ndx = dFdx( gN ), ndy = dFdy( gN );
+    float spread = min( 2.0 * 0.25 * ( dot( ndx, ndx ) + dot( ndy, ndy ) ), 0.3 );
+    roughnessFactor = sqrt( min( 1.0, roughnessFactor * roughnessFactor + spread ) );
+  }`;
+
 const CREASE_CHUNK = THREE.ShaderChunk.normal_fragment_maps.replace(
   'mapN.xy *= normalScale;',
   `mapN.xy *= normalScale;
   mapN.xy += ( texture2D( uCreaseMap, vNormalMapUv * uCrease.x ).xy * 2.0 - 1.0 ) * uCrease.y;`,
-);
+) + `
+  // Where a fold turns away, the smoothed normal of its lip can face away
+  // from the eye on a face still turned toward it: the silk's sheen and
+  // Fresnel gloss, at their grazing maximum there, would draw a hairline of
+  // light along every fold. Turn it back to just short of edge-on.
+  {
+    vec3 vEye = normalize( vViewPosition );
+    normal = normalize( normal + vEye * max( 0.0, 0.22 - dot( normal, vEye ) ) );
+  }`;
 
 // A material's copy that keeps its shader hooks, which clone() drops.
 function cloneMat(mat) {

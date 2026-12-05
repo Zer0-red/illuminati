@@ -33,7 +33,7 @@ const PARAMS = {
 const BAKES = { gown: 'gown_walk.bin', robe: 'robe_walk.bin', coat: 'coat_walk.bin' };
 const bakes = {};
 // how far (in the bake's columns round the body) each stride is softened
-const BLUR = { robe: 2.5 };
+const BLUR = { robe: 2.5, gown: 2.5 };
 
 function bake(build) {
   const file = BAKES[build];
@@ -49,9 +49,9 @@ function bake(build) {
       const NA = dv.getUint32(4, true), NV = dv.getUint32(8, true), F = dv.getUint32(12, true);
       const q = new Int16Array(buf, 16, NA * NV * F * 3);
       const data = new Uint16Array(NA * NV * F * 4);
-      // A draped cloak's folds are deeper and closer than anything the
-      // proxy's knees push through: its stride is softened round the body,
-      // so that no two of the cloak's folds are carried across each other.
+      // A draped cloak's or gown's folds are deeper and closer than anything
+      // the proxy's knees push through: its stride is softened round the
+      // body, so that no two of the folds are carried across each other.
       const sig = BLUR[build] || 0;
       const ker = [];
       if (sig) for (let d = -Math.ceil(sig * 2.5); d <= Math.ceil(sig * 2.5); d++) ker.push([d, Math.exp(-0.5 * (d / sig) ** 2)]);
