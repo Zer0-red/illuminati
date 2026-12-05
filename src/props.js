@@ -3624,9 +3624,10 @@ function wheelDoorsGeometry() {
       const rx = s * 0.09;
       const rose = new THREE.LatheGeometry([[0, 0], [0.012, 0], [0.03, 0.008], [0.06, 0.015], [0.075, 0.025], [0.07, 0.035], [0, 0.035]].map(([r, h]) => new THREE.Vector2(r, h)), 20);
       rose.rotateX(Math.PI / 2);
-      put(gilt, rose, rx, 0.94 + 0.2, z0 + T);
+      // (above the Ledger's pedestal, which stands before the doors)
+      put(gilt, rose, rx, 1.46, z0 + T);
       const ring = new THREE.TorusGeometry(0.085, 0.012, 8, 28);
-      put(gilt, ring, rx, 0.94 + 0.2 - 0.085, z0 + T + 0.045);
+      put(gilt, ring, rx, 1.46 - 0.085, z0 + T + 0.045);
       // the tithe slot: a brass plate on the right leaf's lock rail, lettered DECIMA
       if (s > 0) {
         put(brass, rb(0.3, 0.1, 0.012, 0.004), cx + 0.03, (lock[0] + lock[1]) / 2, z0 + T + 0.006);
