@@ -2128,6 +2128,70 @@ function laceTexture() {
 // Mip-mapping averages the open net toward nothing in the distance, so the
 // coverage is lifted with the mip level: the lace keeps its density instead
 // of breaking up into dots.
+// A shell cameo on the choker: a lady's head in profile carved in the white
+// layer, standing in low relief on the brown sardonyx beneath (thinning to
+// translucence at its edges), in a gold bezel.
+function cameoTexture() {
+  return cached(matCache, 'cameoTex', () => {
+    const S = 256;
+    const mk = () => { const c = document.createElement('canvas'); c.width = c.height = S; return [c, c.getContext('2d')]; };
+    // a lady's head facing left, a ribbon in her dressed hair, a little of
+    // the bust: a smooth closed curve through the outline's points
+    const OUT = [[100, 36], [92, 56], [89, 74], [93, 84], [80, 98], [73, 106], [84, 111], [83, 116], [89, 120], [85, 125], [91, 131],
+      [87, 141], [98, 150], [111, 160], [113, 186], [98, 208], [90, 236], [178, 236], [173, 206], [168, 178], [176, 160], [196, 146],
+      [214, 122], [214, 94], [198, 66], [170, 40], [132, 28]];
+    const profile = (x) => {
+      x.beginPath();
+      const n = OUT.length, mid = (i) => [(OUT[i % n][0] + OUT[(i + 1) % n][0]) / 2, (OUT[i % n][1] + OUT[(i + 1) % n][1]) / 2];
+      x.moveTo(...mid(0));
+      for (let i = 1; i <= n; i++) x.quadraticCurveTo(OUT[i % n][0], OUT[i % n][1], ...mid(i));
+      x.closePath();
+    };
+    const [cc, c] = mk();
+    const g = c.createRadialGradient(118, 110, 10, 128, 128, 150);
+    g.addColorStop(0, '#8a4632'); g.addColorStop(1, '#4a2018');
+    c.fillStyle = g; c.fillRect(0, 0, S, S);
+    // the white layer, thinning toward its edges
+    c.filter = 'blur(3px)'; c.fillStyle = 'rgba(236,226,212,0.55)'; profile(c); c.fill();
+    c.filter = 'blur(1px)'; c.fillStyle = '#f2ebe0'; c.save(); c.translate(128, 128); c.scale(0.95, 0.96); c.translate(-128, -128); profile(c); c.fill(); c.restore();
+    c.filter = 'none';
+    // the hair dressed up into a knot, cut in fine lines
+    c.strokeStyle = 'rgba(140,110,92,0.5)'; c.lineWidth = 1.3;
+    for (let k = 0; k < 8; k++) { c.beginPath(); c.arc(184, 100, 8 + k * 3.4, Math.PI * 0.75, Math.PI * 1.95); c.stroke(); }
+    for (let k = 0; k < 5; k++) { c.beginPath(); c.moveTo(108 + k * 12, 40 + k * 2); c.quadraticCurveTo(130 + k * 10, 60, 150 + k * 6, 92 + k * 6); c.stroke(); }
+    // the eye, the ear, the ribbon through the hair
+    c.lineWidth = 1.6; c.beginPath(); c.moveTo(94, 87); c.quadraticCurveTo(100, 84, 104, 88); c.stroke();
+    c.beginPath(); c.arc(140, 112, 6, -1.2, 1.9); c.stroke();
+    c.lineWidth = 2.2; c.beginPath(); c.moveTo(118, 34); c.quadraticCurveTo(160, 60, 206, 74); c.stroke();
+    const [hc, h] = mk();
+    h.fillStyle = '#000'; h.fillRect(0, 0, S, S);
+    h.filter = 'blur(6px)'; h.fillStyle = '#a0a0a0'; profile(h); h.fill();
+    h.filter = 'blur(2px)'; h.fillStyle = '#ffffff'; h.save(); h.translate(132, 128); h.scale(0.8, 0.84); h.translate(-132, -128); profile(h); h.fill(); h.restore();
+    h.filter = 'none';
+    const map = new THREE.CanvasTexture(cc); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4;
+    const bump = new THREE.CanvasTexture(hc);
+    return { map, bump };
+  });
+}
+function cameoBrooch(gold) {
+  const grp = new THREE.Group();
+  const { map, bump } = cameoTexture();
+  const face = new THREE.Mesh(geo('cameoFace', () => {
+    const rx = 0.0082, ry = 0.0105, d = 0.0022;
+    const g = gridSurface((u, v) => {
+      const a = u * Math.PI * 2;
+      return new THREE.Vector3(-Math.cos(a) * rx * v, Math.sin(a) * ry * v, d * Math.sqrt(Math.max(0, 1 - v * v)));
+    }, 32, 8, { uvFn: (u, v) => [0.5 - 0.5 * v * Math.cos(u * Math.PI * 2), 0.5 + 0.5 * v * Math.sin(u * Math.PI * 2)] });
+    return g;
+  }), cached(matCache, 'cameo2', () => new THREE.MeshPhysicalMaterial({
+    map, bumpMap: bump, bumpScale: 3, roughness: 0.38, clearcoat: 0.6, clearcoatRoughness: 0.25, sheen: 0.3, sheenColor: new THREE.Color(0xffffff),
+  })));
+  grp.add(face);
+  const bezel = new THREE.Mesh(geo('cameoBezel', () => new THREE.TorusGeometry(1, 0.11, 8, 40).scale(0.0089, 0.0112, 0.012)), gold);
+  grp.add(bezel);
+  return grp;
+}
+
 function laceMaterial(hang = false) {
   return cached(matCache, 'lace' + (hang ? '-hang' : ''), () => {
     const m = new THREE.MeshPhysicalMaterial({
@@ -2614,23 +2678,34 @@ export function createCharacter(opts = {}) {
     if (H) {
       // round the sculpted throat, a little above its base
       const ring = neckRing(H, 1.485);
-      choker.geometry = geo('chokerH', () => {
+      // a flat velvet ribbon, a centimetre and a half deep, lying on the
+      // skin: its section a thin rounded slab
+      choker.geometry = geo('chokerH2', () => {
         const pts = [];
         for (let k = 0; k < ring.n; k++) {
           const a = (k / ring.n) * Math.PI * 2;
-          const r = ring.r[k] + 0.0035;
+          const r = ring.r[k] + 0.0008;
           pts.push(new THREE.Vector3(ring.cx + Math.sin(a) * r, 0, ring.cz + Math.cos(a) * r));
         }
-        return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 96, 0.006, 8, true).scale(1, 1.4, 1);
+        const curve = new THREE.CatmullRomCurve3(pts, true);
+        const g = gridSurface((u, v) => {
+          const p = curve.getPointAt(u % 1);
+          const n = new THREE.Vector3(p.x - ring.cx, 0, p.z - ring.cz).normalize();
+          const f = v * Math.PI * 2, c = Math.cos(f), sn = Math.sin(f);
+          const dr = 0.0011 * (1 + Math.sign(c) * Math.pow(Math.abs(c), 0.3));
+          const dy = 0.0075 * Math.sign(sn) * Math.pow(Math.abs(sn), 0.3);
+          return p.clone().addScaledVector(n, dr).add(new THREE.Vector3(0, dy, 0));
+        }, 144, 16, { uvScale: [10, 1] });
+        return g;
       });
       choker.position.set(0, 1.485, 0);
     }
     body.add(choker);
-    const cameo = new THREE.Mesh(geo('cameo', () => new THREE.SphereGeometry(0.011, 14, 10).scale(0.8, 1, 0.35)), cached(matCache, 'cameo', () => new THREE.MeshPhysicalMaterial({ color: 0xf0e4d6, roughness: 0.3, clearcoat: 1 })));
+    const cameo = cameoBrooch(m.gold);
     cameo.position.set(0, 1.518, 0.052);
     if (H) {
       const ring = neckRing(H, 1.485);
-      cameo.position.set(ring.cx, 1.482, ring.cz + ring.r[0] + 0.009);
+      cameo.position.set(ring.cx, 1.485, ring.cz + ring.r[0] + 0.0045);
     }
     body.add(cameo);
   } else if (o.build === 'coat') {

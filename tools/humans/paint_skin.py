@@ -206,7 +206,7 @@ def paint(key):
     tint(0.22 * spots, [0.85, 0.72, 0.65])
     # the lips a cool rose rather than coral, deepest toward the parting and
     # paling at the border, the vermilion edge catching a lighter rim
-    lipc = [0.54, 0.19, 0.26] if female else [0.76, 0.46, 0.48]
+    lipc = [0.47, 0.2, 0.23] if female else [0.72, 0.46, 0.47]
     inner = 1 - smooth(0.0, 0.7, e)
     tint(lips, lipc)
     tint(0.25 * lips * inner, [0.85, 0.75, 0.78])
@@ -241,7 +241,7 @@ def paint(key):
     # --- roughness ---------------------------------------------------------
     rough = 0.5 + 0.05 * neck + 0.1 * scalp
     tzone = gauss(x / 0.035, (y - 0.06) / 0.03) * front + nose
-    rough = rough - 0.1 * np.clip(tzone, 0, 1) - 0.05 * cheeks - 0.18 * lips + 0.06 * cavity - 0.03 * ridge
+    rough = rough - 0.1 * np.clip(tzone, 0, 1) - 0.05 * cheeks - 0.12 * lips + 0.06 * cavity - 0.03 * ridge
     rough += 0.04 * blotch
     # the lines on the lips dull them; the middle of the lower lip is wet
     rough += 0.2 * lines * keep
