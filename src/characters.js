@@ -3532,6 +3532,97 @@ function bake(group, keep) {
   }
 }
 
+// Eyes that look at something. The two balls stay baked into the head as one
+// mesh; a material of the character's own turns each about its centre in the
+// vertex shader. With a point to watch (ch.gaze, in world space) each eye
+// finds it on its own, so near things draw them together, and they flick
+// between the other's eyes and mouth; with nothing to watch they wander, a
+// fixation every second or three. Either way they move as eyes do, in quick
+// jumps that settle, ahead of the head that follows them round.
+const _gInv = new THREE.Matrix4(), _gP = new THREE.Vector3(), _gM4 = new THREE.Matrix4(), _gE = new THREE.Euler(0, 0, 0, 'YXZ');
+function gazeEyes(mesh, base, centres, seed, ch, gz) {
+  const U = {
+    gazeA: { value: new THREE.Matrix3() }, gazeB: { value: new THREE.Matrix3() },
+    eyeA: { value: new THREE.Vector3().fromArray(centres[0]) }, eyeB: { value: new THREE.Vector3().fromArray(centres[1]) },
+  };
+  const mat = base.clone();
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, U);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform mat3 gazeA, gazeB;\nuniform vec3 eyeA, eyeB;')
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+        bool gzA = position.x > 0.5 * ( eyeA.x + eyeB.x );
+        mat3 gzM = gzA ? gazeA : gazeB;
+        vec3 gzC = gzA ? eyeA : eyeB;
+        objectNormal = gzM * objectNormal;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        transformed = gzC + gzM * ( transformed - gzC );
+        // the lids stay put while the ball turns under them: the upper one
+        // shades the top of the eye, the corners and the lower rim less so
+        vec3 gzN = normalize( transformed - gzC );
+        vEyeAO = ( 1.0 - 0.62 * smoothstep( -0.08, 0.4, gzN.y ) ) * ( 1.0 - 0.4 * smoothstep( 0.3, 0.72, abs( gzN.x ) ) ) * ( 1.0 - 0.25 * smoothstep( 0.12, 0.42, -gzN.y ) );`)
+      .replace('#include <common>', '#include <common>\nvarying float vEyeAO;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vEyeAO;')
+      .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= vEyeAO;')
+      .replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.rgb *= mix( 1.0, vEyeAO, 0.6 );');
+  };
+  mat.customProgramCacheKey = () => 'eyegaze';
+  mesh.material = mat;
+  const rnd = mulberry32(Math.floor(seed * 977) + 31);
+  const C = [U.eyeA.value, U.eyeB.value];
+  const mid = new THREE.Vector3().addVectors(C[0], C[1]).multiplyScalar(0.5);
+  const cur = [[0, 0], [0, 0]];
+  let last = -1, timer = 0, offY = 0, offP = 0, wY = 0, wP = -0.05, watching = false;
+  mesh.onBeforeRender = () => {
+    const now = performance.now() / 1000;
+    const first = last < 0, dt = first ? 0 : Math.min(0.1, Math.max(0, now - last));
+    last = now;
+    // where is the thing to look at, as the head sees it
+    let has = false;
+    if (ch.gaze) {
+      _gInv.copy(mesh.matrixWorld).invert();
+      _gP.copy(ch.gaze).applyMatrix4(_gInv).sub(mid);
+      // out of the eyes' reach behind the shoulder, the head must do it
+      has = _gP.z > 0.05 && Math.abs(Math.atan2(_gP.x, _gP.z)) < 1.0;
+    }
+    if (has !== watching) { watching = has; timer = 0; }
+    timer -= dt;
+    if (timer <= 0) {
+      if (has) {
+        // about the face: one eye, the other, now and then the mouth
+        const d = Math.max(0.5, _gP.length()), k = rnd();
+        offY = (k < 0.42 ? 0.032 : k < 0.84 ? -0.032 : 0) / d;
+        offP = (k < 0.84 ? 0.004 : -0.07) / d + (rnd() - 0.5) * 0.006;
+        timer = 0.35 + rnd() * 1.3;
+      } else {
+        // an idle look about, mostly near ahead and a little down
+        const back = rnd() < 0.3;
+        wY = back ? (rnd() - 0.5) * 0.08 : (rnd() - 0.5) * 0.7;
+        wP = back ? -0.04 : -0.16 + rnd() * 0.2;
+        offY = offP = 0;
+        timer = 0.8 + rnd() * 2.6;
+      }
+    }
+    if (!has) _gP.set(Math.sin(wY) * Math.cos(wP), Math.sin(wP), Math.cos(wY) * Math.cos(wP)).multiplyScalar(1.6);
+    // a saccade covers its arc in a few hundredths of a second
+    const a = first ? 1 : 1 - Math.exp(-dt * 32);
+    let pitch = 0;
+    for (let i = 0; i < 2; i++) {
+      const x = _gP.x + mid.x - C[i].x, y = _gP.y + mid.y - C[i].y, z = _gP.z + mid.z - C[i].z;
+      const yaw = THREE.MathUtils.clamp(Math.atan2(x, z) + offY, -0.55, 0.55);
+      const p = THREE.MathUtils.clamp(Math.atan2(y, Math.hypot(x, z)) + offP, -0.42, 0.3);
+      cur[i][0] += (yaw - cur[i][0]) * a;
+      cur[i][1] += (p - cur[i][1]) * a;
+      _gE.set(-cur[i][1], cur[i][0], 0);
+      _gM4.makeRotationFromEuler(_gE);
+      (i ? U.gazeB : U.gazeA).value.setFromMatrix4(_gM4);
+      pitch += cur[i][1] * 0.5;
+    }
+    gz.pitch = pitch;
+  };
+}
+
 const HALF_MASKS = new Set(['colombina', 'feather', 'silver']);
 let seedCounter = 0;
 
@@ -4259,12 +4350,14 @@ export function createCharacter(opts = {}) {
 
   // Eyes glinting in the dark behind the mask openings
   const lids = [];
+  let eyeMat = null;
+  const gz = { pitch: 0 };
   const lidMat = cached(matCache, 'lid-' + o.skin, () => new THREE.MeshStandardMaterial({
     color: new THREE.Color(o.skin ?? 0xd8b8a0).multiplyScalar(0.78), roughness: 0.55,
   }));
   if (o.mask !== 'sleeper') {
     const iris = Math.round((seed - 0.4) / 1.7) % IRISES.length;
-    const eyeMat = cached(matCache, 'eye-' + iris, () => new THREE.MeshPhysicalMaterial({
+    eyeMat = cached(matCache, 'eye-' + iris, () => new THREE.MeshPhysicalMaterial({
       map: eyeTexture(IRISES[iris]), roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 0.8,
     }));
     for (const side of [-1, 1]) {
@@ -4282,7 +4375,8 @@ export function createCharacter(opts = {}) {
         lid.position.copy(eye.position);
         lid.scale.copy(eye.scale);
         lid.onBeforeRender = () => {
-          const c = blinkClosure(performance.now() / 1000, seed);
+          // the upper lid rides down with a lowered gaze
+          const c = Math.max(blinkClosure(performance.now() / 1000, seed), THREE.MathUtils.clamp(0.07 - gz.pitch * 0.9, 0, 0.34));
           lid.rotation.x = -1.35 * (1 - c);
           lid.updateMatrixWorld();
         };
@@ -4473,6 +4567,11 @@ export function createCharacter(opts = {}) {
     }
   }
   bake(head, new Set([wig, ...lids].filter(Boolean)));
+  const ch = { root, body, head, arms, legs, mask, sway, blob, jaw: null, opts: o, gaze: null, dims: { thigh: THIGH, shin: SHIN, ankle: ANKLE } };
+  if (H && eyeMat) {
+    const eyes = head.children.find((c) => c.isMesh && c.material === eyeMat);
+    if (eyes) gazeEyes(eyes, eyeMat, H.info.eyes, seed, ch, gz);
+  }
   for (const limb of [...arms, ...legs]) {
     const { elbow, knee, ankle } = limb.userData;
     bake(limb, new Set([elbow || knee].filter(Boolean)));
@@ -4505,5 +4604,6 @@ export function createCharacter(opts = {}) {
     human.castShadow = true;
   }
   const speaks = !!jaw && (HALF_MASKS.has(o.mask) || o.mask === 'none');
-  return { root, body, head, arms, legs, mask, sway, blob, jaw: speaks ? jaw : null, opts: o, dims: { thigh: THIGH, shin: SHIN, ankle: ANKLE } };
+  ch.jaw = speaks ? jaw : null;
+  return ch;
 }

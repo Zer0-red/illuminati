@@ -609,6 +609,8 @@ class Game {
     if (npc) {
       npc.talking = true;
       npc.lookTarget = this.player.pos;
+      // and you look them in the eye
+      this.player.char.gaze = npc.char.head.getWorldPosition(new THREE.Vector3());
       this.rig.focus = this.focusPoint(npc);
       // for someone lying down, the way their head points
       this.rig.lookDown = npc.lying ? new THREE.Vector3(0, 1, 0).applyQuaternion(npc.char.root.quaternion).setY(0).normalize() : null;
@@ -661,6 +663,7 @@ class Game {
       npc.talking = false;
       npc.lookTarget = null;
     }
+    this.player.char.gaze = null;
     this.dlg = null;
     this.rig.focus = null;
     this.ui.show('dialogue', false);

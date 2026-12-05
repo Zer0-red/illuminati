@@ -166,6 +166,8 @@ function stage(opts, env) {
   const hat = sitter(opts).headwear === 'tricorn';
   camera.position.set(0, gown ? 1.5 : 1.56, gown ? 2.6 : 2.5);
   camera.lookAt(0, gown ? 1.45 : hat ? 1.52 : 1.5, 0);
+  // the sitter's eyes on the painter, and so on whoever stands before it
+  char.gaze = camera.position.clone();
   return { scene, camera };
 }
 

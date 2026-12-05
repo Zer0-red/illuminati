@@ -522,6 +522,8 @@ export class NPCManager {
     const player = game.player;
     const ppos = player.pos;
     const pHead = player.headPos();
+    // the player's own face, for the guests' eyes to meet
+    const pEyes = player.char.head.getWorldPosition(this._pEyes || (this._pEyes = new THREE.Vector3()));
     const visible = game.visibleRooms;
 
     for (const cl of this.clusters) {
@@ -543,19 +545,31 @@ export class NPCManager {
         n.char.body.rotation.x = Math.sin(t * Math.PI * 2 * (72 / 60) / 3 + n.phase) * (n.play ? n.play.sway : 0.06);
       }
       if (n.play) n.play.update(t);
+      // the eyes go first: to you when you talk or pass close, otherwise to
+      // whoever holds the floor (the speaker to one listener after another)
+      let eyesOn = null;
+      const cl = n.cluster;
+      if (cl && cl.members.length > 1) {
+        const sp = cl.members[cl.speaker];
+        const who = sp !== n ? sp : cl.members[(cl.speaker + 1 + (Math.floor(t / 2.7 + n.phase) % (cl.members.length - 1))) % cl.members.length];
+        if (who && !who.hidden) eyesOn = who.char.head.getWorldPosition(n.gazeAt || (n.gazeAt = new THREE.Vector3()));
+      }
       if (n.talking && n.lookTarget) {
         n.facing = dampAngle(n.facing, Math.atan2(n.lookTarget.x - n.pos.x, n.lookTarget.z - n.pos.z), 3, dt);
         n.sync();
         n.trackHead(dt, null);
+        eyesOn = pEyes;
       } else if (n.watcher) {
         const d = n.pos.distanceTo(ppos);
         const range = 3.5 + game.state.suspicion * 0.05;
         n.trackHead(dt, d < range ? ppos : null, 1.3);
+        if (d < range) eyesOn = pEyes;
         if (!n.talking && n.facing !== n.baseFacing) {
           n.facing = dampAngle(n.facing, n.baseFacing, 1.2, dt);
           n.sync();
         }
       }
+      n.char.gaze = eyesOn;
     }
 
     // dancers: couples in hold, turning a full circle every two bars while
@@ -599,6 +613,8 @@ export class NPCManager {
           clothWalk(n.char, beats * Math.PI + sgn * Math.PI / 2, 0.5);
         }
         holdHands(p, rise);
+        p.a.char.gaze = p.b.char.head.getWorldPosition(p.a.gazeAt || (p.a.gazeAt = new THREE.Vector3()));
+        p.b.char.gaze = p.a.char.head.getWorldPosition(p.b.gazeAt || (p.b.gazeAt = new THREE.Vector3()));
         p.a.dancing = p.b.dancing = true;
       }
     }
@@ -612,6 +628,7 @@ export class NPCManager {
         n.speed = 0;
         this.idleSway(n, t, dt);
         n.trackHead(dt, n.pos.distanceTo(ppos) < 4 ? ppos : null);
+        n.char.gaze = n.pos.distanceTo(ppos) < 4 ? pEyes : null;
         if (s.wait <= 0) {
           const R = ROOMS[s.room];
           s.target = { x: R.x0 + 2 + this.rand() * (R.x1 - R.x0 - 4), z: R.z0 + 2 + this.rand() * (R.z1 - R.z0 - 4) };
@@ -625,6 +642,7 @@ export class NPCManager {
         }
         this.animateWalk(n, dt);
         n.trackHead(dt, null);
+        n.char.gaze = null;
       }
       n.sync();
     }
