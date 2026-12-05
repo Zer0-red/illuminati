@@ -1604,24 +1604,30 @@ function fabric(color, kind = 'velvet') {
     const c = new THREE.Color(color);
     const sheen = c.clone().lerp(new THREE.Color(0xffffff), kind === 'satin' ? 0.22 : 0.16);
     const brocade = kind === 'brocade';
-    const map = kind === 'velvet' ? texView('velour_velvet', 'grey', 3) : brocade ? texView('quatrefoil_jacquard_fabric', 'pattern', 2.5) : texView('rough_linen', 'grey', 4);
+    // (satin is smooth: no weave in its colour, only a whisper in its relief)
+    const map = kind === 'velvet' ? texView('velour_velvet', 'grey', 3) : brocade ? texView('quatrefoil_jacquard_fabric', 'pattern', 2.5) : kind === 'satin' ? null : texView('rough_linen', 'grey', 4);
     const normalMap = kind === 'velvet' ? texView('velour_velvet', 'nor', 3) : brocade ? texView('quatrefoil_jacquard_fabric', 'nor', 2.5) : texView('rough_linen', 'nor', 4);
     const mat = new THREE.MeshPhysicalMaterial({
       color: c.clone().multiplyScalar(map ? (brocade ? 1.9 : 1.25) : 1),
       map,
       normalMap,
-      roughness: kind === 'satin' ? 0.5 : brocade ? 0.5 : kind === 'wool' ? 0.8 : 0.72,
+      roughness: kind === 'satin' ? 0.4 : brocade ? 0.48 : kind === 'wool' ? 0.8 : 0.72,
       // wool is matte: a faint, broad sheen; velvet and satin a strong rim
       sheen: kind === 'wool' ? 0.3 : 1,
       sheenColor: sheen,
       sheenRoughness: kind === 'satin' ? 0.3 : kind === 'wool' ? 0.75 : 0.32,
       envMapIntensity: kind === 'satin' ? 0.5 : kind === 'wool' ? 0.3 : 0.45,
     });
+    // silk: its long floats throw a highlight drawn out along the threads
+    if (kind === 'satin' || brocade) {
+      mat.anisotropy = kind === 'satin' ? 0.6 : 0.35;
+      mat.specularIntensity = kind === 'satin' ? 0.8 : 0.6;
+    }
     if (normalMap) {
-      mat.normalScale.setScalar(kind === 'velvet' ? 0.6 : 0.4);
+      mat.normalScale.setScalar(kind === 'velvet' ? 0.6 : kind === 'satin' ? 0.18 : 0.4);
       // the creases, a tile to each unit of the garments' UVs whatever the
       // weave's repeat; heavier cloth folds deeper and rounder
-      const uCrease = { value: new THREE.Vector2(1 / normalMap.repeat.x, kind === 'satin' ? 0.75 : kind === 'wool' ? 0.6 : brocade ? 0.5 : 0.85) };
+      const uCrease = { value: new THREE.Vector2(1 / normalMap.repeat.x, kind === 'satin' ? 0.5 : kind === 'wool' ? 0.6 : brocade ? 0.45 : 0.85) };
       const uCreaseMap = { value: creaseNormal() };
       mat.onBeforeCompile = (sh) => {
         Object.assign(sh.uniforms, { uCrease, uCreaseMap });
@@ -1678,12 +1684,17 @@ export function withSkinScatter(mat) {
 // over them; a second, tighter specular lobe for the skin's oil; and light
 // scattered under the skin, which wraps past the terminator (red furthest)
 // and shines through where the flesh is thin, the ears and the nostrils.
-const HSKIN_LIGHT = 'float gSkinThin = 0.2;\n' + THREE.ShaderChunk.lights_physical_pars_fragment.replace(
+// Light scatters further through skin in red than in blue: the diffuse
+// takes the fine relief (pores, creases) mostly in blue, the red seeing a
+// softer surface, and the shading wraps past the terminator most in red.
+const HSKIN_LIGHT = 'float gSkinThin = 0.2;\nvec3 gSkinGeo = vec3( 0.0, 0.0, 1.0 );\n' + THREE.ShaderChunk.lights_physical_pars_fragment.replace(
   'reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F );',
   `{
-    float ndl = dot( geometryNormal, directLight.direction );
+    vec3 L = directLight.direction;
+    vec3 ndl = vec3( dot( normalize( mix( geometryNormal, gSkinGeo, 0.7 ) ), L ),
+      dot( normalize( mix( geometryNormal, gSkinGeo, 0.35 ) ), L ), dot( geometryNormal, L ) );
     vec3 w = vec3( 0.5, 0.2, 0.12 ) * ( 0.7 + 0.6 * gSkinThin );
-    vec3 wrapped = saturate( ( vec3( ndl ) + w ) / ( 1.0 + w ) );
+    vec3 wrapped = saturate( ( ndl + w ) / ( 1.0 + w ) );
     wrapped *= wrapped;
     reflectedLight.directDiffuse += wrapped * directLight.color * diffuseBRDF * ( 1.0 - F );
     vec3 th = normalize( directLight.direction + geometryNormal * 0.3 );
@@ -1708,7 +1719,7 @@ function humanSkin(H, color) {
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  gSkinThin = texture2D( roughnessMap, vRoughnessMapUv ).b;')
         .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace(
           'mapN.xy *= normalScale;',
-          'mapN.xy *= normalScale;\n  mapN.xy += ( texture2D( uPores, vNormalMapUv * uPore.x ).xy * 2.0 - 1.0 ) * uPore.y;'));
+          'mapN.xy *= normalScale;\n  mapN.xy += ( texture2D( uPores, vNormalMapUv * uPore.x ).xy * 2.0 - 1.0 ) * uPore.y;') + '\n  gSkinGeo = nonPerturbedNormal;');
     };
     mat.customProgramCacheKey = () => 'hskin';
     return mat;
@@ -1721,7 +1732,7 @@ function humanSkin(H, color) {
 // across the strands (Kajiya-Kay, from each lock's direction): a white
 // highlight shifted toward the tips and a second, broader one in the colour
 // of the hair, light that has passed through the strand.
-const WIG_LIGHT = THREE.ShaderChunk.lights_physical_pars_fragment.replace(
+const WIG_LIGHT = 'float gLock = 1.0;\n' + THREE.ShaderChunk.lights_physical_pars_fragment.replace(
   'reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F );',
   `reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F );
   {
@@ -1732,7 +1743,9 @@ const WIG_LIGHT = THREE.ShaderChunk.lights_physical_pars_fragment.replace(
     float s1 = pow( max( 0.0, 1.0 - t1 * t1 ), 70.0 );
     float s2 = pow( max( 0.0, 1.0 - t2 * t2 ), 18.0 );
     float wrap = saturate( dot( geometryNormal, directLight.direction ) * 0.6 + 0.4 );
-    reflectedLight.directSpecular += directLight.color * wrap * ( 0.16 * s1 + 0.22 * s2 * material.diffuseColor * 2.0 ) * uWigShine;
+    // the highlight lies on single hairs, not evenly across the lock
+    float hairs = gLock * gLock * 2.2;
+    reflectedLight.directSpecular += directLight.color * wrap * ( 0.16 * s1 * hairs + 0.22 * s2 * material.diffuseColor * 2.0 * ( 0.5 + 0.5 * hairs ) ) * uWigShine;
   }`,
 );
 function wigMaterial(H, color) {
@@ -1752,7 +1765,8 @@ function wigMaterial(H, color) {
       shader.vertexShader = 'attribute vec3 strand;\nvarying vec3 vStrand;\n' + shader.vertexShader.replace(
         '#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n  vStrand = normalMatrix * strand;');
       shader.fragmentShader = 'varying vec3 vStrand;\nuniform float uWigShine;\n' + shader.fragmentShader
-        .replace('#include <lights_physical_pars_fragment>', WIG_LIGHT);
+        .replace('#include <lights_physical_pars_fragment>', WIG_LIGHT)
+        .replace('#include <map_fragment>', '#include <map_fragment>\n  gLock = sampledDiffuseColor.r;');
     };
     mat.customProgramCacheKey = () => 'wig';
     return mat;

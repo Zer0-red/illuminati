@@ -177,7 +177,17 @@ def paint(key):
         nonlocal col
         a = amount[..., None]
         col = col * (1 - a + a * np.array(c, np.float32))
-    tint(0.5 * mott + 0.25 * blotch, [1.0, 0.86, 0.86])
+    tint(0.7 * mott + 0.4 * blotch, [1.0, 0.84, 0.84])
+    # below the neck: the breast flushed where the stays push it up, the
+    # collarbones and the points of the shoulders reddened, blue veins
+    # showing faintly through pale skin at the throat and breast
+    chest = smooth(-0.13, -0.19, y)
+    tint(0.2 * chest * gauss(x / 0.09, (y + 0.24) / 0.07), [1.0, 0.8, 0.78])
+    tint(0.3 * np.clip(ridge * 1.5, 0, 1) * smooth(-0.1, -0.16, y), [1.0, 0.8, 0.78])
+    tint(0.25 * smooth(0.1, 0.16, ax) * chest, [1.0, 0.82, 0.8])
+    vein = 1 - np.abs(2 * fbm(P, 0.03, 61, 3) - 1)
+    veins = smooth(0.9, 0.97, vein) * (neck + chest * 0.8 + 0.6 * gauss((ax - 0.06) / 0.015, (y - 0.03) / 0.03)) * (0.6 + 0.8 * mott)
+    tint(np.clip(0.22 * veins, 0, 0.3), [0.82, 0.88, 1.0])
     tint(np.clip(0.35 * cheeks * (1.6 if female else 1.0), 0, 1), [1.0, 0.7, 0.72] if female else [1.0, 0.8, 0.8])
     tint(0.3 * nose, [1.0, 0.78, 0.76])
     tint(0.45 * ears, [1.0, 0.72, 0.7])
