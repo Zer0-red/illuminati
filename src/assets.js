@@ -97,11 +97,11 @@ export async function loadAssets(onProgress = () => {}) {
       fetch(dir + key + '.json').then((r) => r.json()),
       fetch(dir + key + '_face.bin').then((r) => r.arrayBuffer()),
       tex(key + '_col.webp', true), tex(key + '_nrm.webp'), tex(key + '_rao.webp'), tex('skin_pores.webp', false, true),
-      fetch(dir + 'hair_' + key + '.bin').then((r) => r.arrayBuffer()), tex('hair_lock.webp', true, true),
-    ]).then(([bin, info, face, col, nrm, rao, pores, hair, lock]) => {
+      fetch(dir + 'hair_' + key + '.bin').then((r) => r.arrayBuffer()), tex('hair_lock.webp', true, true), tex('hair_shell.webp', true, true),
+    ]).then(([bin, info, face, col, nrm, rao, pores, hair, lock, shell]) => {
       A.humans[key] = {
         key, geometry: humanGeometry(bin), info, face: new Float32Array(face), col, nrm, rao, pores,
-        hair: hairGeometry(hair), lock,
+        hair: hairGeometry(hair), lock, shell,
       };
     }).catch((e) => console.warn('human', key, e)).finally(tick));
   }
@@ -150,13 +150,16 @@ function handPoses(buf) {
   };
 }
 
-// 'HAIR' (tools/humans/groom.py): positions, normals (int16), the strand's
-// direction (int16), UVs along and across each lock (float), shade and
-// alpha (uint8 RGBA), then the triangles.
+// 'HAIR' (tools/humans/groom.py): the counts (and from version 2, how many
+// of the indices draw the combed surface, the rest being locks); positions,
+// normals (int16), the strand's direction (int16), UVs along and across the
+// hairs (float), shade and alpha (uint8 RGBA), then the triangles.
 function hairGeometry(buf) {
-  const [magic, , nv, ni] = new Uint32Array(buf, 0, 4);
+  const [magic, version, nv, ni] = new Uint32Array(buf, 0, 4);
   if (magic !== 0x52494148) throw new Error('not a HAIR mesh');
   let o = 16;
+  const first = version >= 2 ? new Uint32Array(buf.slice(16, 20))[0] : 0;
+  if (version >= 2) o = 20;
   const take = (T, n, size) => { const a = new T(buf.slice(o, o + n * size)); o += n * size; return a; };
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(take(Float32Array, nv * 3, 4), 3));
@@ -165,6 +168,7 @@ function hairGeometry(buf) {
   g.setAttribute('uv', new THREE.BufferAttribute(take(Float32Array, nv * 2, 4), 2));
   g.setAttribute('color', new THREE.BufferAttribute(take(Uint8Array, nv * 4, 1), 4, true));
   g.setIndex(new THREE.BufferAttribute(nv < 65536 ? take(Uint16Array, ni, 2) : take(Uint32Array, ni, 4), 1));
+  if (first) { g.addGroup(0, first, 0); g.addGroup(first, ni - first, 1); } else g.addGroup(0, ni, 1);
   g.computeBoundingSphere();
   return g;
 }

@@ -1823,13 +1823,18 @@ const WIG_LIGHT = 'float gLock = 1.0;\n' + THREE.ShaderChunk.lights_physical_par
     reflectedLight.directSpecular += directLight.color * wrap * ( 0.16 * s1 * hairs + 0.22 * s2 * material.diffuseColor * 2.0 * ( 0.5 + 0.5 * hairs ) ) * uWigShine;
   }`,
 );
-function wigMaterial(H, color) {
-  return cached(matCache, 'wig-' + color, () => {
+// the combed surface (H.shell) and the locks over it (H.lock), as the wig
+// geometry's two groups draw them
+function wigMaterials(H, color) {
+  return [wigMaterial(H, color, H.shell), wigMaterial(H, color, H.lock)];
+}
+function wigMaterial(H, color, tex = H.lock) {
+  return cached(matCache, 'wig-' + color + (tex === H.lock ? '' : '-shell'), () => {
     const c = new THREE.Color(color);
     const mat = new THREE.MeshPhysicalMaterial({
-      // (the lock texture is mid-grey: lift dark hair, less so powdered)
-      color: c.clone().multiplyScalar(1.7 - 0.7 * c.getHSL({}).l), map: H.lock, vertexColors: true,
-      alphaTest: 0.45, alphaToCoverage: true, bumpMap: H.lock, bumpScale: 0.8,
+      // (the hair textures are mid-grey: lift dark hair, less so powdered)
+      color: c.clone().multiplyScalar(1.7 - 0.7 * c.getHSL({}).l), map: tex, vertexColors: true,
+      alphaTest: 0.45, alphaToCoverage: true, bumpMap: tex, bumpScale: 0.8,
       side: THREE.DoubleSide, roughness: 0.7, specularIntensity: 0.12,
       sheen: 0.12, sheenColor: c.clone().lerp(new THREE.Color(0xffffff), 0.15), sheenRoughness: 0.5, envMapIntensity: 0.2,
     });
@@ -2776,7 +2781,7 @@ export function createCharacter(opts = {}) {
     const hairMat = hairMaterial(o.hair);
     const swept = o.build === 'gown' || o.headwear === 'bun';
     if (H) {
-      wig = new THREE.Mesh(H.hair, wigMaterial(H, o.hair));
+      wig = new THREE.Mesh(H.hair, wigMaterials(H, o.hair));
       head.add(wig);
     } else {
       dress.add(new THREE.Mesh(hairGeometry(swept ? 'swept' : 'short'), hairShellMaterial(o.hair)));

@@ -121,14 +121,15 @@ class Mesh:
             self.I += [i, i + 2, i + 1, i + 1, i + 2, i + 3]
         self.n += 2 * M
 
-    def grid(self, P, N, UV, shade, alpha):
-        """A quad grid (rows, cols)."""
+    def grid(self, P, N, UV, shade, alpha, T=None):
+        """A quad grid (rows, cols); the strands run down the rows unless
+        their directions T are given."""
         ny, nx = P.shape[:2]
         base = self.n
         for j in range(ny):
             for i in range(nx):
                 self.P.append(P[j, i]); self.N.append(N[j, i])
-                tj = P[min(j + 1, ny - 1), i] - P[max(j - 1, 0), i]
+                tj = T[j, i] if T is not None else P[min(j + 1, ny - 1), i] - P[max(j - 1, 0), i]
                 self.T.append(tj / max(np.linalg.norm(tj), 1e-9))
                 self.UV.append(UV[j, i]); self.C.append((shade[j, i],) * 3 + (alpha[j, i],))
         for j in range(ny - 1):
@@ -137,13 +138,22 @@ class Mesh:
                 self.I += [a, a + nx, a + 1, a + 1, a + nx, a + nx + 1]
         self.n += ny * nx
 
-    def write(self, path):
+    def append(self, o):
+        """Another mesh's vertices and triangles after this one's."""
+        self.P += o.P; self.N += o.N; self.T += o.T; self.UV += o.UV; self.C += o.C
+        self.I += [i + self.n for i in o.I]
+        self.n += o.n
+
+    def write(self, path, first=None):
+        """'HAIR' v2: after the header, the count of indices drawn with the
+        combed-surface texture (the rest are locks)."""
         P = np.array(self.P, np.float32); N = np.array(self.N); T = np.array(self.T)
         UV = np.array(self.UV, np.float32); C = np.clip(np.array(self.C), 0, 1)
         I = np.array(self.I, np.uint32)
         nv, ni = len(P), len(I)
         with open(path, 'wb') as f:
-            f.write(struct.pack('<4I', 0x52494148, 1, nv, ni))  # 'HAIR'
+            f.write(struct.pack('<4I', 0x52494148, 2, nv, ni))  # 'HAIR'
+            f.write(struct.pack('<I', ni if first is None else first))
             f.write(P.tobytes())
             f.write((np.clip(N, -1, 1) * 32767).astype(np.int16).tobytes())
             f.write((np.clip(T, -1, 1) * 32767).astype(np.int16).tobytes())
@@ -161,7 +171,7 @@ def hairline_elev(a, style):
     # (the ear spans about 1.0 to 2.3 radians: the hair runs above it, then
     # drops behind it to the nape)
     if style == 'f':
-        pts = [(0, 0.44), (0.5, 0.39), (0.9, 0.29), (1.15, 0.22), (1.55, 0.18), (1.85, 0.1), (2.05, -0.45), (2.35, -0.85), (2.8, -1.0), (np.pi, -1.02)]
+        pts = [(0, 0.44), (0.5, 0.39), (0.9, 0.27), (1.08, 0.14), (1.2, 0.04), (1.3, 0.08), (1.45, 0.17), (1.85, 0.1), (2.05, -0.45), (2.35, -0.85), (2.8, -1.0), (np.pi, -1.02)]
     else:
         pts = [(0, 0.42), (0.5, 0.37), (0.9, 0.27), (1.15, 0.2), (1.55, 0.16), (1.85, 0.08), (2.05, -0.45), (2.35, -0.83), (2.8, -0.98), (np.pi, -1.0)]
     xs, ys = zip(*pts)
@@ -197,6 +207,91 @@ def trace(skull, d0, flow, steps, step, lift_fn, jitter, rs):
 STEP = 0.011
 
 
+def combed(skull, key, C, G, flow, lift, N=360, M=48, NT=16):
+    """The hair as one combed surface: a strand traced from every point of
+    the hairline to where the hair is gathered, neighbouring strands joined
+    into a sheet. Its texture runs along the strands (u, a tile to 6 cm) and
+    repeats NT times round the hairline (v); the sheet rises off the scalp as
+    the hair over it thickens, ridged where the comb parted it."""
+    ms = Mesh()
+    rs = np.random.default_rng(21)
+    end = skull.point(G, 0.0)
+    # roots spaced evenly along the hairline itself (it drops steeply behind
+    # the ears), not by angle round the head
+    af = np.linspace(-np.pi, np.pi, 4001)
+    hp = skull.point(from_angles(af, hairline_elev(af, key) - 0.03))
+    al = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(hp, axis=0), axis=1))])
+    roots = np.interp((np.arange(N) + 0.5) / N * al[-1], al, af)
+    lines = []
+    for i in range(N):
+        ai = roots[i]
+        d0 = from_angles(np.array(ai), np.array(hairline_elev(ai, key) - 0.03))
+        pts, dirs, _ = trace(skull, d0, flow, 90, STEP * 0.5, lambda s_, d_: 0.0, 0.0, rs)
+        # run the last of the way into the gathering point
+        pts = np.vstack([pts, end]); dirs = np.vstack([dirs, G])
+        sl = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))])
+        lines.append((ai, dirs, sl))
+    t = np.linspace(0, 1, M)
+    P = np.zeros((M, N + 1, 3)); D = np.zeros((M, N + 1, 3)); S = np.zeros((M, N + 1))
+    for i, (ai, dirs, sl) in enumerate(lines):
+        st = t * sl[-1]
+        dd = np.stack([np.interp(st, sl, dirs[:, k]) for k in range(3)], -1)
+        D[:, i] = norm(dd); S[:, i] = st
+    D[:, N] = D[:, 0]; S[:, N] = S[:, 0]
+    # ridges the comb left, a few to a hand's breadth
+    v = np.arange(N + 1) / N
+    ridge = (np.sin(2 * np.pi * v * 29 + 1.3) * 0.5 + np.sin(2 * np.pi * v * 47 + 0.4) * 0.3 + np.sin(2 * np.pi * v * 83 + 2.1) * 0.2)
+    H = np.zeros((M, N + 1))
+    for i in range(N + 1):
+        ai = roots[i % N]
+        front = max(0.0, math.cos(ai))
+        H[:, i] = [lift(S[k, i], front) for k in range(M)]
+        H[:, i] += 0.0011 * ridge[i] * smooth(0.0, 0.04, S[:, i]) * (1 - smooth(0.7, 1.0, t))
+    P = skull.point(D, H)
+    # normals across the sheet, outward
+    du = np.gradient(P, axis=0)
+    dv = np.roll(P, -1, axis=1) - np.roll(P, 1, axis=1)
+    dv[:, 0] = P[:, 1] - P[:, N - 1]; dv[:, N] = dv[:, 0]
+    Nn = np.cross(du, dv)
+    ln = np.linalg.norm(Nn, axis=-1, keepdims=True)
+    Nn = np.where(ln > 1e-10, Nn / np.maximum(ln, 1e-12), D)
+    Nn *= np.sign(np.sum(Nn * D, -1, keepdims=True) + 1e-9)
+    Nn = norm(Nn * 0.85 + D * 0.15)
+    UV = np.stack([S / 0.06, np.broadcast_to(v * NT, S.shape)], -1)
+    shade = (0.6 + 0.4 * smooth(0.0, 0.03, S)) * (0.9 + 0.1 * ridge[None, :]) * (1 - 0.3 * smooth(0.85, 1.0, t))[:, None]
+    alpha = 0.25 + 0.75 * smooth(0.0, 0.016, S)
+    ms.grid(P, Nn, UV, shade, alpha, T=du)
+    return ms
+
+
+def roll_tubes(skull, C, rolls):
+    """A man's side curls: rolls of hair lying along the head over the ears,
+    the hairs wound round each (one tile of the texture round, rounded shut at
+    the ends)."""
+    ms = Mesh()
+    for side in (-1, 1):
+        for (cy, cz, R, L) in rolls:
+            NA, NZ = 40, 28
+            ang = np.linspace(0, 2 * np.pi, NA)
+            tz = np.linspace(0, 1, NZ)
+            zz = cz + L * (tz - 0.5)
+            base = np.stack([np.zeros(NZ), np.full(NZ, cy), zz], -1)
+            dd = norm(base - np.array(C) + np.array([side * 0.08, 0, 0]))
+            r = R * np.sin(np.pi * tz) ** 0.18
+            axis = skull.point(dd, R * 0.75 + 0.004)
+            ring = np.stack([side * np.cos(ang), np.sin(ang), np.zeros(NA)], -1)   # (NA,3)
+            P = axis[None, :, :] + ring[:, None, :] * r[None, :, None]
+            # the radius changes along the roll: tilt the normals toward its ends
+            dr = np.gradient(r, zz)
+            Nn = norm(ring[:, None, :] + np.array([0, 0, -1.0])[None, None, :] * dr[None, :, None])
+            T = np.stack([-side * np.sin(ang), np.cos(ang), np.zeros(NA)], -1)[:, None, :].repeat(NZ, 1)
+            T = T + np.array([0, 0, 0.12])   # wound a little helically
+            UV = np.stack([np.broadcast_to(ang[:, None] / (2 * np.pi), (NA, NZ)), np.broadcast_to(zz[None, :] / 0.08, (NA, NZ))], -1)
+            shade = np.broadcast_to((0.72 + 0.28 * (0.5 + 0.5 * np.cos(ang)))[:, None], (NA, NZ)) * (0.8 + 0.2 * np.sin(np.pi * tz))[None, :]
+            ms.grid(P, Nn, UV, shade, np.ones((NA, NZ)), T=T)
+    return ms
+
+
 def groom(key):
     P = load_head(key)
     female = key == 'f'
@@ -210,86 +305,35 @@ def groom(key):
         G = norm(np.array([0, 0.62, -0.78]))   # the chignon, high at the back
     else:
         G = norm(np.array([0, -0.5, -0.86]))   # the queue, at the nape
+    end = skull.point(G, 0.0)
 
-    # --- the cap: the scalp under the hair, its hairline thinned by alpha
-    NA, NE = 72, 30
-    a = np.linspace(-np.pi, np.pi, NA)
-    capP = np.zeros((NE, NA, 3)); capN = np.zeros((NE, NA, 3)); capUV = np.zeros((NE, NA, 2))
-    capS = np.zeros((NE, NA)); capA = np.zeros((NE, NA))
-    for i, ai in enumerate(a):
-        e0 = hairline_elev(ai, key) - 0.06
-        es = np.linspace(e0, np.pi / 2 - 0.02, NE)
-        dd = from_angles(np.full(NE, ai), es)
-        capP[:, i] = skull.point(dd, 0.0025)
-        capN[:, i] = dd
-        capUV[:, i, 0] = (es - e0) * 3
-        capUV[:, i, 1] = ai * 4
-        capS[:, i] = 0.35 + 0.15 * smooth(0, 1, (es - e0) * 3)
-        capA[:, i] = smooth(e0, e0 + 0.1, es)
-    m.grid(capP, capN, capUV, capS, capA)
-
-    # --- strands
-    Gp = skull.point(G, 0.02)
     def flow(p, d, s):
+        v = end - p
+        dist = np.linalg.norm(v)
+        if dist < 0.006 or s > 0.42:
+            return None
         if female:
             # up and back into the chignon
-            v = Gp - p
-            if np.linalg.norm(v) < 0.03 or s > 0.3:
-                return None
-            return v / np.linalg.norm(v)
+            return v / dist
         # combed straight back from the brow, then drawn to the queue at the
-        # nape, hair from below it brushed up into it: the point opposite the
-        # queue is on the brow, so the front is combed back first
-        v = Gp - p
-        dist = np.linalg.norm(v)
-        if dist < 0.018 or s > 0.32:
-            return None
+        # nape, hair from below it brushed up into it
         w = float(smooth(0.085, 0.01, p[2]))
         comb = np.array([0.0, 0.25, -1.0])
         return norm(comb * (1 - w) + v / dist * w)
 
-    roots = []
-    # rings of roots from the hairline up toward the gathering point, the
-    # hairline's densest
-    for ring in range(10):
-        f = ring / 9.0
-        n = int(150 - 95 * f ** 0.7) if female else int(120 - 70 * f ** 0.7)
-        for i in range(n):
-            ai = -np.pi + (i + rs.random() * 0.8) / n * 2 * np.pi
-            e_h = hairline_elev(ai, key)
-            # rings climb from the hairline toward the crown
-            e = e_h + (np.pi / 2 - 0.1 - e_h) * f * 0.8 + rs.random() * 0.03
-            d = from_angles(np.array(ai), np.array(e))
-            if np.dot(d, G) > 0.93:
-                continue
-            roots.append((d, f))
-    print(key, len(roots), 'locks')
-    for d0, f in roots:
-        aa, ee = angles(d0)
-        front = max(0.0, math.cos(aa))
-        def lift(s, d, f=f, front=front):
-            # hair that has come further lies over hair rooted where it passes
-            base = 0.003 + 0.0015 * rs.random()
-            grow = 0.012 * min(1.0, s / 0.16)
-            if female:
-                # the pompadour: hair from the front rises over a cushion
-                pouf = 0.022 * front * front * math.sin(min(math.pi, s / 0.11 * math.pi)) * (1 - f)
-                return base + grow + pouf
-            # a man's: a little toupee at the front, then close over the crown
-            pouf = 0.008 * front ** 3 * math.sin(min(math.pi, s / 0.06 * math.pi)) * (1 - f)
-            return base + grow * 0.6 + pouf
-        pts, nrms, hs = trace(skull, d0, flow, 34, STEP, lift, 0.4, rs)
-        if len(pts) < 3:
-            continue
-        M = len(pts)
-        # the lock lies in the surface of the hair, not the skull's: where it
-        # rises over the cushion it faces forward
-        dh = np.gradient(hs) / STEP
-        tt = norm(np.gradient(pts, axis=0))
-        nrms = norm(nrms - dh[:, None] * tt)
-        w = (0.008 + 0.003 * rs.random()) * (1 - 0.45 * np.linspace(0, 1, M) ** 2)
-        shade = (0.55 + 0.45 * smooth(0.002, 0.02, hs)) * (0.92 + 0.16 * rs.random())
-        m.ribbon(pts, nrms, w, shade, alpha_tip=0.6, seed=rs.random())
+    def lift(s, front):
+        # hair that has come further lies over hair rooted where it passes
+        base = 0.0015 + (0.011 if female else 0.0075) * float(smooth(0.0, 0.1, s))
+        if female:
+            # the pompadour: hair from the front rises over a cushion
+            return base + 0.022 * front * front * math.sin(min(math.pi, s / 0.11 * math.pi))
+        # a man's: a little toupee at the front, then close over the crown
+        return base + 0.008 * front ** 3 * math.sin(min(math.pi, s / 0.06 * math.pi))
+
+    sheet = combed(skull, key, C, G, flow, lift)
+    if not female:
+        sheet.append(roll_tubes(skull, C, ((0.006, 0.006, 0.0135, 0.082),)))
+    first = len(sheet.I)
 
     if female:
         # the chignon: locks coiled into a bun where they gather
@@ -310,36 +354,38 @@ def groom(key):
             w = np.full(M, 0.008 + 0.004 * rs.random())
             shade = (0.6 + 0.4 * tt) * (0.85 + 0.3 * rs.random())
             m.ribbon(pts, nr, w, shade, alpha_tip=0.5, seed=rs.random())
-    else:
-        # side rolls: two locks of curls lying along the head above each ear
-        for side in (-1, 1):
-            for row, (cy, cz, R, L) in enumerate(((0.008, 0.01, 0.0105, 0.07), (-0.016, 0.004, 0.0095, 0.062))):
-                axis_c = np.array([side * 0.0, cy, cz])
-                for k in range(26):
-                    ph = rs.random() * 2 * np.pi
-                    M = 36
-                    tt = np.linspace(0, 1, M)
-                    zz = cz + L * (tt - 0.5) * 0.98 + 0.004 * rs.normal()
-                    ang = ph + tt * 2.2 * 2 * np.pi
-                    # the roll's centre rides just off the skull's side
-                    base = np.stack([np.zeros(M), np.full(M, cy), zz], -1)
-                    dd = norm(base - np.array(C) + np.array([side * 0.08, 0, 0]))
-                    surf = skull.point(dd, R + 0.002)
-                    pts = surf + (np.stack([side * np.cos(ang), np.sin(ang), np.zeros(M)], -1) * R)
-                    nr = norm(np.stack([side * np.cos(ang), np.sin(ang), np.zeros(M)], -1))
-                    w = np.full(M, 0.0065)
-                    shade = 0.7 + 0.3 * (0.5 + 0.5 * np.cos(ang - 1.0)) * (0.85 + 0.3 * rs.random())
-                    m.ribbon(pts, nr, w, shade, alpha_tip=0.9, seed=rs.random())
-        # the queue: the locks gathered at the nape fall into the bag
-        g = skull.point(G, 0.006)
-        for k in range(40):
-            M = 12
-            tt = np.linspace(0, 1, M)
-            off = rs.normal(size=2) * 0.008
-            pts = g + np.stack([off[0] * (1 - 0.5 * tt), -0.075 * tt + off[1], -0.012 - 0.01 * tt], -1)
-            nr = np.tile(np.array([0, 0, -1.0]), (M, 1))
-            m.ribbon(pts, nr, np.full(M, 0.008), np.full(M, 0.6), seed=rs.random())
-    m.write(os.path.join(D, 'hair_' + key + '.bin'))
+    sheet.append(m)
+    sheet.write(os.path.join(D, 'hair_' + key + '.bin'), first)
+
+
+def shell_texture(W=512, H=512):
+    """The combed surface's hairs: along u, a tile that repeats both ways;
+    the hairs part into clumps a few millimetres across, darker between, and
+    alpha thins the gaps (the hairline dissolves into single hairs)."""
+    r = np.random.default_rng(9)
+    u = np.arange(W)[None, :] / W
+    v = np.arange(H)[:, None] / H
+    wrap = lambda x: (x + 0.5) % 1.0 - 0.5
+    NCL = 9
+    clump = np.zeros((H, W))
+    for k in range(NCL):
+        c0 = (k + 0.5 + (r.random() - 0.5) * 0.5) / NCL
+        drift = c0 + 0.008 * np.sin(2 * np.pi * u * (1 + r.integers(2)) + r.random() * 6)
+        wc = 0.42 / NCL * (0.8 + 0.4 * r.random())
+        clump = np.maximum(clump, np.exp(-(wrap(v - drift) / wc) ** 2))
+    col = np.zeros((H, W)); pres = np.zeros((H, W))
+    for k in range(420):
+        c = r.random()
+        wv = (0.7 + 0.9 * r.random()) / H
+        wander = c + 0.004 * np.sin(2 * np.pi * u * (1 + r.integers(3)) + r.random() * 6)
+        prof = np.exp(-(wrap(v - wander) / wv) ** 2)
+        vis = 0.65 + 0.35 * np.sin(2 * np.pi * u * r.integers(1, 3) + r.random() * 6)
+        col = np.maximum(col, prof * (0.4 + 0.6 * r.random()) * vis)
+        pres = np.maximum(pres, prof)
+    col = (0.22 + 0.78 * col) * (0.5 + 0.5 * clump)
+    alpha = np.clip(0.5 + 0.5 * pres * (0.4 + 0.6 * clump), 0, 1)
+    img = np.dstack([col, col, col, alpha])
+    Image.fromarray((img * 255 + 0.5).astype(np.uint8), 'RGBA').save(os.path.join(D, 'hair_shell.webp'), 'WEBP', lossless=True)
 
 
 def strand_texture(W=512, H=128):
@@ -379,3 +425,4 @@ def strand_texture(W=512, H=128):
 for k in ('f', 'm'):
     groom(k)
 strand_texture()
+shell_texture()
