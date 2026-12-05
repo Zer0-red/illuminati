@@ -710,10 +710,19 @@ function footGeometry() {
 // ---------------------------------------------------------------- hands & sleeves
 
 // A gloved hand, the wrist at the origin and the fingers along -y, the
-// back of the hand toward +z. Each finger is jointed in three phalanges,
-// curling toward the palm (`curl` 0 open .. 1 gripping), the little finger
-// most and the index least, the thumb set across the palm.
-function handGeometry(curl = 0.45) {
+// back of the hand toward +z, for the figure's left (side +1, at +x) or
+// right hand: the sculpted hand (tools/humans/build_hands.py), relaxed or,
+// past `curl` 0.7, closed as if holding something.
+function handGeometry(curl = 0.45, side = 1) {
+  if (!A.hands) return primitiveHand(curl);
+  const pose = curl > 0.7 ? 1 : 0;
+  return geo('hand2-' + pose + (side > 0 ? 'L' : 'R'), () => A.hands.geometry(pose, side > 0));
+}
+
+// The stand-in until the sculpt has loaded: each finger jointed in three
+// phalanges, curling toward the palm (`curl` 0 open .. 1 gripping), the
+// little finger most and the index least, the thumb set across the palm.
+function primitiveHand(curl = 0.45) {
   return geo('hand-' + curl, () => {
     const parts = [];
     const palm = new THREE.SphereGeometry(0.045, 16, 10);
@@ -1867,9 +1876,12 @@ function laceMaterial() {
   }));
 }
 
+// kid gloves: fine-grained leather, a soft sheen across the knuckles
 function gloveMaterial(white) {
   return cached(matCache, 'glove-' + white, () => new THREE.MeshPhysicalMaterial({
-    color: white ? 0xe8e4da : 0x0b0a0b, roughness: white ? 0.7 : 0.5, sheen: 0.6, sheenColor: new THREE.Color(white ? 0xffffff : 0x3a3a40),
+    color: white ? 0xe8e4da : 0x0b0a0b, roughness: white ? 0.72 : 0.64, sheen: 0.6, sheenColor: new THREE.Color(white ? 0xffffff : 0x3a3a40),
+    sheenRoughness: 0.5, normalMap: texView('leather_red_02', 'nor', 9), normalScale: new THREE.Vector2(0.7, 0.7),
+    roughnessMap: texView('leather_red_02', 'rough', 9), envMapIntensity: 0.45,
   }));
 }
 
@@ -2074,7 +2086,7 @@ export function reachingArms(ch, { white = true, gripping = false } = {}) {
     // the bend of the elbow, closing the seam between the two sleeves
     const elbow = new THREE.Mesh(geo('reachElbow' + (gown ? 'G' : ''), () => new THREE.SphereGeometry(gown ? 0.044 : 0.056, 14, 10)), cloth);
     ch.body.add(elbow);
-    const hand = new THREE.Mesh(handGeometry(gripping ? 0.85 : 0.5), glove);
+    const hand = new THREE.Mesh(handGeometry(gripping ? 0.85 : 0.5, s), glove);
     hand.scale.setScalar(gown ? 0.84 : 0.92);
     ch.body.add(upper, fore, hand);
     const shoulder = gown ? new THREE.Vector3(s * 0.14, 1.36, -0.01) : new THREE.Vector3(s * 0.17, 1.32, 0.07);
@@ -2559,9 +2571,10 @@ export function createCharacter(opts = {}) {
       const lace = new THREE.Mesh(geo('cuffLace', () => new THREE.CylinderGeometry(0.04, 0.056, 0.05, 18, 1, true).translate(0, -0.525, 0.035)), laceMaterial());
       lace.position.set(0, 0.26, -0.008);
       elbow.add(lace);
-      const hand = new THREE.Mesh(handGeometry(), glove);
+      // palm to the thigh, the thumb forward
+      const hand = new THREE.Mesh(handGeometry(0.45, s), glove);
       hand.position.set(0, -0.27, 0.027);
-      hand.rotation.y = s * -Math.PI / 2;
+      hand.rotation.y = s * (A.hands ? 1 : -1) * Math.PI / 2;
       elbow.add(hand);
       pivot.userData.elbow = elbow;
       pivot.rotation.z = s * 0.09;
@@ -2599,7 +2612,7 @@ export function createCharacter(opts = {}) {
         ruffle.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir.clone().add(new THREE.Vector3(0, -0.6, -0.25)).normalize());
         body.add(ruffle);
       }
-      const hand = new THREE.Mesh(handGeometry(), glove);
+      const hand = new THREE.Mesh(handGeometry(0.45, s), glove);
       const wrist = new THREE.Vector3(...pts[5]);
       orientHand(hand, wrist.add(new THREE.Vector3(0, s * 0.004, 0)), new THREE.Vector3(-s * 0.7, -0.35, 0.55), new THREE.Vector3(s * 0.2, 1, 0.5));
       hand.scale.setScalar(0.88);
@@ -2610,7 +2623,7 @@ export function createCharacter(opts = {}) {
     for (const s of [-1, 1]) {
       const sl = new THREE.Mesh(sleeveGeometry('fold' + s, [[s * 0.185, 1.3, 0.0], [s * 0.195, 1.13, 0.11], [s * 0.075, 1.035, 0.235]], 0.048, 0.07), cloth);
       body.add(sl);
-      const hand = new THREE.Mesh(handGeometry(), glove);
+      const hand = new THREE.Mesh(handGeometry(0.45, s), glove);
       orientHand(hand, new THREE.Vector3(s * 0.05, 1.03 + (s > 0 ? 0.012 : 0), 0.25 + (s > 0 ? 0.01 : 0)),
         new THREE.Vector3(-s * 0.85, -0.25, 0.25), new THREE.Vector3(0, 1, s > 0 ? 0.6 : 0.2));
       body.add(hand);

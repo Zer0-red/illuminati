@@ -105,8 +105,49 @@ export async function loadAssets(onProgress = () => {}) {
       };
     }).catch((e) => console.warn('human', key, e)).finally(tick));
   }
+  // the gloved hands (tools/humans/build_hands.py): one sculpt, two poses
+  jobs.push(fetch(`${BASE}humans/hand.bin`).then((r) => r.arrayBuffer()).then((b) => { A.hands = handPoses(b); })
+    .catch((e) => console.warn('hands', e)).finally(tick));
   await Promise.all(jobs);
   return A;
+}
+
+// 'HAND': vertex, index and pose counts; per pose the positions (float) and
+// normals (int16); then the UVs (uint16) and the triangles. The sculpt is a
+// right hand with the fingers along -z and the palm toward +y; the game's
+// hands run their fingers along -y with the back toward +z. geometry(pose,
+// left) turns it into that frame, mirrored for a left hand.
+function handPoses(buf) {
+  const [magic, nv, ni, np] = new Uint32Array(buf, 0, 4);
+  if (magic !== 0x444e4148) throw new Error('not a HAND mesh');
+  let o = 16;
+  const take = (T, n, size) => { const a = new T(buf.slice(o, o + n * size)); o += n * size; return a; };
+  const poses = [];
+  for (let k = 0; k < np; k++) poses.push([take(Float32Array, nv * 3, 4), take(Int16Array, nv * 3, 2)]);
+  const uv = take(Uint16Array, nv * 2, 2);
+  const idx = take(Uint16Array, ni, 2);
+  return {
+    geometry(pose, left) {
+      const [P, N] = poses[Math.min(pose, np - 1)];
+      const pos = new Float32Array(nv * 3), nrm = new Float32Array(nv * 3), u = new Float32Array(nv * 2);
+      // the sculpt is a large hand; the figures' are a size smaller
+      const k = 0.86, m = left ? -k : k;
+      for (let i = 0; i < nv; i++) {
+        pos[i * 3] = m * P[i * 3]; pos[i * 3 + 1] = k * P[i * 3 + 2]; pos[i * 3 + 2] = -k * P[i * 3 + 1];
+        nrm[i * 3] = (left ? -1 : 1) * N[i * 3] / 32767; nrm[i * 3 + 1] = N[i * 3 + 2] / 32767; nrm[i * 3 + 2] = -N[i * 3 + 1] / 32767;
+        u[i * 2] = uv[i * 2] / 65535; u[i * 2 + 1] = uv[i * 2 + 1] / 65535;
+      }
+      const ix = new Uint16Array(idx);
+      if (left) for (let t = 0; t < ix.length; t += 3) { const a = ix[t + 1]; ix[t + 1] = ix[t + 2]; ix[t + 2] = a; }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+      g.setAttribute('uv', new THREE.BufferAttribute(u, 2));
+      g.setIndex(new THREE.BufferAttribute(ix, 1));
+      g.computeBoundingSphere();
+      return g;
+    },
+  };
 }
 
 // 'HAIR' (tools/humans/groom.py): positions, normals (int16), the strand's
