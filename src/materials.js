@@ -106,6 +106,10 @@ export function materials() {
     ledgerPaper: std({ map: T.scriptPage('ledger', 1), color: 0xc8bca6, roughness: 0.85, envMapIntensity: 0.2 }),
     letterPaper: std({ map: T.scriptPage('letter', 2), color: 0xc8bca6, roughness: 0.85, envMapIntensity: 0.2, side: THREE.DoubleSide }),
     inscription: std({ map: T.inscription('NIHIL \u00b7 SINE \u00b7 OCULO'), alphaTest: 0.45, metalness: 0.85, roughness: 0.32, color: 0xffe2a8, envMapIntensity: 1.3 }),
+    inscriptionRotaldi: std({ map: T.inscription('DOMVS \u00b7 ROTALDI'), alphaTest: 0.45, metalness: 0.85, roughness: 0.32, color: 0xffe2a8, envMapIntensity: 1.3 }),
+    inscriptionDecima: std({ map: T.inscription('DECIMA'), alphaTest: 0.45, metalness: 0.9, roughness: 0.4, color: 0x2a1c10, envMapIntensity: 0.6 }),
+    // red lacquer under a hard varnish: the field of the Rotaldi arms
+    crestRed: new THREE.MeshPhysicalMaterial({ color: 0x5e0a0e, roughness: 0.5, clearcoat: 0.7, clearcoatRoughness: 0.16, envMapIntensity: 0.7 }),
     inscriptionOrdo: std({ map: T.inscription('ORDO \u00b7 AB \u00b7 CHAO'), alphaTest: 0.45, metalness: 0.85, roughness: 0.32, color: 0xffe2a8, envMapIntensity: 1.3 }),
     inkGlass: std({ color: 0x0b0d12, roughness: 0.06, envMapIntensity: 1.4 }),
     mapSheet: std({ map: T.globeMap(), roughness: 0.8, envMapIntensity: 0.2, side: THREE.DoubleSide }),

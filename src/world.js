@@ -852,9 +852,13 @@ function furnishVault(ctx) {
   // riveted straps over the plate walls: standards on the end walls and
   // bands at the dado and under the ceiling
   const xe = R.x1 - t, xw = R.x0 + t, zn = R.z0 + t, zs = R.z1 - t;
-  for (const z of [-2.75, -1.85, -0.15, 0.75]) F.rivetedStrap(ctx, V(xe, 0.12, z), V(xe, R.h - 0.05, z), '-x');
+  for (const z of [-2.75, 0.75]) F.rivetedStrap(ctx, V(xe, 0.12, z), V(xe, R.h - 0.05, z), '-x');
   for (const z of [-2.75, 0.75]) F.rivetedStrap(ctx, V(xw, 0.12, z), V(xw, R.h - 0.05, z), 'x');
-  for (const y of [1.0, R.h - 0.3]) F.rivetedStrap(ctx, V(xe, y, zn), V(xe, y, zs), '-x', { w: 0.1, t: 0.03 });
+  F.rivetedStrap(ctx, V(xe, R.h - 0.3, zn), V(xe, R.h - 0.3, zs), '-x', { w: 0.1, t: 0.03 });
+  for (const [za, zb] of [[zn, -2.2], [0.2, zs]]) F.rivetedStrap(ctx, V(xe, 1.0, za), V(xe, 1.0, zb), '-x', { w: 0.1, t: 0.03 });
+  // and in the far wall, behind the Ledger, the doors of the house the
+  // Order itself answers to: red leaves, each bearing a gilt wheel
+  F.wheelDoors(ctx, xe, -1, -Math.PI / 2);
   for (const y of [1.0, R.h - 0.3]) for (const [za, zb] of [[zn, -2.3], [0.3, zs]]) F.rivetedStrap(ctx, V(xw, y, za), V(xw, y, zb), 'x', { w: 0.1, t: 0.03 });
   for (const z of [zn, zs]) F.rivetedStrap(ctx, V(xw, R.h - 0.3, z), V(xe, R.h - 0.3, z), z < 0 ? 'z' : '-z', { w: 0.1, t: 0.03 });
   // pedestal for the Ledger and the key

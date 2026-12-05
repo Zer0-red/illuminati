@@ -40,6 +40,7 @@ export const ITEMS = {
   baron_note: { name: 'Note on "the Journalist"', desc: "The Baron's instructions concerning Élise.", doc: 'baron_note' },
   ledger: { name: 'The Ledger of Debts', desc: 'Three centuries of names, sums and favours, bound in red leather. It is heavier than it looks.', doc: 'ledger' },
   obsidian_key: { name: 'Obsidian Key', desc: 'A key of black volcanic glass, cold as a coin from a grave. An eye is cut into its bow.' },
+  tithe_letter: { name: 'Letter Sealed with a Wheel', desc: 'Found in the tithe slot of the red doors. Its wax is pressed with a wheel of five spokes, and Élise has written in its margin.', doc: 'tithe_letter' },
   notebook: { name: "Élise's Notebook", desc: 'Pages torn from her reporter\'s notebook, folded small.', doc: 'notebook' },
 };
 
@@ -63,6 +64,8 @@ export const CLUES = {
   saw_baron: { title: 'The Baron', text: 'Baron Lucien de Vauclair: pale, patient eyes, painted slightly too bright.', xp: 10 },
   accounts: { title: 'Accounts receivable', text: 'The clerks\' ledgers list debts that pass from parents to children. The Order never lets anyone repay.', xp: 15 },
   crypt_gate: { title: 'The iron gate', text: 'A stair behind the Sanctum altar descends into the dark. The gate is locked, and the keyhole is cut in the shape of an eye.', xp: 10 },
+  wheel_doors: { title: 'Red doors in the vault', text: 'Behind the Ledger: two red doors, each bearing a gilt wheel of five spokes, under a frieze that reads DOMVS · ROTALDI. A brass slot in one leaf is engraved DECIMA — "the tenth".', xp: 15 },
+  the_wheel: { title: 'The Wheel above the Eye', text: 'Every year the Vauclairs send a tenth of everything to Rome, to the House of Rotaldi and its Marchese. In Trastevere the Rotaldi are known as "la famiglia del crimine" — the crime family. The Order of the Eye is only their debt collector.', xp: 40 },
   notebook: { title: "Élise's notebook", text: 'Her notes on the Ledger: ministers, judges, newspaper owners. And: "The crypt key is kept with the Ledger. The vault opens on the Founding."', xp: 40 },
 };
 
@@ -149,7 +152,9 @@ The collateral is rarely money. A vote. A verdict. An editorial. A war declared 
 
 You recognise names on every page: ministers, judges, archbishops, the owner of the newspaper Élise writes for. Beside each, in red ink, the same two words —
 
-NOT YET.`,
+NOT YET.
+
+At the foot of every page, in an older and smaller hand, a tenth of the column's total is carried over to a line of its own, marked with a tiny wheel and a single word: DECIMA.`,
   },
   notebook: {
     title: "Élise's notebook",
@@ -163,6 +168,26 @@ NOT YET.`,
 
 — If anyone finds this: get it OUT. Get both out.`,
   },
+};
+
+DOCS.tithe_letter = {
+  title: 'A letter that came the other way',
+  body: `To the Baron de Vauclair, keeper of the Ledger in the North.
+
+The tenth part of the year's collections was received at Rome on the Feast of the Epiphany, short by eleven names. The Marchese is patient. The Marchese was patient with your house before it was a house, and he would not like you to mistake patience for forgetfulness.
+
+Remember what your Founder was before the Wheel lent him the price of his first bank: a clerk with good handwriting. Remember what your Order was before the Wheel gave it something to watch: a club for gentlemen who liked candles.
+
+The Eye sees. The Wheel turns.
+Rota omnia volvit.
+
+— for the House of Rotaldi, by the hand of its secretary
+
+(In the margin, in pencil, in a hand you know at once — Élise's:)
+
+R. = ROTALDI. Rome, Trastevere. Papal nobility; marchesi since the 1500s. Nothing in any archive, any register, any paper. Then I asked an old woman at the fish market. She spat on the ground. "Quelli? La famiglia del crimine." The crime family. Everyone in the quarter knows. No one in any newspaper.
+
+The Vauclairs are not the top. Nobody in this house is. The Eye is just the debt collector.`,
 };
 
 export const EXAMINE = {
@@ -181,7 +206,8 @@ export const EXAMINE = {
   portrait_401: 'GASPARD DE VAUCLAIR (1780–1851). "Who bought the debts of a dying empire for a single franc."',
   portrait_402: 'HÉLÈNE DE VAUCLAIR (1752–1819). "The Owl." First Grand Mistress of the Order of the Eye.',
   portrait_403: 'AUGUSTIN DE VAUCLAIR (1811–1870). Died in his sleep, the night before he was to testify before the Senate.',
-  portrait_404: 'A man painted wearing a mask. The plaque reads only: THE UNNAMED, c. 1890. The family records do not give his name.',
+  portrait_404: 'A man painted wearing a mask. The plaque reads only: THE UNNAMED, c. 1890. The family records do not give his name. On his signet ring, so small it might be a flaw in the paint, is a wheel of five spokes.',
+  wheel_doors: 'Two tall doors in the far wall of the vault, lacquered the red of old blood, each bearing a gilt wheel of five spokes. Not the Eye. Not the Owl. Something the Vauclairs keep behind their own gold. In the frieze above, in gilt capitals: DOMVS · ROTALDI — "the House of Rotaldi". There is no keyhole on this side. A brass plate on the right leaf has a slot cut in it, like a poor-box in a church, and is engraved DECIMA: "the tenth".',
   portrait_405: 'MARGUERITE DE VAUCLAIR (1849–1931). Founder of the Winter Masque. "Let them come as no one, and leave as ours."',
   portrait_406: 'CASIMIR DE VAUCLAIR (1902–1979). Father of the present Baron. Kept the Ledger through two wars without losing a single page.',
   bust: 'A marble bust, its eyes carved blank. Somebody has left a fresh red rose at its base.',
@@ -564,7 +590,7 @@ export const DIALOGUES = {
     nodes: {
       wake: {
         speaker: 'Élise',
-        text: 'Her mask is white and blank, its eyes painted shut. Beneath it she is breathing — slow, drugged breaths. You unbuckle the straps that hold her to the bier, and her fingers find yours. "…You came. You stupid— you came." A weak laugh. "He\'s coming. He always comes down after the rite."',
+        text: 'Her mask is white and blank, its eyes painted shut. Beneath it she is breathing — slow, drugged breaths. You unbuckle the straps that hold her to the bier, and her fingers find yours. "…You came. You stupid— you came." A weak laugh. "He\'s coming. Not Lucien — the old one. The one Lucien is afraid of. He always comes down after the rite."',
         options: [{ text: '"Can you walk?"', next: 'walk' }],
       },
       walk: {
@@ -581,33 +607,45 @@ export const DIALOGUES = {
     nodes: {
       arrive: {
         speaker: 'The Grand Master',
-        text: 'He comes down with two Sentinels at his back, the golden rays of his mask catching the candlelight. "So. The sibling." The voice is warm, educated, almost kind. "You wear our face rather well. Better than she did."',
+        text: 'He comes down with two Sentinels at his back, the golden rays of his mask catching the candlelight. "So. The sibling." The voice is warm, educated, almost kind, with the music of Rome somewhere beneath the French. "You wear our face rather well. Better than she did."',
         options: [
-          { text: '"Who are you?"', next: 'who' },
-          { text: '"Let her go."', next: 'letgo' },
+          { text: '"Who are you? You are not the Baron."', next: 'who' },
+          { text: '"Let her go."', next: 'who' },
         ],
       },
       who: {
-        speaker: 'Baron Lucien de Vauclair',
-        text: (g) => 'He lifts the golden mask away. Beneath it, a fine, tired, aristocratic face' + (g.hasClue('saw_baron') ? ' — the face from the portrait in the study, with the same pale, too-bright eyes.' : ', with pale, too-bright eyes.') + ' "Lucien de Vauclair. Your host."',
+        speaker: 'The Marchese Rotaldi',
+        text: (g) => 'He lifts the golden mask away. You were braced for the Baron' + (g.hasClue('saw_baron') ? ' — the pale, too-bright eyes from the portrait in the study.' : '.') + ' It is not him. It is an old man, older than the stair he came down: a Roman face, all bone and patience, with eyes as dark and still as wells. At his throat a gilt clasp holds the crimson closed — a wheel of five spokes' + (g.flag('wheel') ? ', the same wheel as on the red doors behind the Ledger.' : '.') + ' "Lucien is upstairs, pouring the wine. He kneels very gracefully; it is the thing he does best." A small bow. "Ottaviano Rotaldi, Marchese di Roccavelata. The Order calls me Grand Master. In Rome the people have a less flattering name for my family."',
+        options: [
+          { text: '"What do they call you?"', cond: (g) => !g.flag('wheel'), next: 'crime' },
+          { text: '"La famiglia del crimine. The crime family. I read your letter — the one behind the red doors."', cond: (g) => g.flag('wheel'), next: 'crime' },
+          { text: '"Let her go."', next: 'letgo' },
+        ],
+      },
+      crime: {
+        speaker: 'The Marchese Rotaldi',
+        text: (g) => (g.flag('wheel')
+          ? 'Something like delight crosses his face. "You went through Lucien\'s vault and read my post. Élise did the same; it is how she came to be lying there." '
+          : '"La famiglia del crimine," he says, fondly, as if it were a nickname from school. "The crime family. ') + (g.flag('wheel') ? '"' : '') + 'The market women of Trastevere have called us that since the days of Pope Sixtus, and they have never once been wrong — merely impolite." He lifts a gloved hand toward the vaults above: the Sanctum, the Ledger, the whole glittering house. "The Eye watches. The Owl remembers. The Vauclairs lend. And once a year a tenth of everything they have watched and remembered and lent comes home to Rome. Every order has an order above it, child. Mine simply has none."',
+        onEnter: (g) => g.setFlag('named_wheel'),
         options: [{ text: '"Let her go."', next: 'letgo' }],
       },
       letgo: {
-        speaker: 'Baron Lucien de Vauclair',
+        speaker: 'The Marchese Rotaldi',
         text: '"And then? You will go to the newspapers — ours. To the police — ours. The courts, the ministries, the bank that holds your mortgage…" He spreads his gloved hands. "We are not a conspiracy, you see. We are a continuity. Governments are weather. We are the climate."',
         options: [{ text: '(Continue.)', next: 'hub' }],
       },
       hub: {
-        speaker: 'Baron Lucien de Vauclair',
+        speaker: 'The Marchese Rotaldi',
         text: '"So. What are we to do with the two of you?"',
         options: [
           {
-            text: '"I have the Ledger of Debts — and Élise\'s notebook. Every name, every sum, in her hand and in yours. Copies are already outside these walls."',
+            text: '"I have the Ledger of Debts — and Élise\'s notebook. Every name, every sum, in her hand and in Lucien\'s. Copies are already outside these walls."',
             cond: (g) => g.hasItem('ledger') && g.hasItem('notebook'),
             next: 'witness',
           },
           {
-            text: '"I have your Ledger. Let us walk out of here, or it burns — or worse, it is read."',
+            text: '"I have the Ledger. Let us walk out of here, or it burns — or worse, it is read."',
             cond: (g) => g.hasItem('ledger'),
             check: { stat: 'nerve', dc: 10, id: 'gm_nerve' },
             pass: 'bargain',
@@ -618,31 +656,31 @@ export const DIALOGUES = {
         ],
       },
       witness: {
-        speaker: 'Baron Lucien de Vauclair',
-        text: 'For the first time, something moves behind those patient eyes. He looks at the Ledger, at the notebook, at you. "Copies," he says. "Copies," you agree — whether or not it is true. The silence lasts a very long time. Then the Baron de Vauclair laughs softly and steps aside. "Leverage. You would have made a fine Vauclair."',
+        speaker: 'The Marchese Rotaldi',
+        text: (g) => 'For the first time, something moves behind those still, dark eyes. He looks at the Ledger, at the notebook, at you. "Copies," he says. "Copies," you agree — whether or not it is true.' + (g.flag('wheel') ? ' His gaze drops to the letter in your hand, the wheel pressed into its red wax, and stays there a moment too long.' : '') + ' The silence lasts a very long time. Then the Marchese laughs softly and steps aside. "Lucien\'s book. Lucien\'s names. Lucien\'s problem." He sounds almost pleased. "Go. The Wheel has outlived a hundred newspapers."',
         options: [{ text: '(Lift Élise and walk past him.)', effect: (g) => g.ending('witness') }],
       },
       bargain: {
-        speaker: 'Baron Lucien de Vauclair',
-        text: 'Your voice does not shake. He studies you the way a jeweller studies a stone. "Very well. Take her. Take the book. And understand — the moment a single name is printed, the bargain ends. For you. For her. For anyone who has ever loved either of you."',
+        speaker: 'The Marchese Rotaldi',
+        text: 'Your voice does not shake. He studies you the way a jeweller studies a stone. "Very well. Take her. Take Lucien\'s book. And understand — the moment a single name is printed, the bargain ends. For you. For her. For anyone who has ever loved either of you. We have been patient with far older families than yours."',
         options: [{ text: '(Take Élise and go.)', effect: (g) => g.ending('bargain') }],
       },
       bargain_fail: {
-        speaker: 'Baron Lucien de Vauclair',
+        speaker: 'The Marchese Rotaldi',
         text: 'Your voice cracks on the last word. He hears it. "Paper burns," he says gently, and the Sentinels step forward.',
         options: [{ text: '(…)', effect: (g) => g.ending('unmasked') }],
       },
       offer: {
-        speaker: 'Baron Lucien de Vauclair',
-        text: '"Only this." From his robes he draws a mask of plain, beautiful gold. "Take the oath. Join us. She will wake in a hospital far from here and remember nothing — not this house, not tonight, not you. And you will remember everything. Forever."',
+        speaker: 'The Marchese Rotaldi',
+        text: '"Only this." From his robes he draws a mask of plain, beautiful gold. "Take the oath — not to Lucien; to me. She will wake in a hospital far from here and remember nothing — not this house, not tonight, not you. And you will remember everything. Forever."',
         options: [
           { text: '(Take the golden mask.) "I will take the oath."', effect: (g) => g.ending('initiate') },
           { text: '"Never."', next: 'hub' },
         ],
       },
       defy: {
-        speaker: 'Baron Lucien de Vauclair',
-        text: '"As you wish." He does not raise his voice. He has never had to.',
+        speaker: 'The Marchese Rotaldi',
+        text: '"As you wish." He does not raise his voice. In five hundred years, no Rotaldi has had to.',
         options: [{ text: '(…)', effect: (g) => g.ending('unmasked') }],
       },
     },
@@ -656,19 +694,21 @@ export const ENDINGS = {
 
 Dawn finds you on the road to the city, Élise asleep against your shoulder, the Ledger heavy in your coat.
 
-The story runs eleven days later. Three ministers resign. A judge takes early retirement. A bank you have never heard of quietly ceases to exist. The Château de Vauclair is sold to a holding company no one can trace.
+The story runs eleven days later. Three ministers resign. A judge takes early retirement. A bank you have never heard of quietly ceases to exist. The Château de Vauclair is sold to a holding company no one can trace. Its registered office is in Rome.
+
+Not one name in the story is Rotaldi. The Ledger never held theirs. It was only ever the receipt.
 
 It is not justice. But it is light, in a very dark room.
 
-You still check the locks twice each night. Some eyes, once opened, do not close.`,
+You still check the locks twice each night. Some eyes, once opened, do not close. And in a palazzo in Trastevere, with a wheel above its door, an old man reads the story over his coffee — and turns the page.`,
   },
   bargain: {
     title: 'The Bargain',
-    body: `The Baron lets you go. He even smiles.
+    body: `The Marchese lets you go. He even smiles. Lucien de Vauclair, waiting at the head of the stair, does not.
 
 Élise recovers, slowly. She never writes the story. Neither do you. The Ledger sits in a safe-deposit box in a city neither of you will name, and it is the only reason you are both alive.
 
-Every year on the longest night, a black-edged envelope arrives with no return address. Inside is a single white feather — and a card bearing two words in red ink.
+Every year on the longest night, a black-edged envelope arrives with no return address and a Roman postmark. Inside is a single white feather — and a card bearing a small gilt wheel, and two words in red ink.
 
 NOT YET.
 
@@ -680,7 +720,7 @@ You are not free. You are merely permitted.`,
 
 Élise wakes in a hospital three hundred kilometres away, with a story about a skiing accident and no memory of the winter. When she asks where you were, you tell her you were travelling for work. She believes you. Everyone always does.
 
-Your name appears in the Ledger now, in a column that does not record debts.
+Your name appears in the Ledger now, in a column that does not record debts. Once a year you carry the tenth to Rome yourself, and kneel, very gracefully, as Lucien taught you.
 
 Next Solstice, you stand in the circle. You do not cross it. You hold the staff, and you watch the doors, and when a young stranger arrives late, with the wrong word and the wrong eyes, you are the one who asks them — kindly, so kindly —
 

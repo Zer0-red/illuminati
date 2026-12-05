@@ -12,6 +12,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { paintedSky } from './textures.js';
 import { mulberry32 } from './util.js';
 import { createCharacter } from './characters.js';
+import { wheelGeometry } from './crest.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -3566,4 +3567,91 @@ export function statueFigure(ctx, x, y, z, ry, scale = 1.3) {
   });
   (ctx.group || ctx).add(c.root);
   return c;
+}
+
+// The doors no one in the house opens: a pair of tall leaves in the vault's
+// far wall, behind the Ledger, lacquered red and each bearing a five-spoked
+// gilt wheel, under a black marble doorcase whose frieze names the house the
+// Order answers to. A brass tithe slot is let into the right leaf. Local
+// frame: the wall face is z = 0, the room toward +z.
+const WHEEL_DOORS = { W: 1.76, Hd: 2.45, F: 0.2 };
+function wheelDoorsGeometry() {
+  return P('wheelDoors', () => {
+    const stone = [], gilt = [], wood = [], red = [], brass = [], dark = [], ins = [], dec = [];
+    const { W, Hd, F } = WHEEL_DOORS;
+    const put = (list, g, x, y, z) => { g.translate(x, y, z); list.push(g); return g; };
+    const rb = (w, h, d, r = 0.01) => new RoundedBoxGeometry(w, h, d, 1, Math.min(r, w / 2.2, h / 2.2, d / 2.2));
+    // the doorcase: an architrave run up one jamb, over the head and down
+    // the other, a gilt bead inside it, then a lettered frieze and a cornice
+    const path = [V(-W / 2, 0, 0), V(-W / 2, Hd, 0), V(W / 2, Hd, 0), V(W / 2, 0, 0)];
+    const n = V(0, 0, 1), side = sideToward(path, n, V(-3, 1, 0));
+    stone.push(sweep(PROFILES.architrave.map(([a, c]) => [a * 1.15, c * 1.5]), path, { up: n, side }));
+    gilt.push(sweep([[0, 0.0], [0, 0.03], [0.009, 0.04], [0.019, 0.034], [0.024, 0.02], [0.024, 0]], path.map((p) => p.clone().setZ(0.005)), { up: n, side: -side }));
+    const fy = Hd + F + 0.02;
+    put(stone, rb(W + 2 * F + 0.1, 0.3, 0.1, 0.01), 0, fy + 0.15, 0.05);
+    put(ins, new THREE.PlaneGeometry(W + 0.2, 0.17), 0, fy + 0.15, 0.101);
+    put(gilt, rb(W + 2 * F + 0.1, 0.014, 0.014, 0.005), 0, fy + 0.008, 0.1);
+    const cy = fy + 0.3 + 0.66 * 0.36;
+    const cw = (W + 2 * F + 0.3) / 2;
+    const cpath = [V(-cw, cy, 0), V(-cw, cy, 0.17), V(cw, cy, 0.17), V(cw, cy, 0)];
+    stone.push(sweep(PROFILES.cornice.map(([a, c]) => [a * 0.26, c * 0.36]), cpath, { up: V(0, 1, 0), side: sideToward(cpath, V(0, 1, 0), V(-5, cy, 0.1)) }));
+    // the two leaves, set back in the opening: an ebonised frame of stiles
+    // and rails, a raised red field above and below the lock rail, each
+    // field ringed with a gilt bead; the wheel on the upper field
+    const lw = W / 2 - 0.006, T = 0.06, z0 = 0.002;
+    const wheel = wheelGeometry(0.25, { depth: 0.55 });
+    for (const s of [-1, 1]) {
+      const cx = s * (lw / 2 + 0.003);
+      const st = 0.12, top = 0.13, bot = 0.22, lock = [0.86, 1.02];
+      put(wood, rb(st, Hd, T, 0.008), cx - lw / 2 + st / 2, Hd / 2, z0 + T / 2);
+      put(wood, rb(st, Hd, T, 0.008), cx + lw / 2 - st / 2, Hd / 2, z0 + T / 2);
+      put(wood, rb(lw - 2 * st + 0.01, top, T, 0.008), cx, Hd - top / 2, z0 + T / 2);
+      put(wood, rb(lw - 2 * st + 0.01, bot, T, 0.008), cx, bot / 2, z0 + T / 2);
+      put(wood, rb(lw - 2 * st + 0.01, lock[1] - lock[0], T, 0.008), cx, (lock[0] + lock[1]) / 2, z0 + T / 2);
+      const pw = lw - 2 * st;
+      for (const [y0, y1] of [[bot, lock[0]], [lock[1], Hd - top]]) {
+        const ph = y1 - y0;
+        put(red, rb(pw, ph, T * 0.7, 0.004), cx, (y0 + y1) / 2, z0 + T * 0.35);
+        // the raised field, bevelled to the frame
+        put(red, rb(pw - 0.09, ph - 0.09, 0.03, 0.012), cx, (y0 + y1) / 2, z0 + T * 0.7 + 0.004);
+        // gilt bead where the field meets the frame
+        for (const yy of [y0 + 0.008, y1 - 0.008]) put(gilt, rb(pw, 0.016, 0.016, 0.006), cx, yy, z0 + T * 0.72);
+        for (const xx of [cx - pw / 2 + 0.008, cx + pw / 2 - 0.008]) put(gilt, rb(0.016, ph, 0.016, 0.006), xx, (y0 + y1) / 2, z0 + T * 0.72);
+      }
+      const wy = (lock[1] + Hd - top) / 2;
+      put(gilt, wheel.clone(), cx, wy, z0 + T * 0.7 + 0.026);
+      // a ring pull on a gilt rose at the meeting stiles
+      const rx = s * 0.09;
+      const rose = new THREE.LatheGeometry([[0, 0], [0.012, 0], [0.03, 0.008], [0.06, 0.015], [0.075, 0.025], [0.07, 0.035], [0, 0.035]].map(([r, h]) => new THREE.Vector2(r, h)), 20);
+      rose.rotateX(Math.PI / 2);
+      put(gilt, rose, rx, 0.94 + 0.2, z0 + T);
+      const ring = new THREE.TorusGeometry(0.085, 0.012, 8, 28);
+      put(gilt, ring, rx, 0.94 + 0.2 - 0.085, z0 + T + 0.045);
+      // the tithe slot: a brass plate on the right leaf's lock rail, lettered DECIMA
+      if (s > 0) {
+        put(brass, rb(0.3, 0.1, 0.012, 0.004), cx + 0.03, (lock[0] + lock[1]) / 2, z0 + T + 0.006);
+        put(dark, rb(0.2, 0.014, 0.004, 0.002), cx + 0.03, (lock[0] + lock[1]) / 2 + 0.012, z0 + T + 0.0125);
+        put(dec, new THREE.PlaneGeometry(0.2, 0.026), cx + 0.03, (lock[0] + lock[1]) / 2 - 0.022, z0 + T + 0.0127);
+      }
+    }
+    // the meeting stiles' astragal, and a dark shadow gap behind the leaves
+    put(gilt, rb(0.022, Hd - 0.04, 0.02, 0.008), 0, Hd / 2, z0 + T + 0.008);
+    put(dark, new THREE.PlaneGeometry(W, Hd), 0, Hd / 2, -0.004);
+    return { stone: stripAttrs(stone), gilt: stripAttrs(gilt), wood: stripAttrs(wood), red: stripAttrs(red), brass: stripAttrs(brass), dark: stripAttrs(dark), ins: ins[0], dec: dec[0] };
+  });
+}
+
+export function wheelDoors(ctx, x, z, ry) {
+  const m = materials();
+  const g = wheelDoorsGeometry();
+  const M = mtx(x, 0, z, 0, ry, 0);
+  ctx.b.add(g.stone, m.marbleBlack, M);
+  ctx.b.add(g.gilt, m.gold, M);
+  ctx.b.add(g.wood, m.blackWood, M);
+  ctx.b.add(g.red, m.crestRed, M);
+  ctx.b.add(g.brass, m.brass, M);
+  ctx.b.add(g.dark, m.fabricDark, M);
+  ctx.b.add(g.ins, m.inscriptionRotaldi, M);
+  ctx.b.add(g.dec, m.inscriptionDecima, M);
+  return WHEEL_DOORS;
 }

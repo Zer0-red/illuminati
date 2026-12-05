@@ -258,7 +258,7 @@ export class NPCManager {
       const n = this.add({ build: 'robe', robe: 0x0a0809, hoodColor: 0x0a0809, mask: i % 3 === 0 ? 'gold' : 'volto', headwear: 'hood' }, { x, z, facing: face(x, z, 0, cz), room: 'sanctum', pose: 'kneel', watcher: false, kind: 'ritual' });
       this.ritual.push(n);
     }
-    this.add({ build: 'robe', robe: 0x5c0408, mask: 'gm', headwear: 'hood', hoodColor: 0x5c0408, trim: 0xc59a42, trimMetal: true, halo: true, staff: 'gold', scale: 1.06 }, { id: 'gm_rite', name: 'The Grand Master', x: 0, z: cz, facing: 0, room: 'sanctum', watcher: false, kind: 'ritual' });
+    this.add({ build: 'robe', robe: 0x5c0408, mask: 'gm', headwear: 'hood', hoodColor: 0x5c0408, trim: 0xc59a42, trimMetal: true, halo: true, staff: 'gold', wheel: true, scale: 1.06 }, { id: 'gm_rite', name: 'The Grand Master', x: 0, z: cz, facing: 0, room: 'sanctum', watcher: false, kind: 'ritual' });
 
     // ---------------- the crypt
     const elise = this.add({ build: 'gown', robe: 0x1a2232, mask: 'sleeper', headwear: 'none', hair: 0x3a2214, skin: 0xe0c8b0 }, { id: 'elise', name: 'Élise', x: 55.55, z: -42.6, room: 'crypt', watcher: false, kind: 'elise' });
@@ -334,7 +334,7 @@ export class NPCManager {
       { from: [R + 0.985, BIER.z + 0.015], to: [R + 0.79, BIER.z + 0.088], bend: 0.014 },
     ]));
 
-    const gm = this.add({ build: 'robe', robe: 0x5c0408, mask: 'gm', headwear: 'hood', hoodColor: 0x5c0408, trim: 0xc59a42, trimMetal: true, halo: true, staff: 'gold', scale: 1.06 }, { id: 'gm', name: 'The Grand Master', x: 65.5, z: -27.5, facing: Math.PI, room: 'crypt', watcher: false, kind: 'escort' });
+    const gm = this.add({ build: 'robe', robe: 0x5c0408, mask: 'gm', headwear: 'hood', hoodColor: 0x5c0408, trim: 0xc59a42, trimMetal: true, halo: true, staff: 'gold', wheel: true, scale: 1.06 }, { id: 'gm', name: 'The Grand Master', x: 65.5, z: -27.5, facing: Math.PI, room: 'crypt', watcher: false, kind: 'escort' });
     gm.char.root.visible = false;
     gm.hidden = true;
     this.escorts = [];

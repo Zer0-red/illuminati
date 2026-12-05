@@ -1999,13 +1999,23 @@ const FLOWER_S = 1024;
 export function flowerSilk() {
   return cached('flower-silk', () => {
     const S = FLOWER_S;
-    const fig = canvas(S), met = canvas(S);
-    const F = fig.getContext('2d'), M = met.getContext('2d');
+    const fig = canvas(S), met = canvas(S), col = canvas(S);
+    const F = fig.getContext('2d'), M = met.getContext('2d'), C = col.getContext('2d');
     for (const x of [F, M]) { x.fillStyle = '#000'; x.fillRect(0, 0, S, S); x.fillStyle = x.strokeStyle = '#fff'; x.lineCap = x.lineJoin = 'round'; }
+    C.clearRect(0, 0, S, S); C.lineCap = C.lineJoin = 'round';
     const r = mulberry32(1751);
     // every shape is drawn nine times, a repeat away each way, so the tile wraps
     const wrap = (x, fn) => { for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) { x.save(); x.translate(ox, oy); fn(); x.restore(); } };
-    const both = (fn) => { wrap(F, () => fn(F, false)); wrap(M, () => fn(M, true)); };
+    // brocaded: woven in a silk of its own colour, into the figure, the
+    // brocade mask and the colour of the threads; or only in the satin of the
+    // ground (tone on tone)
+    const paint = (colour, fn) => {
+      wrap(F, () => fn(F, null)); wrap(M, () => fn(M, null));
+      wrap(C, () => { C.fillStyle = C.strokeStyle = colour; fn(C, colour); });
+    };
+    const tone = (fn) => wrap(F, () => fn(F, null));
+    // the silks: a polychrome palette after the Spitalfields flowered silks
+    const PAL = { leaf: '#86a462', leafDk: '#5f7e48', stem: '#7a8a4e', rose: ['#f0bcbc', '#e08c96', '#c8606e'], bud: '#e4949c', carn: ['#7f9a58', '#aab6e2'], gold: '#d8b866' };
     const cut = (x, fn) => { x.save(); x.globalCompositeOperation = 'destination-out'; fn(); x.restore(); };
     const leafPath = (x, L, W) => {
       x.beginPath(); x.moveTo(0, 0);
@@ -2033,8 +2043,10 @@ export function flowerSilk() {
     // a full-blown rose: five broad outer petals with wavy rims, a ring of
     // smaller ones turned between them, and a heart of petals curling round
     // one another, each parted from the next by a line of the ground
-    const rose = (x, px, py, R, rot) => {
+    const rose = (x, px, py, R, rot, pal) => {
+      const tint = (i) => { if (pal) x.fillStyle = pal[i]; };
       x.save(); x.translate(px, py); x.rotate(rot);
+      tint(0);
       const petal = (a, d, w, h) => {
         x.save(); x.rotate(a); x.translate(0, -d);
         x.beginPath(); x.moveTo(-w * 0.55, h * 0.45);
@@ -2046,9 +2058,11 @@ export function flowerSilk() {
       const part = (fn) => cut(x, () => { x.lineWidth = Math.max(1.3, R * 0.04); fn(); });
       for (let k = 0; k < 5; k++) petal((k / 5) * Math.PI * 2, R * 0.5, R * 0.62, R * 0.62);
       part(() => { for (let k = 0; k < 5; k++) { const a = ((k + 0.5) / 5) * Math.PI * 2 - Math.PI / 2; x.beginPath(); x.moveTo(Math.cos(a) * R * 0.4, Math.sin(a) * R * 0.4); x.quadraticCurveTo(Math.cos(a + 0.12) * R * 0.75, Math.sin(a + 0.12) * R * 0.75, Math.cos(a) * R * 1.05, Math.sin(a) * R * 1.05); x.stroke(); } });
+      tint(1);
       for (let k = 0; k < 5; k++) petal(((k + 0.5) / 5) * Math.PI * 2, R * 0.3, R * 0.42, R * 0.4);
       part(() => { for (let k = 0; k < 5; k++) { const a = (k / 5) * Math.PI * 2 - Math.PI / 2; x.beginPath(); x.moveTo(Math.cos(a) * R * 0.22, Math.sin(a) * R * 0.22); x.lineTo(Math.cos(a) * R * 0.55, Math.sin(a) * R * 0.55); x.stroke(); } });
       // the heart: a spiral of petal edges
+      tint(2);
       x.beginPath(); x.arc(0, 0, R * 0.26, 0, Math.PI * 2); x.fill();
       part(() => {
         x.beginPath();
@@ -2058,9 +2072,11 @@ export function flowerSilk() {
       x.restore();
     };
     // a carnation from the side: a calyx and a fan of fringed petals
-    const carnation = (x, px, py, R, ang) => {
+    const carnation = (x, px, py, R, ang, pal) => {
       x.save(); x.translate(px, py); x.rotate(ang);
+      if (pal) x.fillStyle = pal[0];
       x.beginPath(); x.moveTo(-R * 0.16, R * 0.55); x.quadraticCurveTo(-R * 0.2, R * 0.05, -R * 0.05, -R * 0.05); x.lineTo(R * 0.05, -R * 0.05); x.quadraticCurveTo(R * 0.2, R * 0.05, R * 0.16, R * 0.55); x.closePath(); x.fill();
+      if (pal) x.fillStyle = pal[1];
       for (let k = 0; k < 7; k++) {
         const a = -Math.PI / 2 + (k - 3) * 0.36;
         x.save(); x.rotate(a + Math.PI / 2); x.translate(0, -R * 0.08);
@@ -2080,17 +2096,18 @@ export function flowerSilk() {
       x.restore();
     };
     const stemPath = (x, pts, w) => { x.lineWidth = w; x.beginPath(); pts.forEach(([px, py], i) => (i ? x.lineTo(px, py) : x.moveTo(px, py))); x.stroke(); };
-    // a spray: a stalk off the trail, leaves along it, a flower at its end
-    const spray = (x, brocaded, x0, y0, x1, y1, flower, R, side) => {
+    // a spray: a stalk off the trail, leaves along it, a flower at its end,
+    // the leaves in green silk, the flower in its own colours
+    const spray = (x0, y0, x1, y1, flower, R, side, pal, fcol) => {
       const mx = (x0 + x1) / 2 + side * (y1 - y0) * 0.18, my = (y0 + y1) / 2 - side * (x1 - x0) * 0.18;
-      if (!brocaded) {
-        x.lineWidth = 7; x.beginPath(); x.moveTo(x0, y0); x.quadraticCurveTo(mx, my, x1, y1); x.stroke();
-        const ang = Math.atan2(y1 - y0, x1 - x0);
+      const ang = Math.atan2(y1 - y0, x1 - x0);
+      paint(PAL.stem, (x) => { x.lineWidth = 7; x.beginPath(); x.moveTo(x0, y0); x.quadraticCurveTo(mx, my, x1, y1); x.stroke(); });
+      paint(PAL.leaf, (x) => {
         leaf(x, (x0 + mx) / 2, (y0 + my) / 2, ang - side * 1.0, R * 1.5, R * 0.42);
-        leaf(x, (mx + x1) / 2, (my + y1) / 2, ang + side * 1.15, R * 1.25, R * 0.36);
         leaf(x, x1 - Math.cos(ang) * R * 0.5, y1 - Math.sin(ang) * R * 0.5, ang - side * 2.2, R * 1.1, R * 0.32);
-      }
-      flower(x, x1, y1, R, Math.atan2(y1 - y0, x1 - x0) + Math.PI / 2);
+      });
+      paint(PAL.leafDk, (x) => leaf(x, (mx + x1) / 2, (my + y1) / 2, ang + side * 1.15, R * 1.25, R * 0.36));
+      paint(fcol, (x, c) => flower(x, x1, y1, R, ang + Math.PI / 2, c && pal));
     };
     for (const k of [0, 1]) {
       const cx = S * (0.25 + 0.5 * k), ph = k * 0.5, A = S * 0.075;
@@ -2098,32 +2115,28 @@ export function flowerSilk() {
       const pts = [];
       for (let y = 0; y <= S; y += 8) pts.push([sx(y), y]);
       const yAt = (t) => ((t - ph + 2) % 1) * S; // where sin(2π(y/S+ph)) has phase t
-      // the trail itself, a stout stem with a thinner one twined about it
-      wrap(F, () => {
-        stemPath(F, pts, 10);
-        const tw = [];
-        for (let y = 0; y <= S; y += 6) tw.push([sx(y) + 9 * Math.sin(y / S * Math.PI * 12), y]);
-        stemPath(F, tw, 4);
-      });
+      // the trail itself: a stout stem brocaded in olive silk, a thinner one
+      // twined about it in a gilt thread
+      paint(PAL.stem, (x) => stemPath(x, pts, 10));
+      const tw = [];
+      for (let y = 0; y <= S; y += 6) tw.push([sx(y) + 9 * Math.sin(y / S * Math.PI * 12), y]);
+      paint(PAL.gold, (x) => stemPath(x, tw, 3.5));
       const yR = yAt(0.25), yL = yAt(0.75);
-      both((x, brocaded) => {
-        // a rose out from each outer bend, a carnation from each inner one
-        spray(x, brocaded, sx(yR), yR + 30, sx(yR) + S * 0.13, yR - S * 0.03, rose, 92, -1);
-        spray(x, brocaded, sx(yL), yL + 30, sx(yL) - S * 0.12, yL - S * 0.04, carnation, 96, 1);
-        // and between them a rosebud each way, off the straight of the stem
-        for (const [t, sd] of [[0, 1], [0.5, -1]]) {
-          const y = yAt(t);
-          spray(x, brocaded, sx(y), y + 18, sx(y) + sd * S * 0.075, y - S * 0.07, (c, px, py, R, a) => bud(c, px, py, R, a + sd * 0.3), 34, -sd);
-          if (!brocaded) leaf(x, sx(y), y + 60, -Math.PI / 2 - sd * 2.3, 74, 22);
-        }
-      });
+      // a rose out from each outer bend, a carnation from each inner one
+      spray(sx(yR), yR + 30, sx(yR) + S * 0.13, yR - S * 0.03, rose, 92, -1, PAL.rose, PAL.rose[1]);
+      spray(sx(yL), yL + 30, sx(yL) - S * 0.12, yL - S * 0.04, carnation, 96, 1, PAL.carn, PAL.carn[1]);
+      // and between them a rosebud each way, off the straight of the stem
+      for (const [t, sd] of [[0, 1], [0.5, -1]]) {
+        const y = yAt(t);
+        spray(sx(y), y + 18, sx(y) + sd * S * 0.075, y - S * 0.07, (c, px, py, R, a) => bud(c, px, py, R, a + sd * 0.3), 34, -sd, null, PAL.bud);
+        paint(PAL.leaf, (x) => leaf(x, sx(y), y + 60, -Math.PI / 2 - sd * 2.3, 74, 22));
+      }
     }
     // sprigs strewn in the ground between the trails
-    for (const [px, py] of [[0.5, 0.1], [0.5, 0.6], [0.0, 0.35], [0.0, 0.85]]) {
+    for (const [px, py] of [[0.5, 0.1], [0.5, 0.6], [0.0, 0.35], [0.0, 0.85], [0.42, 0.36], [0.58, 0.86], [0.08, 0.1], [0.92, 0.6]]) {
       const x0 = px * S + (r() - 0.5) * 30, y0 = py * S + (r() - 0.5) * 30, a = (r() - 0.5) * 1.2;
       // (in the satin of the ground only: they are not brocaded)
-      wrap(F, () => {
-        const x = F;
+      tone((x) => {
         x.save(); x.translate(x0, y0); x.rotate(a); x.scale(1.6, 1.6);
         stemPath(x, [[0, 24], [0, -6]], 3); leaf(x, 0, 14, 0.5, 34, 10); leaf(x, 0, 8, Math.PI - 0.5, 30, 9);
         for (let j = 0; j < 5; j++) { const aa = (j / 5) * Math.PI * 2 + 0.4; x.beginPath(); x.ellipse(Math.cos(aa) * 9, -10 + Math.sin(aa) * 9, 8, 6, aa, 0, Math.PI * 2); x.fill(); }
@@ -2131,6 +2144,13 @@ export function flowerSilk() {
       });
     }
     const fd = F.getImageData(0, 0, S, S).data, md = M.getImageData(0, 0, S, S).data;
+    // the thread colours, bled out past each shape's edge so the filtered
+    // texture never fetches the empty ground at a petal's rim
+    const tc = canvas(S), T2 = tc.getContext('2d');
+    T2.fillStyle = PAL.leaf; T2.fillRect(0, 0, S, S);
+    for (const b of [12, 6, 3]) { T2.filter = `blur(${b}px)`; for (let n = 0; n < 3; n++) for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) T2.drawImage(col, ox, oy); }
+    T2.filter = 'none';
+    T2.drawImage(col, 0, 0);
     // shading woven into the figure: each shape lighter toward its edge and
     // darker in its heart, the way the weaver shaded a petal in steps of
     // a lighter and darker thread (a blurred mask is near 1 deep inside)
@@ -2174,6 +2194,6 @@ export function flowerSilk() {
     const soft = canvas(S), sx2 = soft.getContext('2d');
     sx2.filter = 'blur(0.6px)';
     for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) sx2.drawImage(hgt, ox, oy);
-    return { layers: finish(lay, { srgb: false }), normal: heightToNormal(soft, 2.2) };
+    return { layers: finish(lay, { srgb: false }), normal: heightToNormal(soft, 2.2), colour: finish(tc) };
   });
 }

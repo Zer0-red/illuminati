@@ -10,6 +10,7 @@ import { featherTexture, creaseNormal, heightToNormal, broadcloth, flowerSilk } 
 import { materials } from './materials.js';
 import { texView, A, JAW_PIVOT } from './assets.js';
 import { mulberry32 } from './util.js';
+import { wheelGeometry } from './crest.js';
 
 const geoCache = new Map();
 const matCache = new Map();
@@ -2679,7 +2680,7 @@ function fabric(color, kind = 'velvet') {
       const hsl = c.getHSL({});
       mat.specularColor = new THREE.Color().setHSL(hsl.h, Math.min(1, hsl.s * 0.7), 0.72);
     }
-    let uThread = null;
+    let uThread = null, uPoly = null, uPolyMap = null;
     if (brocade) {
       mat.roughnessMap = mat.metalnessMap = rep(fs.layers, BROCADE_REP);
       // (a gilt thread twisted in with the brocading silk)
@@ -2692,6 +2693,10 @@ function fabric(color, kind = 'velvet') {
       const thread = l > 0.42 ? c.clone().lerp(new THREE.Color(0xffffff), 0.3)
         : new THREE.Color(l < 0.06 ? 0xd0d0d4 : h < 0.06 || h > 0.94 ? 0xe8dcc0 : h < 0.17 ? 0xece4d0 : h < 0.5 ? 0xe4c0b8 : h < 0.72 ? 0xdcdad2 : 0xe2cdd6);
       uThread = { value: thread };
+      // the gown's own silk is brocaded in colours, pinks and lilacs on green
+      // stems; the pale petticoat silks only in their own colour
+      uPoly = { value: l > 0.42 ? 0 : 1 };
+      uPolyMap = { value: rep(fs.colour, BROCADE_REP) };
     }
     if (normalMap) {
       mat.normalScale.setScalar(kind === 'velvet' ? 0.6 : kind === 'satin' ? 0.18 : wool ? 0.5 : 0.4);
@@ -2710,14 +2715,15 @@ function fabric(color, kind = 'velvet') {
         if (uThread) {
           // the satin of the figure a shade lighter than the ground, the
           // flowers the colour of their silk, shaded as they were woven
-          sh.uniforms.uThread = uThread;
+          Object.assign(sh.uniforms, { uThread, uPoly, uPolyMap });
           sh.fragmentShader = sh.fragmentShader
-            .replace('#include <common>', '#include <common>\nuniform vec3 uThread;')
+            .replace('#include <common>', '#include <common>\nuniform vec3 uThread;\nuniform float uPoly;\nuniform sampler2D uPolyMap;')
             .replace('#include <map_fragment>', `#include <map_fragment>
               {
                 vec4 lay = texture2D( roughnessMap, vRoughnessMapUv );
+                vec3 thr = mix( uThread, texture2D( uPolyMap, vRoughnessMapUv ).rgb * 1.1, uPoly );
                 diffuseColor.rgb *= 1.0 + 0.6 * lay.r * ( 1.0 - lay.b );
-                diffuseColor.rgb = mix( diffuseColor.rgb, uThread * ( 0.3 + 0.8 * lay.r ), lay.b );
+                diffuseColor.rgb = mix( diffuseColor.rgb, thr * ( 0.3 + 0.8 * lay.r ), lay.b );
               }`);
         }
       };
@@ -4038,6 +4044,16 @@ export function createCharacter(opts = {}) {
     }), tm);
     body.add(trim);
     }
+  }
+
+  // The Marchese's clasp: a gilt wheel of five spokes closing the cape at
+  // the throat, the arms of his house where the Order wears its Eye
+  if (o.wheel && o.build === 'robe') {
+    const clasp = new THREE.Mesh(geo('wheelClasp', () => wheelGeometry(0.05, { depth: 0.7, studs: 2 })), m.gold);
+    clasp.position.set(0, 1.43, 0.176);
+    clasp.rotation.x = -0.32;
+    clasp.name = 'wheelClasp';
+    body.add(clasp);
   }
 
   // Arms. The player's swing from the shoulder; ladies hold their hands

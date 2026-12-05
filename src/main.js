@@ -43,6 +43,9 @@ const MURMURS = [
   '"I lost a ministry at cards in the Library once. Got it back the following year."',
   '"Smile, darling. Oh — of course. The mask."',
   '"The portraits in the Gallery. Have you noticed? The eyes are always a little too bright."',
+  '"My grandmother was Roman. She would never say their name — only quelli della ruota, the ones with the wheel. In Trastevere they call them the crime family. Not loudly."',
+  '"The Baron bowed to someone on the stair tonight. Bowed! The Baron does not bow."',
+  '"Every Epiphany a sealed case leaves this house for Rome. My husband says it is wine. It is not wine."',
 ];
 
 // One autosave slot: the whole story state plus where the player stood.
@@ -862,6 +865,11 @@ class Game {
       label: () => 'Take the Ledger of Debts and the Obsidian Key',
       action: () => this.takeLedger(),
     });
+    I.push({
+      id: 'wheel_doors', x: 23.35, z: -1, r: 1.5,
+      label: () => (this.flag('wheel_doors') && !this.hasItem('tithe_letter') ? 'Reach into the tithe slot' : 'Examine the red doors'),
+      action: () => this.wheelDoors(),
+    });
     ex('gold', 22.2, -2.9, 'Examine the gold', 'gold', 1.0);
     ex('gold2', 22.2, 0.9, 'Examine the gold', 'gold', 1.0);
     // sanctum
@@ -989,6 +997,25 @@ class Game {
     this.setObjective('elise', this.flag('sanctum_admitted')
       ? 'The Obsidian Key opens the iron gate behind the Sanctum altar. Find Élise below.'
       : 'The Obsidian Key opens the way below the Sanctum. First, get past the Warden.');
+  }
+
+  // The red doors behind the Ledger: first the arms, then what came
+  // through the slot the other way.
+  wheelDoors() {
+    if (!this.flag('wheel_doors')) {
+      this.setFlag('wheel_doors');
+      this.addClue('wheel_doors');
+      this.examine(EXAMINE.wheel_doors);
+      return;
+    }
+    if (!this.hasItem('tithe_letter')) {
+      this.addItem('tithe_letter');
+      this.setFlag('wheel');
+      this.addClue('the_wheel');
+      this.readDoc('tithe_letter');
+      return;
+    }
+    this.examine('The gilt wheels catch the candlelight, five spokes apiece. However long you look at them, they never quite seem to stop turning.');
   }
 
   crypGate() {
