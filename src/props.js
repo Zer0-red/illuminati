@@ -1919,12 +1919,14 @@ export function globe(ctx, x, z, ry = 0) {
   addCollider(x - 0.42, z - 0.42, x + 0.42, z + 0.42, { tall: false });
 }
 
+// A writing desk's light: in the 1740s a candle in a brass stick (the oil
+// lamp under a glass chimney is forty years off).
 export function deskLamp(ctx, x, y, z) {
   const m = materials();
-  if (place(ctx, 'vintage_oil_lamp', x, y, z, 0, { height: 0.55 })) {
-    ctx.lights.addFlame(ctx.room, V(x, y + 0.27, z), 0.03);
-    // the light sits just above the chimney; inside it the glass would blow out
-    ctx.lights.addSource(ctx.room, V(x, y + 0.62, z), { color: 0xffc070, intensity: 2.4, range: 4.5, flicker: 0.04 });
+  const obj = place(ctx, 'brass_candleholders', x, y, z, 0, { height: 0.3 }, { node: 'brass_candleholder_01' });
+  if (obj) {
+    lightCandles(ctx, obj, 0.04);
+    ctx.lights.addSource(ctx.room, V(x, y + 0.42, z), { color: 0xffb060, intensity: 2.2, range: 4.2, flicker: 0.08 });
     return;
   }
   ctx.b.put(G.cyl(), m.brass, x, y + 0.02, z, 0, 0, 0, 0.09, 0.04, 0.09);

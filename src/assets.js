@@ -39,7 +39,7 @@ export const MODEL_IDS = [
   'fancy_picture_frame_02', 'ornate_mirror_01', 'marble_bust_01', 'lion_head', 'gothic_statue', 'horse_statue_01',
   'mantel_clock_01', 'vintage_grandfather_clock_01', 'large_iron_gate', 'treasure_chest', 'kite_shield',
   'antique_estoc', 'tea_set_01', 'lantern_chandelier_01', 'wooden_candlestick',
-  'vintage_oil_lamp', 'antique_ceramic_vase_01', 'brass_vase_01',
+  'antique_ceramic_vase_01', 'brass_vase_01',
 ];
 
 const COLOR_MAPS = new Set(['diff', 'grey', 'pattern']);

@@ -59,7 +59,6 @@ MODELS = {
     'tea_set_01': 256,
     'lantern_chandelier_01': 512,
     'wooden_candlestick': 256,
-    'vintage_oil_lamp': 512,
     'antique_ceramic_vase_01': 512,
     'brass_vase_01': 512,
 }
