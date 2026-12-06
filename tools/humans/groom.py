@@ -502,8 +502,10 @@ def groom(key):
             # the roots up (not standing off the brow at the hairline)
             # (lying close for its first centimetre, so the hairline itself
             # is not lifted off the brow as a visor)
-            rise = float(smooth(0.01, 0.07, s)) * (1 - float(smooth(0.08, 0.14, s)))
-            return base + 0.017 * front * front * rise
+            # (a round pouf, carried well back over the crown and round
+            # the temples, not a ledge over the brow on a flat top)
+            rise = float(smooth(0.01, 0.075, s)) * (1 - float(smooth(0.1, 0.2, s)))
+            return base + 0.021 * front ** 1.3 * rise
         # a man's: a little toupee at the front, then close over the crown
         return base + 0.008 * front ** 3 * math.sin(min(math.pi, s / 0.06 * math.pi))
 

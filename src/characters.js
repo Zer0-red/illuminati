@@ -3466,7 +3466,7 @@ const WIG_LIGHT = 'float gLock = 1.0;\n' + THREE.ShaderChunk.lights_physical_par
       float deep = 1.0;
     #endif
     // the highlight lies on single hairs, not evenly across the lock
-    float hairs = gLock * gLock * 2.2;
+    float hairs = mix( gLock * gLock * 2.2, 0.9, uWigEven );
     reflectedLight.directSpecular += directLight.color * wrap * deep * ( 0.2 * s1 * hairs + 0.24 * s2 * material.diffuseColor * 2.0 * ( 0.5 + 0.5 * hairs ) ) * uWigShine;
     // light through a strand and round it: the hair's diffuse goes as the
     // sine of the light's angle to the strand, wrapped
@@ -3487,12 +3487,17 @@ function wigMaterials(H, color) {
   return [wigMaterial(H, color, H.shell), wigMaterial(H, color, H.lock)];
 }
 function wigMaterial(H, color, tex = H.lock) {
-  return cached(matCache, 'wig-' + color + (tex === H.lock ? '' : '-shell'), () => {
+  // a lady's dressed hair is pomaded and powdered over its pad: smoother
+  // than a gentleman's, its hairs lying together, the strands' light and
+  // dark evened out
+  const dressed = H.key === 'f';
+  const even = dressed ? (tex === H.lock ? 0.25 : 0.45) : 0;
+  return cached(matCache, 'wig-' + color + (tex === H.lock ? '' : '-shell') + (dressed ? '-f' : ''), () => {
     const c = new THREE.Color(color);
     const mat = new THREE.MeshPhysicalMaterial({
       // (the hair textures are mid-grey: lift dark hair, less so powdered)
       color: c.clone().multiplyScalar(1.7 - 0.7 * c.getHSL({}).l), map: tex, vertexColors: true,
-      alphaTest: 0.45, alphaToCoverage: true, bumpMap: tex, bumpScale: tex === H.lock ? 0.8 : 0.4,
+      alphaTest: 0.45, alphaToCoverage: true, bumpMap: tex, bumpScale: (tex === H.lock ? 0.8 : 0.4) * (1 - 0.8 * even),
       side: THREE.DoubleSide, roughness: 0.7, specularIntensity: 0.12,
       sheen: 0.12, sheenColor: c.clone().lerp(new THREE.Color(0xffffff), 0.15), sheenRoughness: 0.5, envMapIntensity: 0.2,
     });
@@ -3500,11 +3505,14 @@ function wigMaterial(H, color, tex = H.lock) {
     const shine = 1.0 - 0.6 * c.getHSL({}).l;
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uWigShine = { value: shine };
+      shader.uniforms.uWigEven = { value: even };
       shader.vertexShader = 'attribute vec3 strand;\nvarying vec3 vStrand;\n' + shader.vertexShader.replace(
         '#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n  vStrand = normalMatrix * strand;');
-      shader.fragmentShader = 'varying vec3 vStrand;\nuniform float uWigShine;\n' + shader.fragmentShader
+      shader.fragmentShader = 'varying vec3 vStrand;\nuniform float uWigShine;\nuniform float uWigEven;\n' + shader.fragmentShader
         .replace('#include <lights_physical_pars_fragment>', WIG_LIGHT)
-        .replace('#include <map_fragment>', '#include <map_fragment>\n  gLock = sampledDiffuseColor.r;');
+        .replace('#include <map_fragment>', `#include <map_fragment>
+  gLock = sampledDiffuseColor.r;
+  diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.6 ) / max( sampledDiffuseColor.rgb, vec3( 0.05 ) ), uWigEven );`);
     };
     mat.customProgramCacheKey = () => 'wig';
     return mat;
