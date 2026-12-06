@@ -180,11 +180,13 @@ def hairline_elev(a, style):
     # drops behind it to the nape)
     if style == 'f':
         # (an updo's nape: the hairline level with the lobes of the ears,
-        # in a shallow curve across the neck, not a point run down it)
+        # in a shallow curve across the neck, not a point run down it; any
+        # lower and the hair swept up from it read from behind as a bob
+        # hanging over the neck)
         # (over the brow a rounded arch, falling away from the middle from
         # the first, so that seen from a little above it is still an arch
         # and not drawn by the perspective into an M)
-        pts = [(0, 0.44), (0.25, 0.42), (0.5, 0.36), (0.9, 0.235), (1.08, 0.14), (1.2, 0.04), (1.3, 0.08), (1.45, 0.17), (1.85, 0.1), (2.05, -0.42), (2.3, -0.72), (2.6, -0.83), (2.9, -0.87), (np.pi, -0.9)]
+        pts = [(0, 0.44), (0.25, 0.42), (0.5, 0.36), (0.9, 0.235), (1.08, 0.14), (1.2, 0.04), (1.3, 0.08), (1.45, 0.17), (1.85, 0.1), (2.05, -0.42), (2.3, -0.67), (2.6, -0.75), (2.9, -0.78), (np.pi, -0.79)]
     else:
         pts = [(0, 0.42), (0.5, 0.37), (0.9, 0.27), (1.15, 0.2), (1.55, 0.16), (1.85, 0.08), (2.05, -0.45), (2.35, -0.83), (2.8, -0.98), (np.pi, -1.0)]
     xs, ys = zip(*pts)
