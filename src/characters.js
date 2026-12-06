@@ -4733,8 +4733,15 @@ export function reachingArms(ch, { white = true, gripping = false, gripSide = 0 
     const anchor = new THREE.Group();
     anchor.position.copy(shoulder);
     ch.body.add(anchor);
+    // and a fourth at the elbow turned half as far as the forearm, which
+    // the cloth over the joint follows: the sleeve goes round the bend in
+    // two shallow turns, not one sharp one that left a corner on the
+    // outside of the elbow and a fold through it inside
+    const mid = new THREE.Group();
+    mid.position.copy(fore.position);
+    ch.body.add(mid);
     (ch.root || ch.body).updateMatrixWorld(true);
-    sleeve.bind(new THREE.Skeleton([upper, fore, anchor]));
+    sleeve.bind(new THREE.Skeleton([upper, fore, anchor, mid]));
     // (where the elbow is, for those who follow it)
     const elbow = new THREE.Group();
     ch.body.add(elbow);
@@ -4742,7 +4749,7 @@ export function reachingArms(ch, { white = true, gripping = false, gripSide = 0 
     handShape(hand, gripping || gripSide === s ? 1 : 0);
     hand.scale.setScalar(gown ? 0.84 : 0.92);
     ch.body.add(hand);
-    return { s, shoulder, upper, fore, hand, elbow, L1, L2, wrist: new THREE.Vector3() };
+    return { s, shoulder, upper, fore, mid, hand, elbow, L1, L2, wrist: new THREE.Vector3() };
   });
 }
 
@@ -4786,11 +4793,15 @@ function reachSleeveGeometry(gown, L1) {
     const n = g.attributes.position.count;
     const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
     for (let i = 0; i < n; i++) {
-      const w = smooth(-L1 + 0.035, -L1 - 0.025, meta[i]);
+      // upper arm to the half-turned elbow over the last few centimetres
+      // above the joint, and on from it to the forearm below
+      const y = meta[i];
+      const wm = smooth(-L1 + 0.1, -L1 + 0.005, y) * (1 - smooth(-L1 - 0.005, -L1 - 0.1, y));
+      const wf = smooth(-L1 - 0.005, -L1 - 0.1, y);
       // (the head, from a little below the shoulder up, partly the body's)
-      const wb = 0.55 * smooth(-0.07, 0.03, meta[i]);
-      si.set([0, 1, 2, 0], i * 4);
-      sw.set([(1 - wb) * (1 - w), (1 - wb) * w, wb, 0], i * 4);
+      const wb = 0.55 * smooth(-0.07, 0.03, y);
+      si.set([0, 1, 2, 3], i * 4);
+      sw.set([(1 - wb) * (1 - wm - wf), (1 - wb) * wf, wb, (1 - wb) * wm], i * 4);
     }
     g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
     g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
@@ -4819,6 +4830,7 @@ export function reachArm(arm, target, pole, dir, up) {
   arm.fore.position.copy(_re);
   if (arm.elbow) arm.elbow.position.copy(_re);
   arm.fore.quaternion.setFromUnitVectors(DOWN, _rb.subVectors(arm.wrist, _re).normalize());
+  if (arm.mid) { arm.mid.position.copy(_re); arm.mid.quaternion.slerpQuaternions(arm.upper.quaternion, arm.fore.quaternion, 0.5); }
   orientHand(arm.hand, arm.wrist, dir, up);
   return arm.wrist;
 }

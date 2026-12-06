@@ -4,7 +4,7 @@
 // are found each frame in world space from where the two bodies stand, so
 // the hold follows the turn, the rise and fall and each partner's lean.
 import * as THREE from 'three';
-import { reachingArms, reachArm } from './characters.js';
+import { reachingArms, reachArm, handShape } from './characters.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const _m = new THREE.Vector3(), _f = new THREE.Vector3(), _l = new THREE.Vector3();
@@ -13,6 +13,13 @@ const _q = new THREE.Quaternion();
 
 export function rigCouple(p) {
   p.arms = { a: reachingArms(p.a.char), b: reachingArms(p.b.char) };
+  // the raised hands flat, palm to palm, the fingers long; below, his open
+  // palm, and her fingers lying over it, a little closed round his
+  const [aR, aL] = p.arms.a, [bR, bL] = p.arms.b;
+  handShape(aL.hand, 0, 0.8);
+  handShape(bR.hand, 0, 0.8);
+  handShape(aR.hand, 0, 0.6);
+  handShape(bL.hand, 0.3, 0.3);
 }
 
 // reach `arm` of `ch` to a world point, with world-space pole and hand axes
