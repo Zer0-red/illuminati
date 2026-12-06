@@ -153,8 +153,26 @@ export class Gait {
     // ---- head: steadied against the bob, eyes on where the camera looks
     const lookYaw = look ? clamp(look.yaw, -1.1, 1.1) * (Math.abs(look.yaw) < 1.9 ? 1 : 0) : 0;
     this.headYaw = damp(this.headYaw, lookYaw * (1 - w * 0.6), 4, dt);
-    this.headPitch = damp(this.headPitch, (look ? clamp(look.pitch, -0.4, 0.5) * 0.45 : 0) - body.rotation.x * 0.7, 4, dt);
-    ch.head.rotation.set(this.headPitch + (1 - w) * breath * 0.012, this.headYaw - body.rotation.y, -body.rotation.z * 0.6, 'YXZ');
+
+    // ---- the chest, where the figure has a spine: it turns against the
+    // pelvis, the shoulder going forward with the arm that swings forward
+    // (the arms' swing is the measure of it), and stays level while the
+    // hips rock; at rest it rises and falls with the breath and takes a
+    // share of a turn of the head, so that looking round is the body's as
+    // well as the neck's
+    const chest = ch.chest;
+    let cx = 0, cy = 0, cz = 0;
+    if (chest) {
+      let twist = 0;
+      ch.arms.forEach((arm) => { twist += Math.sign(arm.position.x) * arm.rotation.x; });
+      this.chestLook = damp(this.chestLook || 0, this.headYaw * 0.3 * (1 - w * 0.5), 3, dt);
+      cy = twist * lerp(0.1, 0.09, run) * (1 - cr * 0.5) - body.rotation.y + this.chestLook;
+      cz = -w * Math.sin(TAU * p) * 0.025 * 1.3;
+      cx = w * run * 0.05 + cr * 0.06 - (1 - w) * breath * 0.007;
+      chest.rotation.set(cx, cy, cz, 'YXZ');
+    }
+    this.headPitch = damp(this.headPitch, (look ? clamp(look.pitch, -0.4, 0.5) * 0.45 : 0) - (body.rotation.x + cx) * 0.7, 4, dt);
+    ch.head.rotation.set(this.headPitch + (1 - w) * breath * 0.012, this.headYaw - body.rotation.y - cy, -(body.rotation.z + cz) * 0.6, 'YXZ');
 
     // ---- the silk hair-bag at the nape: it hangs plumb whatever the head
     // does, is kicked back off the collar by each footfall and falls again,
@@ -162,7 +180,7 @@ export class Gait {
     const bag = ch.bag;
     if (bag) {
       const rest = bag.userData.rest;
-      const pitch = body.rotation.x + ch.head.rotation.x, roll = body.rotation.z + ch.head.rotation.z;
+      const pitch = body.rotation.x + cx + ch.head.rotation.x, roll = body.rotation.z + cz + ch.head.rotation.z;
       const kick = (0.5 + 0.5 * Math.sin(2 * TAU * p - 1.4)) ** 2 * w * lerp(0.1, 0.24, run);
       this.bagLag = damp(this.bagLag || 0, Math.min(0.25, Math.abs(v - (this._bagV || 0)) / Math.max(dt, 1e-3) * 0.02), 3, dt);
       this._bagV = v;

@@ -1138,6 +1138,8 @@ function coatPleats(ad, y) {
 }
 
 const COAT_ARMHOLE = 0.032; // how much narrower under the arms
+// the spine's pivot at the waist, and the height by which the chest carries all
+const SPINE = [1.0, 1.3];
 // `armed`: the coat of a figure with sleeves. Its body is cut narrower under
 // the arms, as a coat is, so that the sleeves hang outside it from the
 // shoulder points and the breadth of the shoulders is the sleeve heads'; an
@@ -5476,12 +5478,57 @@ export function createCharacter(opts = {}) {
     c.receiveShadow = true;
   });
   root.scale.setScalar(o.scale);
+  // The spine, for the player: a chest above the waist that the walk turns
+  // against the pelvis (gait.js), the shoulders swinging forward with the
+  // arm that comes forward while the hips go the other way. The arms, the
+  // head and the neck ride on it; the baked clothes above the waist are
+  // skinned to the pelvis and the chest by height, the twist spread up the
+  // back from the waist to under the arms, so the coat turns as cloth over
+  // a body does and its skirts stay with the hips.
+  let chest = null;
+  const spined = [];
+  if (o.arms && o.build === 'coat') {
+    chest = new THREE.Group();
+    chest.name = 'chest';
+    chest.position.set(0, SPINE[0], 0);
+    body.add(chest);
+    root.updateMatrixWorld(true);
+    chest.attach(head);
+    for (const a of arms) chest.attach(a);
+    for (const c of [...body.children]) {
+      if (!c.isMesh || c.isSkinnedMesh || c === blob) continue;
+      const pos = c.geometry.attributes.position;
+      let top = -Infinity;
+      for (let i = 0; i < pos.count; i++) top = Math.max(top, pos.getY(i));
+      if (top <= SPINE[0]) continue;
+      // (the bake left these in the body's own frame)
+      const g = c.geometry.clone();
+      const si = new Uint16Array(pos.count * 4), sw = new Float32Array(pos.count * 4);
+      for (let i = 0; i < pos.count; i++) {
+        const w = smooth(SPINE[0], SPINE[1], pos.getY(i));
+        si[i * 4 + 1] = 1;
+        sw[i * 4] = 1 - w; sw[i * 4 + 1] = w;
+      }
+      g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
+      g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+      const sk = new THREE.SkinnedMesh(g, c.material);
+      sk.name = c.name;
+      sk.frustumCulled = false;
+      sk.castShadow = c.castShadow; sk.receiveShadow = c.receiveShadow;
+      body.remove(c);
+      body.add(sk);
+      spined.push(sk);
+    }
+    root.updateMatrixWorld(true);
+    for (const sk of spined) sk.bind(new THREE.Skeleton([body, chest]));
+  }
+  const trunk = chest || body;
   for (const arm of arms) {
     // the sleeve's head with the body, the rest with the arm's two bones
     const { sleeve, elbow } = arm.userData;
     if (!sleeve) continue;
     root.updateMatrixWorld(true);
-    sleeve.bind(new THREE.Skeleton([body, arm, elbow]));
+    sleeve.bind(new THREE.Skeleton([trunk, arm, elbow]));
   }
   if (legMesh) {
     // the pelvis, then each leg's thigh, shin and foot, left (+x) first
@@ -5492,10 +5539,11 @@ export function createCharacter(opts = {}) {
   if (human) {
     // two "bones", the body and the head: the neck bends between them
     root.updateMatrixWorld(true);
-    human.bind(new THREE.Skeleton([body, head, jaw]));
+    human.bind(new THREE.Skeleton([trunk, head, jaw]));
     human.castShadow = true;
   }
   const speaks = !!jaw && (HALF_MASKS.has(o.mask) || o.mask === 'none');
   ch.jaw = speaks ? jaw : null;
+  ch.chest = chest;
   return ch;
 }
