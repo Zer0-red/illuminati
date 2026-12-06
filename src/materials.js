@@ -45,7 +45,7 @@ export function materials() {
   };
 
   M = {
-    marble: pbr('marble_checker', { color: 0xd6cec4, roughness: 2.4, envMapIntensity: 0.9, normalScale: 0.6 }, { map: T.marbleChecker(), roughness: 0.3, envMapIntensity: 0.7 }),
+    marble: pbr('marble_checker', { color: 0xbab2a8, roughness: 2.4, envMapIntensity: 0.9, normalScale: 0.6 }, { map: T.marbleChecker(), roughness: 0.3, envMapIntensity: 0.7 }),
     parquet: pbr('herringbone_parquet', { color: 0xa47058, roughness: 2.1, envMapIntensity: 0.6, rep: 1.4 }, { map: T.parquet(), roughness: 0.45, envMapIntensity: 0.5 }),
     // honed limestone dalles in running courses, the floor of the offices
     dalle: pbr('floor_tiles_02', { color: 0x8a8274, envMapIntensity: 0.45, normalScale: 1.1 }, { map: stoneF.map, normalMap: stoneF.normal, roughness: 0.8 }),
