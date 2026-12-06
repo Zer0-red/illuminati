@@ -3293,7 +3293,7 @@ export function withSkinScatter(mat) {
 // Light scatters further through skin in red than in blue: the diffuse
 // takes the fine relief (pores, creases) mostly in blue, the red seeing a
 // softer surface, and the shading wraps past the terminator most in red.
-const HSKIN_LIGHT = 'float gSkinThin = 0.2;\nvec3 gSkinGeo = vec3( 0.0, 0.0, 1.0 );\n' + THREE.ShaderChunk.lights_physical_pars_fragment.replace(
+const HSKIN_LIGHT = 'float gSkinThin = 0.2;\nvec3 gSkinGeo = vec3( 0.0, 0.0, 1.0 );\nfloat gLip = 0.0;\n' + THREE.ShaderChunk.lights_physical_pars_fragment.replace(
   'reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F );',
   `{
     vec3 L = directLight.direction;
@@ -3381,6 +3381,42 @@ float ageHeight( vec3 q, out float cav, out float brow, out float shade ) {
 }
 `;
 
+// The lips, found in the head's own frame from the sculpt's landmarks
+// (tools/humans: the upper lip's crest, the parting, the lower lip's, as
+// [y, z]): the vermilion of each lip, the upper drawn up into the bow at
+// the middle and both narrowing to the corners. Over it the lips are
+// moist (a tight, bright highlight, strongest along the lower lip), rosier
+// than the skin, thin enough for the light to redden through them, and
+// creased in the fine upright lines that break the highlight; a pale roll
+// of skin runs along the upper lip's border.
+const LIP_CHUNK = `
+uniform vec4 uLip;
+varying vec3 vLipQ;
+float lpHash( float n ) { return fract( sin( n ) * 43758.5453 ); }
+float lpNoise( float x ) { float i = floor( x ), f = fract( x ); f = f * f * ( 3.0 - 2.0 * f ); return mix( lpHash( i ), lpHash( i + 1.0 ), f ); }
+float lipMask( vec3 q, out float upper, out float border, out float lineH ) {
+  float ax = abs( q.x ), W = uLip.w;
+  float taper = sqrt( max( 0.0, 1.0 - ( ax / W ) * ( ax / W ) ) );
+  // the upper lip's border: highest in two peaks either side of the dip
+  // at the middle (Cupid's bow), coming down to the corners
+  float top = uLip.y + ( uLip.x - uLip.y + 0.001 ) * pow( taper, 0.65 )
+    + 0.0007 * exp( - pow( ( ax - 0.0062 ) / 0.0032, 2.0 ) ) - 0.0009 * exp( - pow( q.x / 0.0028, 2.0 ) );
+  float bot = uLip.y - ( uLip.y - uLip.z + 0.0015 ) * pow( taper, 0.55 );
+  float e = 0.0008;
+  float inU = smoothstep( top + e, top - e, q.y ) * step( uLip.y - 0.0004, q.y );
+  float inL = smoothstep( bot - e, bot + e, q.y ) * step( q.y, uLip.y + 0.0004 );
+  float m = max( inU, inL ) * smoothstep( W, W - 0.004, ax ) * smoothstep( 0.115, 0.13, q.z );
+  upper = inU;
+  border = exp( - pow( ( q.y - top - 0.0011 ) / 0.0009, 2.0 ) ) * smoothstep( W, W * 0.5, ax ) * smoothstep( 0.115, 0.13, q.z );
+  // fine upright creases, a millimetre or so apart, wavering, fading at
+  // the corners and toward the parting
+  float u = q.x * 1000.0 + 1.7 * lpNoise( q.y * 700.0 + q.x * 60.0 ) + 0.6 * lpNoise( q.x * 300.0 + 3.0 );
+  float c = 0.5 + 0.5 * sin( u * 6.2832 );
+  lineH = - pow( c, 6.0 ) * ( 0.6 + 0.4 * lpNoise( q.x * 900.0 + 7.0 ) ) * smoothstep( 0.0, 0.0025, abs( q.y - uLip.y ) ) * taper;
+  return m;
+}
+`;
+
 function humanSkin(H, color, hair = null, coif = false, age = 0) {
   return cached(matCache, 'hskin-' + H.key + '-' + color + '-' + hair + (coif ? '-coif' : '') + (age ? '-age' + age : ''), () => {
     const mat = new THREE.MeshPhysicalMaterial({
@@ -3400,6 +3436,8 @@ function humanSkin(H, color, hair = null, coif = false, age = 0) {
       if (hair !== null) hc.multiplyScalar((1.7 - 0.7 * hc.getHSL({}).l) * 0.42);
       shader.uniforms.uHair = { value: new THREE.Vector4(hc.r, hc.g, hc.b, hair === null ? 0 : 0.92) };
       shader.uniforms.uCoif = { value: coif ? 1 : 0 };
+      const I = H.info;
+      shader.uniforms.uLip = { value: new THREE.Vector4(I.ul[0], I.mouth[0], I.ll[0], H.key === 'f' ? 0.0235 : 0.0255) };
       shader.fragmentShader = 'uniform sampler2D uPores, uMicro;\nuniform vec2 uPore;\nuniform vec4 uHair;\nuniform float uCoif;\nvarying vec2 vScalp;\n' + shader.fragmentShader
         .replace('#include <lights_physical_pars_fragment>', HSKIN_LIGHT)
         .replace('#include <color_fragment>', `#include <color_fragment>
@@ -3429,11 +3467,36 @@ function humanSkin(H, color, hair = null, coif = false, age = 0) {
   vec3 pB = texture2D( uMicro, vNormalMapUv * uPore.x * 0.29 ).xyz * 2.0 - 1.0;
   mapN.xy += pA.xy * uPore.y + pB.xy * uPore.y * 0.5;
   roughnessFactor = clamp( roughnessFactor + ( length( pA.xy ) + 0.7 * length( pB.xy ) ) * 0.3, 0.0, 1.0 );`) + '\n  gSkinGeo = nonPerturbedNormal;')
+        // the lips (LIP_CHUNK)
+        .replace('#include <emissivemap_fragment>', `{
+    float lUp, lBorder, lLineH;
+    gLip = lipMask( vLipQ, lUp, lBorder, lLineH ) * ( 1.0 - vMouth );
+    if ( gLip > 0.001 ) {
+      vec2 dH = vec2( dFdx( lLineH ), dFdy( lLineH ) ) * 0.000042 * gLip;
+      vec3 sp = - vViewPosition, sX = dFdx( sp ), sY = dFdy( sp );
+      vec3 R1 = cross( sY, normal ), R2 = cross( normal, sX );
+      float det = dot( sX, R1 ) * faceDirection;
+      normal = normalize( abs( det ) * normal - sign( det ) * ( dH.x * R1 + dH.y * R2 ) );
+    }
+    // rosier, a little deeper toward the parting, and darker in the creases
+    float lIn = 1.0 - smoothstep( 0.0, 0.004, abs( vLipQ.y - uLip.y ) );
+    diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.98, 0.83, 0.85 ) * ( 1.0 - 0.18 * lIn ) * ( 1.0 + 0.25 * lLineH ), gLip );
+    diffuseColor.rgb *= 1.0 + 0.07 * lBorder * ( 1.0 - gLip );
+    // moist: smoother, most of all along the full of the lower lip
+    roughnessFactor = mix( roughnessFactor, mix( 0.3, 0.42, lUp ) - 0.08 * lLineH, gLip );
+    gSkinThin = max( gSkinThin, 0.55 * gLip );
+  }
+  #include <emissivemap_fragment>`)
+        .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+  #ifdef USE_CLEARCOAT
+    material.clearcoat = mix( material.clearcoat, 0.55, gLip );
+    material.clearcoatRoughness = mix( material.clearcoatRoughness, 0.16, gLip );
+  #endif`)
         // the inside of the mouth, in shadow behind the lips (assets.js)
         .replace('#include <opaque_fragment>', 'outgoingLight *= 1.0 - vMouth;\n#include <opaque_fragment>');
-      shader.fragmentShader = 'varying float vMouth;\n' + shader.fragmentShader;
-      shader.vertexShader = 'attribute float mouth;\nvarying float vMouth;\nattribute vec2 scalp;\nvarying vec2 vScalp;\n' + shader.vertexShader
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vMouth = mouth;\n  vScalp = scalp;');
+      shader.fragmentShader = 'varying float vMouth;\n' + LIP_CHUNK + shader.fragmentShader;
+      shader.vertexShader = 'attribute float mouth;\nvarying float vMouth;\nattribute vec2 scalp;\nvarying vec2 vScalp;\nvarying vec3 vLipQ;\n' + shader.vertexShader
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vMouth = mouth;\n  vScalp = scalp;\n  vLipQ = position - vec3( 0.0, 1.64, 0.01 );');
       if (age) {
         // (the eyes in the mesh's frame: the head's, raised to the neck)
         const e = H.info.eyes;
