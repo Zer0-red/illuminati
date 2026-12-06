@@ -157,7 +157,7 @@ export class Player {
     // did (cloth.js), timed by the left foot: its cycle starts at heel strike
     const gt = this.gait, L = ch.legs.findIndex((l) => l.position.x > 0);
     const q = (gt.p + (L > 0 ? 0.5 * L : 0)) % 1;
-    if (clothWalk(ch, q * Math.PI * 2, gt.w * (1 - 0.35 * gt.run) * (1 - 0.4 * gt.crouch))) {
+    if (clothWalk(ch, q * Math.PI * 2, gt.w * (1 - 0.4 * gt.crouch), gt.run)) {
       ch.sway.legs.value.x *= 0.5;
       ch.sway.legs.value.y *= 0.5;
     }

@@ -29,18 +29,20 @@ const PARAMS = {
   coat: { w: 6.8, z: 0.3, gain: 0.6, tw: 6.0, tz: 0.28, tgain: 0.55, tdrag: 0.4, flare: 0.03, max: 0.12 },
 };
 
-// the baked strides, by build
+// the baked strides, by build, and a run's (the player's coat, walked and
+// run by the game's own gait: tools/cloth/trace.mjs)
 const BAKES = { gown: 'gown_walk.bin', robe: 'robe_walk.bin', coat: 'coat_walk.bin' };
+const RUN_BAKES = { coat: 'coat_run.bin' };
 const bakes = {};
 // how far (in the bake's columns round the body) each stride is softened
 const BLUR = { robe: 2.5, gown: 2.5 };
 
-function bake(build) {
-  const file = BAKES[build];
+function bake(build, table = BAKES) {
+  const file = table[build];
   if (!file) return null;
-  let b = bakes[build];
+  let b = bakes[file];
   if (b) return b;
-  b = bakes[build] = { tex: null, NV: 0, F: 0, waiting: [] };
+  b = bakes[file] = { tex: null, NV: 0, F: 0, waiting: [] };
   fetch('./assets/cloth/' + file)
     .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(r.status))))
     .then((buf) => {
@@ -78,7 +80,7 @@ function bake(build) {
       tex.generateMipmaps = false;
       tex.needsUpdate = true;
       Object.assign(b, { tex, NV, F });
-      for (const ch of b.waiting) fit(ch, b);
+      for (const ch of b.waiting) if (table === BAKES) fit(ch, b);
       b.waiting.length = 0;
     })
     .catch((e) => console.warn('cloth bake', file, e));
@@ -95,11 +97,13 @@ function fit(ch, b) {
 const VAT_GAIN = { gown: 1.3, robe: 1.0, coat: 0.9 };
 
 // Each frame of a walk: the phase of the stride (radians, the left foot
-// forward as its cosine peaks) and how far into the walk the figure is
-// (0 standing, 1 striding out). Standing or dancing, call it with the
-// figure's own rhythm, or with w = 0 to let the cloth settle. True once the
-// figure's cloth is playing a baked stride.
-export function clothWalk(ch, ph, w) {
+// forward as its cosine peaks), how far into the walk the figure is
+// (0 standing, 1 striding out) and how far the walk has become a run.
+// Standing or dancing, call it with the figure's own rhythm, or with w = 0
+// to let the cloth settle. True once the figure's cloth is playing a baked
+// stride. (sway.baked says whether its run is baked too, so that the gait
+// leaves the coat's streaming out behind to it.)
+export function clothWalk(ch, ph, w, run = 0) {
   const sw = ch.sway;
   if (!sw || !sw.vatInfo) return;
   if (!ch.clothBake) {
@@ -109,10 +113,18 @@ export function clothWalk(ch, ph, w) {
       if (b.tex) fit(ch, b);
       else b.waiting.push(ch);
     }
+    ch.clothRun = bake(ch.opts.build, RUN_BAKES) || 'none';
   }
+  const R = ch.clothRun !== 'none' && ch.clothRun.tex && ch.clothBake.tex && ch.clothRun.NV === ch.clothBake.NV && ch.clothRun.F === ch.clothBake.F;
+  if (sw.vatRun) {
+    if (R) sw.vatRun.value = ch.clothRun.tex;
+    sw.vatMix.value = R ? run : 0;
+  }
+  sw.baked = !!R;
   const vi = sw.vatInfo.value;
   vi.x = (((ph / (Math.PI * 2)) % 1) + 1) % 1;
-  vi.y = ch.clothBake === 'none' ? 0 : w * (VAT_GAIN[ch.opts.build] || 1);
+  // (with no run of its own, the walk's stride is played more softly in a run)
+  vi.y = ch.clothBake === 'none' ? 0 : w * (R ? 1 : 1 - 0.35 * run) * (VAT_GAIN[ch.opts.build] || 1);
   return ch.clothBake !== 'none' && !!ch.clothBake.tex;
 }
 

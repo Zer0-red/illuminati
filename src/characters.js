@@ -3968,6 +3968,8 @@ function gloveHandMaterial(glove) {
 // simulation of it did (vat, vatInfo: cloth.js), and is kept out of a dance
 // partner standing in front (lag.w: the furthest the hem may reach).
 const NO_ARMS = { value: new THREE.Vector3(0, 0, 0) };
+const NO_MIX = { value: 0 };
+const NO_VAT = { get value() { return noCloth(); } };
 let blankVat;
 function noCloth() {
   if (!blankVat) {
@@ -3986,7 +3988,7 @@ function swayMaterial(base, u, band = null) {
   const uBand = { value: band ? new THREE.Vector3(...band) : new THREE.Vector3(0, 0, -1) };
   m.onBeforeCompile = (sh, r) => {
     hook.call(base, sh, r);
-    Object.assign(sh.uniforms, { uLag: u.lag, uLegs: u.legs, uRipple: u.ripple, uHip: u.hip, uDyn: u.dyn, uVat: u.vat, uVatInfo: u.vatInfo, uBand, uArms: u.arms || NO_ARMS });
+    Object.assign(sh.uniforms, { uLag: u.lag, uLegs: u.legs, uRipple: u.ripple, uHip: u.hip, uDyn: u.dyn, uVat: u.vat, uVatInfo: u.vatInfo, uVatRun: u.vatRun || NO_VAT, uVatMix: u.vatMix || NO_MIX, uBand, uArms: u.arms || NO_ARMS });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
         uniform vec4 uLag;
@@ -4027,8 +4029,12 @@ function swayMaterial(base, u, band = null) {
         }
         // the stride the cloth simulation baked (cloth.js): a texture of
         // angle round the skirt across, and height down it by frame of the
-        // stride; uVatInfo is the phase (0-1), its weight, rows and frames
+        // stride; uVatInfo is the phase (0-1), its weight, rows and frames.
+        // A coat has a run's stride too, laid out the same, which takes
+        // over (uVatMix) as the walk becomes a run
         uniform sampler2D uVat;
+        uniform sampler2D uVatRun;
+        uniform float uVatMix;
         uniform vec4 uVatInfo;
         vec3 clothD;
         vec3 vatAt(float u, float jf) {
@@ -4036,9 +4042,10 @@ function swayMaterial(base, u, band = null) {
           jf = clamp(jf, 0.0, NV - 1.0);
           float fp = fract(uVatInfo.x) * F;
           float k0 = floor(fp), k1 = mod(k0 + 1.0, F);
-          vec3 a = texture2D(uVat, vec2(u, (k0 * NV + jf + 0.5) / (NV * F))).xyz;
-          vec3 b = texture2D(uVat, vec2(u, (k1 * NV + jf + 0.5) / (NV * F))).xyz;
-          return mix(a, b, fp - k0) * uVatInfo.y;
+          vec2 c0 = vec2(u, (k0 * NV + jf + 0.5) / (NV * F)), c1 = vec2(u, (k1 * NV + jf + 0.5) / (NV * F));
+          vec3 d = mix(texture2D(uVat, c0).xyz, texture2D(uVat, c1).xyz, fp - k0);
+          if (uVatMix > 0.0) d = mix(d, mix(texture2D(uVatRun, c0).xyz, texture2D(uVatRun, c1).xyz, fp - k0), uVatMix);
+          return d * uVatInfo.y;
         }`)
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
         foldH = 0.0;
@@ -5476,6 +5483,9 @@ export function createCharacter(opts = {}) {
     dyn: { value: new THREE.Vector4(0, 0, 0, 0) },
     vat: { value: noCloth() },
     vatInfo: { value: new THREE.Vector4(0, 0, 1, 1) },
+    // a second baked stride, a run's, and how far toward it (a coat's)
+    vatRun: { value: noCloth() },
+    vatMix: { value: 0 },
     hip: { value: o.build === 'coat' ? 1.0 : o.build === 'gown' ? 1.02 : 1.15 },
     // a sleeved coat's body creased by the arms' swing (gait.js)
     arms: { value: new THREE.Vector3(0, 0, o.arms && o.build === 'coat' ? 0.007 : 0) },

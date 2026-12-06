@@ -4,7 +4,16 @@
 #   node tools/cloth/profile.mjs gown > /tmp/gown-profile.json
 #   blender -b --factory-startup --python tools/cloth/bake_walk.py -- /tmp/gown-profile.json public/assets/cloth/gown_walk.bin
 #
-# (and the same for robe). The proxy is the skirt itself, below the hips, as
+# (and the same for robe). The player's coat is walked by the game's own
+# gait instead, traced frame by frame (trace.mjs), at a walk and at a run:
+#
+#   node tools/cloth/profile.mjs coat > /tmp/coat-profile.json
+#   node tools/cloth/trace.mjs 1.6 > /tmp/coat-walk-trace.json
+#   KEEP=0.35 blender -b --factory-startup --python tools/cloth/bake_walk.py -- /tmp/coat-profile.json public/assets/cloth/coat_walk.bin /tmp/coat-walk-trace.json
+#   node tools/cloth/trace.mjs 4.6 > /tmp/coat-run-trace.json
+#   blender -b --factory-startup --python tools/cloth/bake_walk.py -- /tmp/coat-profile.json public/assets/cloth/coat_run.bin /tmp/coat-run-trace.json
+#
+# The proxy is the skirt itself, below the hips, as
 # a grid of angle x height (profile.mjs), held at the hoops of a gown or the
 # hips under a cloak and hanging free below, with two legs striding inside
 # it. Its frame moves exactly as the game moves a walker of that build
@@ -16,15 +25,20 @@
 # away, which leaves only what the cloth does on its own: the swing of the
 # bell, the hem rolling round it, the folds the knees push through. The
 # game's springs (cloth.js) look after starting, stopping and turning.
+# A traced stride keeps its mean instead, set against the cloth as it hung
+# settled before the figure set off: at a run the coat's skirts stream out
+# behind, lifted by the air and the kick of the heels, and that shape is
+# the simulation's too.
 #
 # Output: int16 little-endian, [frame][row][angle][xyz] in metres / SCALE,
 # after a 16-byte header: magic 'CLTH', NA, NV, F (uint32).
-import bpy, bmesh, json, math, struct, sys
+import bpy, bmesh, json, math, os, struct, sys
 from mathutils import Matrix, Vector
 
 argv = sys.argv[sys.argv.index('--') + 1:]
 prof = json.load(open(argv[0]))
 OUT = argv[1]
+TRACE = json.load(open(argv[2])) if len(argv) > 2 else None
 NA, NV, HIP, rows = prof['NA'], prof['NV'], prof['HIP'], prof['rows']
 BUILD, PIN, HEM = prof.get('build', 'gown'), prof.get('PIN', 0.88), prof.get('HEM', 0.0)
 OPEN = set(tuple(f) for f in prof.get('open', []))
@@ -62,10 +76,12 @@ def walk_state(t):
     return v
 
 # integrate the phase and distance once, frame by frame
-N = int((STAND + RAMP + (CYCLES_SKIP + CYCLES_KEEP + 0.5) * 2 * math.pi / stride_rate(V)) * FPS) + 2
+if TRACE:
+    STAND = TRACE['STAND']
+N = len(TRACE['frames']) - 1 if TRACE else int((STAND + RAMP + (CYCLES_SKIP + CYCLES_KEEP + 0.5) * 2 * math.pi / stride_rate(V)) * FPS) + 2
 track = []
 ph = 0.0; dist = 0.0; wamt = 0.0
-for f in range(N + 1):
+for f in range(0 if TRACE else N + 1):
     t = f / FPS
     v = walk_state(t)
     if f > 0:
@@ -77,6 +93,17 @@ for f in range(N + 1):
         else:
             wamt += (min(1.0, v / 1.1) - wamt) * (1 - math.exp(-6 * dt))
     track.append((t, v, ph, dist, wamt))
+if TRACE:
+    # (the left foot's phase, unwrapped, as radians)
+    turns = 0
+    for f, fr in enumerate(TRACE['frames']):
+        if f and fr['q'] < TRACE['frames'][f - 1]['q'] - 0.5:
+            turns += 1
+        track.append((fr['t'], fr['v'], (turns + fr['q']) * 2 * math.pi, 0.0, fr['w']))
+
+def traced_matrix(e):
+    # three.js's elements, column by column
+    return Matrix([[e[0], e[4], e[8], e[12]], [e[1], e[5], e[9], e[13]], [e[2], e[6], e[10], e[14]], [e[3], e[7], e[11], e[15]]])
 
 def game_body_matrix(ph, dist, w):
     """the body's transform in the game's frame (x left, y up, z ahead)"""
@@ -182,7 +209,29 @@ def leg_mesh(name):
     return m
 HIPJ = (0.095, 0.9) if GAIT else (0.09, 0.88)  # where the legs hang from
 legs = []
-for side in (1, -1):   # +x is the figure's left
+# traced, each leg is a thigh and a shin, set every frame from the hip to
+# the knee and from the knee to the ankle (the thighs in their breeches are
+# what push a coat's skirts about)
+def bone_mesh(name, length, r0, r1):
+    bm = bmesh.new()
+    bmesh.ops.create_cone(bm, cap_ends=True, segments=12, radius1=r0, radius2=r1, depth=length,
+                          matrix=Matrix.Translation((0, 0, -length / 2)))
+    m = bpy.data.meshes.new(name)
+    bm.to_mesh(m)
+    bm.free()
+    return m
+bones = []
+if TRACE:
+    D = TRACE['dims']
+    for li in range(2):
+        for name, length, r0, r1 in (('thigh', D['thigh'], 0.082, 0.055), ('shin', D['shin'], 0.052, 0.038)):
+            ob = bpy.data.objects.new('%s%d' % (name, li), bone_mesh('%s%d' % (name, li), length, r0, r1))
+            scene.collection.objects.link(ob)
+            ob.rotation_mode = 'QUATERNION'
+            ob.modifiers.new('collision', 'COLLISION')
+            ob.collision.thickness_outer = 0.02
+            bones.append((li, name, ob))
+for side in ((1, -1) if not TRACE else ()):   # +x is the figure's left
     lg = bpy.data.objects.new('leg%+d' % side, leg_mesh('leg%+d' % side))
     scene.collection.objects.link(lg)
     lg.parent = body
@@ -195,7 +244,19 @@ for side in (1, -1):   # +x is the figure's left
 # keyframes, every frame
 for f in range(1, N + 1):
     t, v, ph, dist, w = track[f]
-    M = to_blender(game_body_matrix(ph, dist, w))
+    if TRACE:
+        fr = TRACE['frames'][f]
+        M = to_blender(traced_matrix(fr['body']))
+        for li, name, ob in bones:
+            lg = fr['legs'][li]
+            a, b_ = (lg['hip'], lg['knee']) if name == 'thigh' else (lg['knee'], lg['ankle'])
+            A, B = Vector(gv(*a)), Vector(gv(*b_))
+            ob.location = A
+            ob.rotation_quaternion = Vector((0, 0, -1)).rotation_difference((B - A).normalized())
+            ob.keyframe_insert('location', frame=f)
+            ob.keyframe_insert('rotation_quaternion', frame=f)
+    else:
+        M = to_blender(game_body_matrix(ph, dist, w))
     loc, rot, _ = M.decompose()
     body.location = loc
     body.rotation_quaternion = rot
@@ -223,18 +284,37 @@ for f in range(1, N + 1):
             a = 0.36 * math.cos(ph if side > 0 else ph + math.pi) * w
         lg.rotation_euler = (a, 0, 0)
         lg.keyframe_insert('rotation_euler', frame=f)
-for fc in (body.animation_data.action.fcurves):
-    for k in fc.keyframe_points:
-        k.interpolation = 'LINEAR'
+for ob in [body] + [b[2] for b in bones]:
+    for fc in ob.animation_data.action.fcurves:
+        for k in fc.keyframe_points:
+            k.interpolation = 'LINEAR'
 
 # ---- run and record ------------------------------------------------------
 rest = [Vector(v) for v in verts]
-first = int((STAND + RAMP) * FPS) + int(CYCLES_SKIP * 2 * math.pi / stride_rate(V) * FPS)
+if TRACE:
+    # three strides after the figure is up to its pace
+    k0 = next(f for f in range(N + 1) if track[f][0] >= STAND + TRACE['RAMP'])
+    first = next(f for f in range(k0, N + 1) if track[f][2] >= track[k0][2] + CYCLES_SKIP * 2 * math.pi)
+    # (the cloth as it hangs, averaged over the last half second of standing)
+    settle = range(int((STAND - 0.5) * FPS), int(STAND * FPS))
+    rest = [Vector((0, 0, 0)) for _ in verts]
+else:
+    first = int((STAND + RAMP) * FPS) + int(CYCLES_SKIP * 2 * math.pi / stride_rate(V) * FPS)
 acc = [[0.0, 0.0, 0.0] for _ in range(F * NV * NA)]
 wsum = [0.0] * F
 amp = 0.0
 for f in range(1, N + 1):
     scene.frame_set(f)
+    if TRACE and f in settle:
+        # the cloth as it hangs, the figure standing: what a traced stride
+        # is measured from
+        ev = skirt.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        m = ev.to_mesh()
+        for idx, mv in enumerate(m.vertices):
+            rest[idx] += mv.co / len(settle)
+        ev.to_mesh_clear()
+        if f == settle[-1]:
+            print('settled by frame', f)
     if f < first:
         continue
     dg = bpy.context.evaluated_depsgraph_get()
@@ -289,12 +369,32 @@ for k in range(F):
         for c in range(3):
             a[c] /= max(wsum[k], 1e-6)
             mean[idx][c] += a[c] / F
+# (a traced stride keeps KEEP of its mean: all of a run's streaming out
+# behind; of a walk's, enough to give the skirts their swing without
+# belling them out like a gown's)
+KEEP = float(os.environ.get('KEEP', '1')) if TRACE else 0.0
 for k in range(F):
     for idx in range(NV * NA):
         a = acc[k * NV * NA + idx]
         for c in range(3):
-            a[c] -= mean[idx][c]
-        amp = max(amp, math.sqrt(a[0] ** 2 + a[1] ** 2 + a[2] ** 2))
+            a[c] -= mean[idx][c] * (1 - KEEP)
+if TRACE:
+    # the gait is the same on either side, half a stride apart, and so is
+    # the cloth, as nearly as a simulation keeps it: each frame is averaged
+    # with its mirror image half a stride on (the grid's columns i and NA-i
+    # are mirrored across the body's middle), so that neither front hangs
+    # differently from the other through the stride
+    sym = []
+    for k in range(F):
+        k2 = (k + F // 2) % F
+        for j in range(NV):
+            for i in range(NA):
+                a = acc[k * NV * NA + j * NA + i]
+                b = acc[k2 * NV * NA + j * NA + (NA - i) % NA]
+                sym.append([(a[0] - b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2])
+    acc = sym
+for a in acc:
+    amp = max(amp, math.sqrt(a[0] ** 2 + a[1] ** 2 + a[2] ** 2))
 
 with open(OUT, 'wb') as fh:
     fh.write(b'CLTH' + struct.pack('<III', NA, NV, F))

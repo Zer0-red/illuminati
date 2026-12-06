@@ -211,8 +211,14 @@ export class Gait {
       sw.legs.value.x = this.feet[left].z * 0.6;
       sw.legs.value.y = this.feet[1 - left].z * 0.6;
       // bent at the hips the skirts would swing out behind: they hang instead
-      sw.lag.value.set(-this.turn * 0.12 * Math.min(1, v / 2), -(0.06 * w + 0.5 * run) + Math.sin(hipLean) * 0.4, 0.04 * run, 0);
-      sw.ripple.value.set(0.012 * w + 0.05 * run, t * (2 + 4 * run), 0.006 * w + 0.02 * run, 0);
+      // (where the coat's own stride is baked, walking and running, it
+      // trails and streams out behind as the simulation of it did, and
+      // only a turn is left to the gait)
+      // (a little more streaming than the simulation gave, at a run: its
+      // air is stiller than a gallery's draughts)
+      const own = sw.baked ? 0 : 1;
+      sw.lag.value.set(-this.turn * 0.12 * Math.min(1, v / 2), -(0.06 * w * own + 0.5 * run * (0.4 + 0.6 * own)) + Math.sin(hipLean) * 0.4, 0.04 * run * own, 0);
+      sw.ripple.value.set((0.012 * w + 0.05 * run) * (0.3 + 0.7 * own), t * (2 + 4 * run), (0.006 * w + 0.02 * run) * (0.3 + 0.7 * own), 0);
     }
 
     // ---- arms: counter-swing to the opposite foot, elbows bending as they come forward
