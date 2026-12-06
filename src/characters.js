@@ -4057,15 +4057,24 @@ function laceMaterial(hang = false) {
     const m = new THREE.MeshPhysicalMaterial({
       // (old linen thread, ivory rather than paper white: in candlelight a
       // near-white lace was the brightest thing on a figure)
-      color: 0xe2dacb, alphaMap: laceTexture(), alphaTest: 0.5, alphaToCoverage: true, roughness: 0.85,
+      color: 0xe2dacb, alphaMap: laceTexture(), roughness: 0.85,
       sheen: 0.8, sheenColor: new THREE.Color(0xffffff), sheenRoughness: 0.6, side: THREE.DoubleSide,
+      // Blended, not cut out: cut at a threshold, the open work of lace
+      // seen from a few paces broke into a speckle of holes over an
+      // opaque white blob. Blended, its threads thin into a veil the cloth
+      // under it shows through, as lace does. (One colour, so the order its
+      // layers are drawn in hardly shows; it writes no depth.)
+      transparent: true, depthWrite: false, alphaTest: 0.03,
+      vertexColors: hang,
     });
     m.onBeforeCompile = (sh) => {
       sh.fragmentShader = sh.fragmentShader.replace('#include <alphamap_fragment>', `#include <alphamap_fragment>
         {
+          // (the threads, averaged away in the far mips, still hold the eye:
+          // lace reads denser than its share of thread)
           vec2 tx = dFdx(vAlphaMapUv * 512.0), ty = dFdy(vAlphaMapUv * 512.0);
           float mip = max(0.0, 0.5 * log2(max(dot(tx, tx), dot(ty, ty))));
-          diffuseColor.a *= 1.0 + mip * 0.35;
+          diffuseColor.a = min(0.95, diffuseColor.a * (1.0 + mip * 0.22));
         }`);
       // a ruffle's lace is limp: whichever way the arm points, it falls
       // toward the floor, the lace below the arm hanging away from it and
@@ -4095,7 +4104,7 @@ function laceMaterial(hang = false) {
 function ruffleGeometry(key, { r0, r1, h, folds = 16, amp = 0.12, rep = 4, droop = 0, seed = 0 }) {
   return geo('ruffle-' + key, () => {
     const NA = folds * 6, NT = 8;
-    const pos = [], uv = [], idx = [];
+    const pos = [], uv = [], idx = [], col = [];
     for (let j = 0; j <= NT; j++) {
       const t = j / NT;
       for (let i = 0; i <= NA; i++) {
@@ -4108,6 +4117,10 @@ function ruffleGeometry(key, { r0, r1, h, folds = 16, amp = 0.12, rep = 4, droop
         const y = -t * h * (1 + droop * back) - 0.005 * t * Math.cos(a * folds + seed) - 0.003 * t * Math.sin(a * 3 + seed * 2.3);
         pos.push(Math.cos(a) * r, y, Math.sin(a) * r);
         uv.push((i / NA) * rep, 1 - t);
+        // in shadow in the hollow of each flute, and up under the cuff
+        // where it is gathered onto its band
+        const k = (0.6 + 0.4 * Math.pow(0.5 + 0.5 * Math.max(-1, Math.min(1, f)), 0.7)) * (0.5 + 0.5 * smooth(0, 0.45, t));
+        col.push(k, k, k);
       }
     }
     for (let j = 0; j < NT; j++) {
@@ -4119,6 +4132,7 @@ function ruffleGeometry(key, { r0, r1, h, folds = 16, amp = 0.12, rep = 4, droop
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     g.setIndex(idx);
     g.computeVertexNormals();
     return g;
