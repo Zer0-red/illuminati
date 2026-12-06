@@ -1058,6 +1058,85 @@ function neckRing(H, y, n = 48) {
 
 const PETTICOAT_EDGE = 0.07; // how far the robings and petticoat run under the robe
 
+// The robings go on up the bodice from the waist: up each front edge beside
+// the stomacher (their inner edge tucked under its galloon), along the
+// neckline up over the shoulder and round to the nape, where the two meet,
+// a strip of the trimming 2.4 cm wide stitched down across itself every few
+// centimetres and puffed up between. Without them the bodice beside the
+// stomacher was a bare sheet of silk.
+const ROBING_W = 0.024, ROBING_P = 0.034;
+function bodiceRobing(seed, side) {
+  const gp = (t, y) => gownPoint(side * t, y, seed);
+  const stomT = (y) => (0.02 + 0.06 * smooth(0.98, 1.3, y)) / 0.15;
+  // the inner edge in (theta, y)
+  const ctl = [];
+  for (const y of [0.99, 1.06, 1.13, 1.2, 1.26, 1.3]) ctl.push(new THREE.Vector3(stomT(y) - 0.02, y, 0));
+  for (const t of [0.6, 0.68, 0.78, 0.9, 1.05, 1.25, 1.5, 1.8, 2.15, 2.5, 2.85, Math.PI]) ctl.push(new THREE.Vector3(t, neckline(t) - 0.004, 0));
+  const path = new THREE.CatmullRomCurve3(ctl, false, 'centripetal');
+  // resampled evenly by length on the figure
+  const M = 1200, prm = path.getPoints(M), len = [0];
+  let prev = gp(prm[0].x, prm[0].y);
+  for (let k = 1; k <= M; k++) { const q = gp(prm[k].x, prm[k].y); len.push(len[k - 1] + q.distanceTo(prev)); prev = q; }
+  const L = len[M];
+  const at = (s) => {
+    let lo = 0, hi = M;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (len[mid] < s) lo = mid; else hi = mid; }
+    const f = (s - len[lo]) / Math.max(1e-9, len[hi] - len[lo]);
+    return prm[lo].clone().lerp(prm[hi], f);
+  };
+  const h = 0.002, ty = new THREE.Vector3(), Pt = new THREE.Vector3(), Py = new THREE.Vector3();
+  const nrmAt = (t, y, out) => {
+    Pt.subVectors(gp(t + h, y), gp(t - h, y));
+    Py.subVectors(gp(t, y + h), gp(t, y - h));
+    out.crossVectors(Pt, Py).normalize();
+    const c = gp(t, y);
+    if (out.x * c.x + out.z * c.z < 0) out.negate();
+    return out;
+  };
+  const N = new THREE.Vector3(), T = new THREE.Vector3(), B = new THREE.Vector3(), Nq = new THREE.Vector3();
+  const NV = Math.round(L / 0.0028);
+  // the puffs: 0 on the stitched lines across the strip, 1 midway between
+  const puffAt = (v) => Math.pow(Math.abs(Math.sin((Math.PI * v * L) / ROBING_P)), 0.6);
+  const prof = (u) => Math.pow(Math.sin(Math.PI * u), 0.6);
+  const g = gridSurface((u, v) => {
+    const s = v * L, p = at(s);
+    const P = gp(p.x, p.y);
+    T.subVectors(gp(...at(Math.min(L, s + 0.002)).toArray()), gp(...at(Math.max(0, s - 0.002)).toArray())).normalize();
+    nrmAt(p.x, p.y, N);
+    B.crossVectors(T, N).multiplyScalar(side).normalize();
+    // (the scalloped, pinked outer edge)
+    const W = ROBING_W * (1 + 0.05 * smooth(0.7, 1, u) * Math.sin((2 * Math.PI * s) / 0.009));
+    const d = u * W;
+    // step across the cloth by d along B, solved in (theta, y)
+    Pt.subVectors(gp(p.x + h, p.y), gp(p.x - h, p.y)).multiplyScalar(1 / (2 * h));
+    Py.subVectors(gp(p.x, p.y + h), gp(p.x, p.y - h)).multiplyScalar(1 / (2 * h));
+    const a11 = Pt.dot(Pt), a12 = Pt.dot(Py), a22 = Py.dot(Py);
+    const b1 = Pt.dot(B) * d, b2 = Py.dot(B) * d, det = a11 * a22 - a12 * a12;
+    const dt = (a22 * b1 - a12 * b2) / det, dy = (a11 * b2 - a12 * b1) / det;
+    const tq = p.x + dt, yq = p.y + dy;
+    const q = gp(tq, yq);
+    nrmAt(tq, yq, Nq);
+    const puff = puffAt(v);
+    return q.addScaledVector(Nq, 0.0013 + (0.0012 + 0.0048 * puff) * prof(u));
+  }, 8, NV, {
+    uvFn: (u, v) => [u * 0.5, (v * L) / 0.06],
+    // dark along the stitched lines and in the edges' shadow
+    shade: (u, v) => {
+      const puff = puffAt(v);
+      return (1 - 0.5 * Math.pow(1 - puff, 3)) * (0.6 + 0.4 * prof(u));
+    },
+  });
+  // wound to face out from the bodice
+  const p0 = new THREE.Vector3().fromBufferAttribute(g.attributes.position, 4);
+  const n0 = new THREE.Vector3().fromBufferAttribute(g.attributes.normal, 4);
+  if (n0.x * p0.x + n0.z * p0.z < 0) {
+    const ix = g.index.array;
+    for (let i = 0; i < ix.length; i += 3) { const tmp = ix[i + 1]; ix[i + 1] = ix[i + 2]; ix[i + 2] = tmp; }
+    g.computeVertexNormals();
+  }
+  return g;
+}
+
 function gownGeometry(seed) {
   const drape = gownDrape(seed);
   return geo('gown-' + seed + (drape ? '-d' + drape.key : ''), () => {
@@ -1218,7 +1297,8 @@ function gownGeometry(seed) {
       const k = 1 + (0.007 + 0.009 * v * fade + gather) / r;
       return new THREE.Vector3(p.x * k, y0 + v * 0.03 * fade, p.z * k);
     }, 128, 3, { uvFn: (u, v) => [u * 2.45, (1 - v) * 0.15] });
-    return { fab, skin, trim, robings: mergeGeometries(robings), pet, tucker };
+    const bodiceRobings = mergeGeometries([bodiceRobing(seed, 1), bodiceRobing(seed, -1)]);
+    return { fab, skin, trim, robings: mergeGeometries(robings), bodiceRobings, pet, tucker };
   });
 }
 
@@ -4858,7 +4938,7 @@ export function reachingArms(ch, { white = true, gripping = false, gripSide = 0 
         fore.add(ruff);
       }
     }
-    const sleeve = new THREE.SkinnedMesh(reachSleeveGeometry(gown, L1), cloth);
+    const sleeve = new THREE.SkinnedMesh(reachSleeveGeometry(gown, L1, s), cloth);
     sleeve.frustumCulled = false;
     sleeve.receiveShadow = true;
     upper.add(sleeve);
@@ -4894,8 +4974,8 @@ export function reachingArms(ch, { white = true, gripping = false, gripSide = 0 
 // and the forearm, its head shared with the body. A gown's: fitted to the elbow and a little past it, under
 // the lace, bunched in ridges in the crook of the elbow and drawn taut over
 // its point. A robe's: on down the forearm to the cuff, loose and flaring.
-function reachSleeveGeometry(gown, L1) {
-  return geo('reachSleeve' + (gown ? 'G' : 'R'), () => {
+function reachSleeveGeometry(gown, L1, side = 1) {
+  return geo('reachSleeve' + (gown ? 'G2' + side : 'R'), () => {
     const NU = 32, NV = gown ? 48 : 64;
     const y0 = 0.03, y1 = gown ? -(L1 + 0.035) : -(L1 + 0.25);
     const rad = new THREE.Vector3();
@@ -4904,9 +4984,19 @@ function reachSleeveGeometry(gown, L1) {
       if (gown) {
         const t = Math.min(1, (y0 - y) / (y0 + L1));
         const crook = Math.pow(Math.max(0, rad.z + 0.05) / 1.05, 1.6) * smooth(0.55, 0.85, t);
-        const ph = t * 55 + 3 * Math.sin(t * 17) + 4.5 * rad.x + 1.2 * rad.x * rad.x;
+        const sx = rad.x * side;
+        const ph = t * 55 + 3 * Math.sin(t * 17) + 4.5 * sx + 1.2 * sx * sx;
         const ridge = (Math.pow(Math.abs(Math.sin(ph)), 0.5) - 0.62) * (0.55 + 0.45 * Math.sin(ph * 0.5 + 1.3));
-        return 0.044 + 0.006 * Math.pow(t, 1.6) + 0.003 * Math.sin(a * 6 + t * 3) * t
+        // as the folded arms' sleeves: long soft folds down the outside of
+        // the upper arm, and the silk dragged in diagonal folds from the
+        // armpit toward the elbow
+        const out = Math.max(0, sx);
+        const pd = -0.97 * sx + 0.24 * rad.z;
+        const pit = Math.pow(Math.max(0, pd), 1.4) * smooth(0.0, 0.06, t) * (1 - smooth(0.15, 0.4, t));
+        const drag = Math.pow(Math.abs(Math.sin(Math.atan2(rad.z * 0.97 + sx * 0.24, pd) * 3.5 - t * 40)), 0.6) - 0.6;
+        return 0.044 + 0.006 * Math.pow(t, 1.6) + 0.002 * Math.sin(a * 6 + t * 3) * t
+          + 0.0042 * out * Math.sin(a * 5 * side + t * 7) * (0.3 + t)
+          + pit * 0.0075 * drag
           + crook * (0.003 + 0.0095 * ridge) - 0.002 * Math.max(0, -rad.z) * smooth(0.6, 0.9, t);
       }
       // the upper sleeve full, narrowing a little at the elbow, flaring to the cuff
@@ -5218,6 +5308,7 @@ export function createCharacter(opts = {}) {
     robing = o.trim ? fabric(o.trim, 'satin') : fabric(new THREE.Color(o.robe).lerp(new THREE.Color(0xc8a868), 0.35).getHex(), 'satin');
     body.add(new THREE.Mesh(g.pet, petticoat));
     body.add(new THREE.Mesh(g.robings, robing));
+    body.add(new THREE.Mesh(g.bodiceRobings, shaded(robing)));
     body.add(new THREE.Mesh(g.tucker, laceMaterial()));
     const stomF = (u, v) => {
       // up to the neckline, under its trim
