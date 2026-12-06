@@ -102,7 +102,7 @@ export async function loadAssets(onProgress = () => {}) {
       fetch(dir + 'hair_' + key + '.bin').then((r) => r.arrayBuffer()), tex('hair_lock.webp', true, true), tex('hair_shell.webp', true, true),
     ]).then(([bin, info, face, col, nrm, rao, pores, micro, hair, lock, shell]) => {
       A.humans[key] = {
-        key, geometry: scalp(mouthInside(humanGeometry(bin, info), info, new Float32Array(face)), key), info, face: new Float32Array(face), col, nrm, rao, pores, micro,
+        key, geometry: scalp(mouthInside(softenAlae(humanGeometry(bin, info), info), info, new Float32Array(face)), key), info, face: new Float32Array(face), col, nrm, rao, pores, micro,
         hair: hairGeometry(hair), lock, shell,
       };
     }).catch((e) => console.warn('human', key, e)).finally(tick));
@@ -274,6 +274,69 @@ function jawWeight(x, y, z, info) {
   const cheek = sm(m + 0.008, m - 0.032, y - 0.25 * Math.max(0, ax - 0.03));
   const c = sm(0.016, 0.032, ax);
   return (lip * (1 - c) + cheek * c) * sm(-0.03, 0.045, z) * sm(-0.165, -0.115, y);
+}
+
+// The sculpt cuts the wings of the nose into the cheek in a sharp fold,
+// their bases drawn to points that the light catches as two little fangs
+// either side of the nostrils. Rounded off here: the mesh relaxed toward
+// its neighbours in a narrow patch at the outer foot of each wing (found
+// from the head's landmarks: a little above the base of the septum, about
+// two centimetres out, in the groove between wing and cheek, clear of the
+// nostril's rim), and its normals there taken again from the faces.
+function softenAlae(g, info) {
+  const P = g.attributes.position, N = g.attributes.normal, I = g.index.array, n = P.count;
+  const yc = info.sn[0] + 0.0075;
+  const w = new Float32Array(n);
+  let any = 0;
+  for (let i = 0; i < n; i++) {
+    const x = Math.abs(P.getX(i)), y = P.getY(i) - 1.64, z = P.getZ(i) - 0.01;
+    if (z < 0.115 || x > 0.034 || Math.abs(y - yc) > 0.022) continue;
+    w[i] = Math.exp(-(((x - 0.0198) / 0.0036) ** 2) - (((y - yc) / 0.006) ** 2)) * Math.min(1, Math.max(0, (z - 0.122) / 0.01));
+    if (w[i] > 0.01) any++;
+  }
+  if (!any) return g;
+  const nb = new Map();
+  const link = (a, b) => { if (w[a] <= 0.002 && w[b] <= 0.002) return; (nb.get(a) || nb.set(a, new Set()).get(a)).add(b); };
+  for (let t = 0; t < I.length; t += 3) {
+    const a = I[t], b = I[t + 1], c = I[t + 2];
+    link(a, b); link(b, a); link(b, c); link(c, b); link(a, c); link(c, a);
+  }
+  const pos = P.array, tmp = new Float32Array(pos.length);
+  const step = (k) => {
+    tmp.set(pos);
+    for (const [i, set] of nb) {
+      if (w[i] <= 0.002) continue;
+      let sx = 0, sy = 0, sz = 0;
+      for (const j of set) { sx += tmp[j * 3]; sy += tmp[j * 3 + 1]; sz += tmp[j * 3 + 2]; }
+      const m = set.size, f = k * Math.min(1, w[i] * 2.5);
+      pos[i * 3] += (sx / m - tmp[i * 3]) * f; pos[i * 3 + 1] += (sy / m - tmp[i * 3 + 1]) * f; pos[i * 3 + 2] += (sz / m - tmp[i * 3 + 2]) * f;
+    }
+  };
+  for (let it = 0; it < 24; it++) step(0.5);
+  // the normals of the faces about each moved point, weighted by area
+  const acc = new Float32Array(n * 3), e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), fn = new THREE.Vector3();
+  const v = (k, out) => out.set(pos[k * 3], pos[k * 3 + 1], pos[k * 3 + 2]);
+  const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3();
+  for (let t = 0; t < I.length; t += 3) {
+    const a = I[t], b = I[t + 1], c = I[t + 2];
+    if (w[a] <= 0.002 && w[b] <= 0.002 && w[c] <= 0.002) continue;
+    v(a, A); v(b, B); v(c, C);
+    fn.crossVectors(e1.subVectors(B, A), e2.subVectors(C, A));
+    for (const k of [a, b, c]) { acc[k * 3] += fn.x; acc[k * 3 + 1] += fn.y; acc[k * 3 + 2] += fn.z; }
+  }
+  const o = new THREE.Vector3(), r = new THREE.Vector3();
+  for (let i = 0; i < n; i++) {
+    if (w[i] <= 0.002) continue;
+    r.set(acc[i * 3], acc[i * 3 + 1], acc[i * 3 + 2]);
+    o.fromBufferAttribute(N, i);
+    if (r.dot(o) < 0) r.negate();
+    r.normalize();
+    o.lerp(r, Math.min(1, w[i] * 3)).normalize();
+    N.setXYZ(i, o.x, o.y, o.z);
+  }
+  P.needsUpdate = N.needsUpdate = true;
+  g.computeBoundingSphere();
+  return g;
 }
 
 // How dark each point of the sculpted head is for lying inside the mouth:
