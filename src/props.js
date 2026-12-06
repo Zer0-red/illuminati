@@ -1469,7 +1469,9 @@ export function suitOfArmor(ctx, x, z, ry) {
   if (cloneModel('gothic_statue')) {
     // An enthroned, gilded king on a black plinth (see EXAMINE.armour).
     const sb = statueBaseGeometry(1.24, 1.14, 0.52);
-    b.add(sb.stone, m.marbleBlack, mtx(x, 0, z, 0, ry, 0));
+    // honed, not polished: seen edge-on across its top, the polished marble
+    // flared into a white-hot bar under the statue's feet
+    b.add(sb.stone, m.marbleHoned, mtx(x, 0, z, 0, ry, 0));
     b.add(sb.gilt, m.oldGold, mtx(x, 0, z, 0, ry, 0));
     place(ctx, 'gothic_statue', x, 0.52, z, ry, { height: 1.55 });
     addCollider(x - 0.65, z - 0.6, x + 0.65, z + 0.6, { tall: false });
