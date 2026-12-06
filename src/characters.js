@@ -1387,11 +1387,12 @@ function coatSeams(mat, vest = null) {
   mat.onBeforeCompile = (sh, r) => {
     prev(sh, r);
     sh.uniforms.uVest = { value: vest ? vest.clone() : new THREE.Color(0) };
-    sh.vertexShader = 'varying vec2 vCoatUv;\nvarying vec3 vCoatP;\n' + sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n  vCoatUv = uv;\n  vCoatP = position;');
+    sh.vertexShader = 'varying vec2 vCoatUv;\nvarying vec3 vCoatP;\nvarying vec3 vCoatN;\n' + sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n  vCoatUv = uv;\n  vCoatP = position;\n  vCoatN = normal;');
     sh.fragmentShader = `varying vec2 vCoatUv;
       varying vec3 vCoatP;
+      varying vec3 vCoatN;
       uniform vec3 uVest;
-      float gVestIn = 0.0, gVestSilk = 0.0;
+      float gVestIn = 0.0, gVestSilk = 0.0, gDust = 0.0;
       ${VEST_WORK}
       // slope of the seam's relief across it (s, metres from its line)
       float seamSlope(float s, float fw, out float groove) {
@@ -1424,6 +1425,15 @@ function coatSeams(mat, vest = null) {
         float et = smoothstep(1.12, 1.18, y) * (1.0 - smoothstep(1.32, 1.38, y)) * smoothstep(0.03, 0.06, ax) * (1.0 - smoothstep(0.13, 0.17, ax));
         float bt = smoothstep(0.35, 0.8, cwNoise(vec2(q * 40.0, ax * 15.0 + 3.0)));
         h += 0.001 * sin(q * 6.2831853 / 0.03 + 2.0 * cwNoise(vec2(ax * 12.0, y * 10.0))) * et * bt;
+        // the slack of the back, taken in at the waist: a few long soft
+        // folds either side of the centre seam, drawn in toward the waist
+        // from the shoulder blades (broad enough to read from across a room)
+        float ev = smoothstep(1.0, 1.07, y) * (1.0 - smoothstep(1.22, 1.33, y));
+        float tv = (y - 1.03) / 0.3;
+        float xv = ax - 0.003 * sin(y * 23.0 + ax * 40.0);
+        float fv = exp(-pow((xv - 0.05 - 0.035 * tv) / 0.011, 2.0)) * (0.7 + 0.3 * cwNoise(vec2(ax * 9.0, y * 7.0)))
+          + exp(-pow((xv - 0.1 - 0.045 * tv) / 0.014, 2.0)) * (0.5 + 0.5 * cwNoise(vec2(ax * 7.0 + 4.0, y * 6.0)));
+        h += 0.0034 * fv * ev;
         // the skirts' drape
         float es = 1.0 - smoothstep(0.86, 0.95, y);
         float xs = ax + 0.01 * sin(y * 9.0 + ax * 20.0);
@@ -1464,6 +1474,20 @@ function coatSeams(mat, vest = null) {
         float wdet = dot(wsX, wR1) * faceDirection;
         normal = normalize(abs(wdet) * normal - sign(wdet) * (wdH.x * wR1 + wdH.y * wR2));
         diffuseColor.rgb *= 1.0 - 0.3 * min(wCav, 1.0);
+        // no broadcloth is one even colour: the dye and the fulling vary over
+        // spans of a hand or two, and the tops of the shoulders, where the
+        // dust of the house settles, are a little greyer (in the cloth's rest
+        // frame, so all of it moves with the cloth)
+        {
+          vec3 wq = vCoatP * 6.0;
+          float tone = cwNoise(wq.xy + wq.z * 0.71 + 3.1) * 0.6 + cwNoise(wq.zy * 2.7 + wq.x * 1.3 + 8.7) * 0.4;
+          diffuseColor.rgb *= 0.86 + 0.28 * tone;
+          float onBody = step(0.5, vCoatP.y);
+          float up = smoothstep(0.3, 0.85, normalize(vCoatN).y) * smoothstep(1.3, 1.4, vCoatP.y) * onBody;
+          float dn = 0.5 + 0.5 * cwNoise(vCoatP.xz * 60.0 + 1.7);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.046, 0.042), 0.4 * up * dn);
+          gDust = up * dn;
+        }
         // the waistcoat, between the coat's fronts above the waist (below
         // it, the coat hangs open over its skirts): silk, not wool, set back
         // behind the fronts' edges and in their shadow, puffed a little
@@ -1501,6 +1525,8 @@ function coatSeams(mat, vest = null) {
       #ifdef USE_SHEEN
         // (silk has none of the wool's grey bloom of loose fibres)
         material.sheenColor *= 1.0 - gVestIn;
+        // (dust is a powder: it catches the light at a glance as fibre does)
+        material.sheenColor += vec3(0.06, 0.055, 0.05) * gDust;
       #endif
       {
         // and the silk's gloss is coloured by its dye, as satin's is (fabric)
@@ -3757,7 +3783,7 @@ const WIG_LIGHT = 'float gLock = 1.0;\n' + THREE.ShaderChunk.lights_physical_par
     #endif
     // the highlight lies on single hairs, not evenly across the lock
     float hairs = mix( gLock * gLock * 2.2, 0.9, uWigEven );
-    reflectedLight.directSpecular += directLight.color * wrap * deep * ( 0.2 * s1 * hairs + 0.24 * s2 * material.diffuseColor * 2.0 * ( 0.5 + 0.5 * hairs ) ) * uWigShine;
+    reflectedLight.directSpecular += directLight.color * wrap * deep * ( uWigR * s1 * hairs + 0.24 * s2 * material.diffuseColor * 2.0 * ( 0.5 + 0.5 * hairs ) ) * uWigShine;
     // light through a strand and round it: the hair's diffuse goes as the
     // sine of the light's angle to the strand, wrapped
     float tl = dot( T, directLight.direction );
@@ -3769,6 +3795,33 @@ const WIG_LIGHT = 'float gLock = 1.0;\n' + THREE.ShaderChunk.lights_physical_par
     float back = saturate( dot( - directLight.direction, geometryViewDir ) );
     float edge = 1.0 - saturate( abs( dot( geometryNormal, geometryViewDir ) ) );
     reflectedLight.directDiffuse += directLight.color * material.diffuseColor * pow( back, 6.0 ) * ( 0.35 + 0.9 * edge ) * ( 1.2 - gLock * 0.6 );
+  }`,
+).replace(
+  'reflectedLight.indirectSpecular += indirectSpecular;',
+  `reflectedLight.indirectSpecular += indirectSpecular;
+  {
+    // the room's light from overhead (the chandeliers, the painted ceiling)
+    // is a broad lamp above every head, and hair mirrors it as it mirrors a
+    // candle: as a band of sheen lying across the strands, not the round
+    // blur of the environment's own reflection. Dark hair is all in this
+    // shine; without it black hair is a hole in the picture
+    vec3 Lu = normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz );
+    vec3 T = normalize( vStrand );
+    vec3 Hh = normalize( Lu + geometryViewDir );
+    float jit = gLock - 0.55;
+    vec3 T1 = normalize( T + geometryNormal * ( 0.12 + 0.3 * jit ) ), T2 = normalize( T - geometryNormal * ( 0.18 + 0.36 * jit ) );
+    float t1 = dot( T1, Hh ), t2 = dot( T2, Hh );
+    float s1 = pow( max( 0.0, 1.0 - t1 * t1 ), 70.0 );
+    float s2 = pow( max( 0.0, 1.0 - t2 * t2 ), 10.0 );
+    float wrap = saturate( dot( geometryNormal, Lu ) * 0.5 + 0.5 );
+    #ifdef USE_COLOR_ALPHA
+      float deep = vColor.r * vColor.r;
+    #else
+      float deep = 1.0;
+    #endif
+    float hairs = mix( gLock * gLock * 2.2, 0.9, uWigEven );
+    reflectedLight.indirectSpecular += irradiance * RECIPROCAL_PI * uWigEnv * wrap * deep
+      * ( uWigR * s1 * hairs + 0.2 * s2 * material.diffuseColor * 2.0 * ( 0.5 + 0.5 * hairs ) ) * uWigShine;
   }`,
 );
 // the combed surface (H.shell) and the locks over it (H.lock), as the wig
@@ -3791,14 +3844,18 @@ function wigMaterial(H, color, tex = H.lock) {
       side: THREE.DoubleSide, roughness: 0.7, specularIntensity: 0.12,
       sheen: 0.12, sheenColor: c.clone().lerp(new THREE.Color(0xffffff), 0.15), sheenRoughness: 0.5, envMapIntensity: 0.2,
     });
-    // powder dulls the shine
-    const shine = 1.0 - 0.6 * c.getHSL({}).l;
+    // powder dulls the shine; dark hair is mostly its shine, a near-white
+    // lobe off the strands' surface (its colour long since absorbed within)
+    const l = c.getHSL({}).l;
+    const shine = 1.0 - 0.6 * l;
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uWigShine = { value: shine };
       shader.uniforms.uWigEven = { value: even };
+      shader.uniforms.uWigR = { value: 0.2 + 0.4 * (1 - l) * (1 - l) };
+      shader.uniforms.uWigEnv = { value: globalThis.__wigEnv ?? 3.0 };
       shader.vertexShader = 'attribute vec3 strand;\nvarying vec3 vStrand;\n' + shader.vertexShader.replace(
         '#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n  vStrand = normalMatrix * strand;');
-      shader.fragmentShader = 'varying vec3 vStrand;\nuniform float uWigShine;\nuniform float uWigEven;\n' + shader.fragmentShader
+      shader.fragmentShader = 'varying vec3 vStrand;\nuniform float uWigShine;\nuniform float uWigEven;\nuniform float uWigR;\nuniform float uWigEnv;\n' + shader.fragmentShader
         .replace('#include <lights_physical_pars_fragment>', WIG_LIGHT)
         .replace('#include <map_fragment>', `#include <map_fragment>
   gLock = sampledDiffuseColor.r;
