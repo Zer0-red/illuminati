@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { TessellateModifier } from 'three/addons/modifiers/TessellateModifier.js';
-import { featherTexture, creaseNormal, heightToNormal, broadcloth, flowerSilk, silkKnit } from './textures.js';
+import { featherTexture, creaseNormal, heightToNormal, broadcloth, flowerSilk, silkKnit, gownDamask } from './textures.js';
 import { materials } from './materials.js';
 import { texView, A, JAW_PIVOT } from './assets.js';
 import { mulberry32 } from './util.js';
@@ -3045,6 +3045,10 @@ function maskMaterial(type, H = null) {
 // about three units to the metre: a repeat of some 45 cm, as on the loom)
 const BROCADE_REP = 0.75;
 
+// tiles of the gowns' damask to a unit of the garments' UVs: a repeat of
+// some 55 cm, the motif a hand and a half across
+const DAMASK_REP = 0.6;
+
 // pale silks for the petticoats under the gowns
 const PETTICOATS = [0xb8a888, 0x9a8292, 0x8a96a2, 0xb09868, 0xa89a8a];
 
@@ -3061,7 +3065,8 @@ function shaded(mat) {
 function fabric(color, kind = 'velvet') {
   return cached(matCache, `${kind}-${color}`, () => {
     const c = new THREE.Color(color);
-    const sheen = c.clone().lerp(new THREE.Color(0xffffff), kind === 'satin' ? 0.22 : 0.16);
+    const silky = kind === 'satin' || kind === 'damask';
+    const sheen = c.clone().lerp(new THREE.Color(0xffffff), silky ? 0.22 : 0.16);
     const brocade = kind === 'brocade';
     // (satin is smooth: no weave in its colour, only a whisper in its relief)
     const wool = kind === 'wool';
@@ -3071,11 +3076,13 @@ function fabric(color, kind = 'velvet') {
     // the brocade: a flowered silk, one tile to BROCADE_REP of a unit of the
     // garments' UVs, its figure and thread read in the shader
     const fs = brocade ? flowerSilk() : null;
-    const map = kind === 'velvet' ? texView('velour_velvet', 'grey', 3) : brocade || kind === 'satin' ? null : wool ? rep(bc.map, 5) : texView('rough_linen', 'grey', 4);
-    const normalMap = kind === 'velvet' ? texView('velour_velvet', 'nor', 3) : brocade ? rep(fs.normal, BROCADE_REP) : wool ? rep(bc.normal, 5) : texView('rough_linen', 'nor', 4);
+    // a figured silk woven in one colour, the figure only in the grain
+    const dm = kind === 'damask' ? gownDamask() : null;
+    const map = kind === 'velvet' ? texView('velour_velvet', 'grey', 3) : dm ? rep(dm.map, DAMASK_REP) : brocade || kind === 'satin' ? null : wool ? rep(bc.map, 5) : texView('rough_linen', 'grey', 4);
+    const normalMap = kind === 'velvet' ? texView('velour_velvet', 'nor', 3) : brocade ? rep(fs.normal, BROCADE_REP) : dm ? rep(dm.normal, DAMASK_REP) : wool ? rep(bc.normal, 5) : texView('rough_linen', 'nor', 4);
     const mat = new THREE.MeshPhysicalMaterial({
       // (black wool is never pitch black: its fibres scatter a little light)
-      color: c.clone().multiplyScalar(map ? (wool ? 2.6 : 1.25) : 1),
+      color: c.clone().multiplyScalar(map ? (wool ? 2.6 : dm ? 1.05 : 1.25) : 1),
       map,
       normalMap,
       roughness: kind === 'satin' ? 0.25 : brocade ? 1 : kind === 'wool' ? 0.8 : 0.84,
@@ -3084,9 +3091,9 @@ function fabric(color, kind = 'velvet') {
       // wool is matte: a faint, broad sheen; velvet and satin a strong rim
       // wool's loose fibres catch the light at a glancing angle, greyer than
       // the dyed cloth
-      sheen: kind === 'wool' ? 0.7 : kind === 'satin' ? 0.3 : 1,
+      sheen: kind === 'wool' ? 0.7 : silky ? 0.3 : 1,
       sheenColor: wool ? c.clone().lerp(new THREE.Color(0x77727c), 0.4) : sheen,
-      sheenRoughness: kind === 'satin' ? 0.5 : kind === 'wool' ? 0.85 : 0.32,
+      sheenRoughness: silky ? 0.5 : kind === 'wool' ? 0.85 : 0.32,
       envMapIntensity: kind === 'satin' ? 0.8 : kind === 'wool' ? 0.3 : 0.45,
     });
     // silk: its long floats throw a highlight drawn out along the threads
@@ -3094,9 +3101,16 @@ function fabric(color, kind = 'velvet') {
     // each fold as a liquid stripe, with the colour dark either side of it),
     // and the light that leaves them has been through the dyed fibre: the
     // gloss of a coloured silk is coloured, not the white of a varnish
-    if (kind === 'satin' || brocade) {
-      mat.anisotropy = kind === 'satin' ? 0.8 : 0.5;
-      mat.specularIntensity = kind === 'satin' ? 0.95 : 0.85;
+    if (dm) {
+      // the floats' direction from the map, the motif's across the ground's
+      mat.roughness = 1;
+      mat.roughnessMap = rep(dm.rough, DAMASK_REP);
+      mat.anisotropyMap = rep(dm.aniso, DAMASK_REP);
+      mat.envMapIntensity = 0.7;
+    }
+    if (kind === 'satin' || brocade || dm) {
+      mat.anisotropy = kind === 'satin' ? 0.8 : dm ? 0.8 : 0.5;
+      mat.specularIntensity = kind === 'satin' || dm ? 0.95 : 0.85;
       const hsl = c.getHSL({});
       mat.specularColor = new THREE.Color().setHSL(hsl.h, Math.min(1, hsl.s * 0.7), 0.72);
     }
@@ -3119,10 +3133,10 @@ function fabric(color, kind = 'velvet') {
       uPolyMap = { value: rep(fs.colour, BROCADE_REP) };
     }
     if (normalMap) {
-      mat.normalScale.setScalar(kind === 'velvet' ? 0.6 : kind === 'satin' ? 0.18 : wool ? 0.5 : 0.4);
+      mat.normalScale.setScalar(kind === 'velvet' ? 0.6 : kind === 'satin' ? 0.18 : dm ? 0.25 : wool ? 0.5 : 0.4);
       // the creases, a tile to each unit of the garments' UVs whatever the
       // weave's repeat; heavier cloth folds deeper and rounder
-      const uCrease = { value: new THREE.Vector2(1 / normalMap.repeat.x, kind === 'satin' ? 0.14 : kind === 'wool' ? 0.3 : brocade ? 0.3 : 0.3) };
+      const uCrease = { value: new THREE.Vector2(1 / normalMap.repeat.x, kind === 'satin' || dm ? 0.14 : kind === 'wool' ? 0.3 : brocade ? 0.3 : 0.3) };
       const uCreaseMap = { value: creaseNormal() };
       mat.onBeforeCompile = (sh) => {
         Object.assign(sh.uniforms, { uCrease, uCreaseMap });
@@ -4099,7 +4113,7 @@ export function setDissolve(ch, f) {
 // baked, so they stay separate meshes. Index 0 is the right arm (-x).
 export function reachingArms(ch, { white = true, gripping = false, gripSide = 0 } = {}) {
   const o = ch.opts, gown = o.build === 'gown';
-  const cloth = fabric(o.robe, gown ? (o.brocade ? 'brocade' : 'satin') : 'velvet');
+  const cloth = fabric(o.robe, gown ? (o.brocade ? 'brocade' : 'damask') : 'velvet');
   const glove = gloveMaterial(gown ? new THREE.Color(o.robe).getHSL({}).l > 0.25 : white);
   return [-1, 1].map((s) => {
     const L1 = gown ? 0.27 : 0.3, L2 = gown ? 0.24 : 0.27;
@@ -4425,7 +4439,7 @@ export function createCharacter(opts = {}) {
   const body = new THREE.Group();
   root.add(body);
   const seed = (seedCounter++ % 4) * 1.7 + 0.4;
-  const cloth = fabric(o.robe, o.build === 'gown' ? (o.brocade ? 'brocade' : 'satin') : 'velvet');
+  const cloth = fabric(o.robe, o.build === 'gown' ? (o.brocade ? 'brocade' : 'damask') : 'velvet');
   let garment = cloth;
   let petticoat = null, robing = null, coatTrim = null, capeMat = null, robeTrim = null, capeTrim = null;
   const white = o.gloves === 'white' || (o.mask === 'bauta' && o.headwear === 'tricorn');

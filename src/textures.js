@@ -997,6 +997,37 @@ export function damaskSet() {
   });
 }
 
+// A damask for a gown, as the silk itself would be: the motif in warp
+// floats, the ground in weft floats, so the grain of the silk turns a
+// quarter round from one to the other. Three maps on one tile: the light
+// and shade of the weave (a pale luminance to multiply the dyed colour),
+// how rough it is (the ground a little rougher), and the direction of the
+// floats (the anisotropy's direction in red and green, its strength in
+// blue), which is where the pattern really shows: one way the motif
+// gleams on a darker ground, from the other the ground lights up instead.
+export function gownDamask() {
+  return cached('gown-damask', () => {
+    const S = DAMASK_S;
+    const { mask, slub } = damaskWeave();
+    const mk = () => { const c = canvas(S), x = c.getContext('2d'); return [c, x, x.createImageData(S, S)]; };
+    const [cc, cx, ci] = mk(), [ac, ax, ai] = mk(), [rc, rx, ri] = mk();
+    const r = mulberry32(19);
+    for (let i = 0; i < S * S; i++) {
+      const k = mask[i], y = (i / S) | 0, xx = i % S, o = i * 4;
+      const v = (0.9 + 0.1 * k) * (1 + slub[y] * (1 - k) * 0.7 + slub[xx] * k * 0.7 + (r() - 0.5) * 0.03);
+      ci.data[o] = ci.data[o + 1] = ci.data[o + 2] = Math.max(0, Math.min(255, v * 255));
+      ai.data[o] = (0.5 + 0.5 * k) * 255;
+      ai.data[o + 1] = (1 - 0.5 * k) * 255;
+      ai.data[o + 2] = (0.75 + 0.25 * k) * 255;
+      ri.data[o] = ri.data[o + 1] = ri.data[o + 2] = Math.max(0, Math.min(255, (0.62 - 0.3 * k + slub[y] * 0.2) * 255));
+      ci.data[o + 3] = ai.data[o + 3] = ri.data[o + 3] = 255;
+    }
+    cx.putImageData(ci, 0, 0); ax.putImageData(ai, 0, 0); rx.putImageData(ri, 0, 0);
+    const { normal } = damaskSet();
+    return { map: finish(cc, { srgb: false }), aniso: finish(ac, { srgb: false }), rough: finish(rc, { srgb: false }), normal };
+  });
+}
+
 // The colourway: ground and motif nearly one colour, the motif a little
 // brighter and warmer, with the slubs of the silk running through both.
 export function damaskColor(ground, motif, key) {
