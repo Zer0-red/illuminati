@@ -3946,6 +3946,99 @@ function pearlMaterial() {
   }));
 }
 
+// Secondary motion for what hangs or springs from the head: a pivot whose
+// child swings as its own weight and the head's movements push it, stepped
+// once a frame from the render of `driver` (a mesh hung from the pivot).
+// 'hang': a pendulum of length `len` (an ear drop on its hook) that settles
+// plumb whatever the head does; 'spring': a stiff thing at rest in its own
+// pose (a plume's quill) whose tip, `len` from the pivot, lags and bobs.
+// the game's own clock (main.js sets it each frame, so that a film made a
+// frame at a time keeps time); in the studio, the wall clock
+export const CHAR_CLOCK = { t: 0 };
+const charNow = () => (CHAR_CLOCK.t > 0 ? CHAR_CLOCK.t : performance.now() / 1000);
+const SWING_G = new THREE.Vector3(0, -9.8, 0);
+function swinging(pivot, driver, { mode = 'hang', len = 0.014, freq = 0, damping = 0.12, gain = 1, tip = null } = {}) {
+  const K = mode === 'hang' ? 9.8 / len : (2 * Math.PI * freq) ** 2;
+  const C = 2 * damping * Math.sqrt(K);
+  const rest = pivot.quaternion.clone(), restInv = rest.clone().invert();
+  pivot.userData.swing = mode;
+  // a spring is pushed by what its tip feels, so a nod or a sway of the
+  // body, not only a step, sets it going
+  const tipL = tip ? new THREE.Vector3().fromArray(tip).applyQuaternion(rest).add(pivot.position) : null;
+  const st = { t: -1, n: 0, p: new THREE.Vector3(), u: new THREE.Vector3(), h: new THREE.Vector3(0, -1, 0), w: new THREE.Vector3(), d: new THREE.Vector3(), v: new THREE.Vector3() };
+  const P = new THREE.Vector3(), U = new THREE.Vector3(), A = new THREE.Vector3(), T = new THREE.Vector3(), F = new THREE.Vector3();
+  const Q = new THREE.Quaternion(), R = new THREE.Quaternion(), down = new THREE.Vector3(0, -1, 0), up = new THREE.Vector3(0, 1, 0);
+  const step = () => {
+    // (once a frame, whichever of its meshes draws first, however many passes)
+    const t = charNow();
+    if (t === st.t || !pivot.parent) return;
+    const dt = st.t < 0 ? 0 : Math.min(0.1, t - st.t);
+    st.t = t;
+    if (tipL) P.copy(tipL).applyMatrix4(pivot.parent.matrixWorld);
+    else pivot.getWorldPosition(P);
+    if (dt <= 0) { st.p.copy(P); st.n = 0; return; }
+    // the pivot's velocity, and from its change the acceleration that the
+    // head's movements give whatever hangs from it
+    U.copy(P).sub(st.p).multiplyScalar(1 / dt);
+    st.p.copy(P);
+    if (st.n++ < 1) { st.u.copy(U); return; }
+    A.copy(U).sub(st.u).multiplyScalar(1 / dt);
+    st.u.copy(U);
+    if (A.lengthSq() > 1600) A.setLength(40);
+    const n = Math.ceil(dt * 240), h = dt / n;
+    for (let i = 0; i < n; i++) {
+      if (mode === 'hang') {
+        // the drop falls toward where gravity, less the head's push, points
+        T.copy(SWING_G).sub(A).normalize();
+        F.copy(T).sub(st.h).multiplyScalar(K).addScaledVector(st.w, -C);
+        st.w.addScaledVector(F, h);
+        st.h.addScaledVector(st.w, h).normalize();
+        st.w.addScaledVector(st.h, -st.w.dot(st.h));
+      } else {
+        // the tip lags behind the head's push and springs back
+        F.copy(st.d).multiplyScalar(-K).addScaledVector(st.v, -C).addScaledVector(A, -gain);
+        st.v.addScaledVector(F, h);
+        st.d.addScaledVector(st.v, h);
+      }
+    }
+    pivot.parent.getWorldQuaternion(Q).invert();
+    if (mode === 'hang') {
+      pivot.quaternion.setFromUnitVectors(down, T.copy(st.h).applyQuaternion(Q));
+    } else {
+      // the tip's lag, in the quill's own frame, as a turn about its base
+      T.copy(st.d).applyQuaternion(Q).applyQuaternion(restInv);
+      T.y = 0;
+      const ang = Math.min(0.5, T.length() / len);
+      F.crossVectors(up, T);
+      pivot.quaternion.copy(rest);
+      if (F.lengthSq() > 1e-14) pivot.quaternion.multiply(R.setFromAxisAngle(F.normalize(), ang));
+    }
+    pivot.updateMatrixWorld(true);
+  };
+  for (const d of [].concat(driver)) {
+    const own = d.onBeforeRender;
+    d.onBeforeRender = function (...args) { step(); own.apply(this, args); };
+  }
+}
+
+// A plume's barbs stir in the least draught, the more toward its tip; each
+// plume (told apart by where it fans out to in the spray) out of step.
+const FEATHER_T = { value: 0 };
+function featherFlutter(mat) {
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uFeatherT = FEATHER_T;
+    sh.vertexShader = 'uniform float uFeatherT;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      {
+        float ph = position.x * 41.0 - position.z * 23.0;
+        float k = uv.y * uv.y;
+        transformed.x += ( sin( uFeatherT * 4.1 + uv.y * 5.0 + ph ) * 0.6 + sin( uFeatherT * 9.3 + uv.y * 11.0 + ph * 1.7 ) * 0.4 ) * 0.007 * k;
+        transformed.z += sin( uFeatherT * 2.9 + uv.y * 3.0 + ph * 1.3 ) * 0.009 * k;
+      }`);
+  };
+  mat.customProgramCacheKey = () => 'flutter-' + mat.type;
+  return mat;
+}
+
 // Bobbin lace, drawn as coverage (white on black, read as the alpha): a
 // hexagonal net ground; flowers, leaves and scrolls worked solid in linen
 // stitch and outlined with a raised cord; a sewn heading above, and below
@@ -5467,6 +5560,8 @@ export function createCharacter(opts = {}) {
   const dress = new THREE.Group();
   head.add(dress);
   let human = null, wig = null, jaw = null, bagPivot = null;
+  // things hung from the head that swing: [pivot, swing options, finish]
+  const swingers = [];
   if (H) {
     // the jaw turns about the hinge in front of the ear (assets.js
     // jawWeight); only a face whose lips are bare is seen to speak
@@ -5517,10 +5612,21 @@ export function createCharacter(opts = {}) {
         dress.add(bun);
       }
       if (o.build === 'gown') {
+        // pearl drops on gilt wires through the lobes, free to swing: they
+        // settle plumb, and every turn and nod of the head sets them going
         for (const side of [-1, 1]) {
+          const ear = new THREE.Group();
+          ear.position.set(side * 0.0805, -0.039, -0.002);
+          dress.add(ear);
+          const cap = new THREE.Mesh(geo('earCap', () => mergeGeometries([
+            new THREE.CylinderGeometry(0.00045, 0.00045, 0.0028, 5).translate(0, -0.0014, 0),
+            new THREE.SphereGeometry(0.0024, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.7, 1).translate(0, -0.0036, 0),
+          ])), m.gold);
+          ear.add(cap);
           const drop = new THREE.Mesh(geo('earDrop', () => new THREE.SphereGeometry(0.0075, 12, 10).scale(1, 1.3, 1)), pearlMaterial());
-          drop.position.set(side * 0.079, -0.045, -0.005);
-          dress.add(drop);
+          drop.position.set(0, -0.0128, 0);
+          ear.add(drop);
+          swingers.push([ear, { mode: 'hang', len: 0.013, damping: 0.11 }]);
         }
       }
       const pin = new THREE.Mesh(geo('hairpin', () => new THREE.SphereGeometry(0.008, 10, 8)), pearlMaterial());
@@ -5711,9 +5817,11 @@ export function createCharacter(opts = {}) {
   if (o.mask === 'feather') {
     // the barbs are finer than a pixel: blended rather than cut out, so the
     // plume reads as a soft white froth instead of a cut-paper fern
-    const fm = cached(matCache, 'feather', () => new THREE.MeshStandardMaterial({
+    const fm = cached(matCache, 'feather', () => featherFlutter(new THREE.MeshStandardMaterial({
       map: featherTexture(), color: 0xe6e6ec, transparent: true, depthWrite: false, alphaTest: 0.02, side: THREE.DoubleSide, roughness: 0.9, envMapIntensity: 0.4,
-    }));
+      // (drawn a hair nearer than its own depth twin, never cut by it)
+      polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4,
+    })));
     // each plume rises, arches back and droops at the tip, a little to one side
     const plume = geo('plume2', () => {
       const L = 0.42;
@@ -5732,27 +5840,36 @@ export function createCharacter(opts = {}) {
     });
     // ...but the denser part of each plume still writes depth, so the depth
     // of field keeps it as sharp as the face it crowns
-    const fd = cached(matCache, 'featherDepth', () => new THREE.MeshBasicMaterial({
+    const fd = cached(matCache, 'featherDepth', () => featherFlutter(new THREE.MeshBasicMaterial({
       map: featherTexture(), alphaTest: 0.22, colorWrite: false, side: THREE.DoubleSide,
-    }));
+    })));
     const rand = mulberry32(77);
     const plumes = [
       // [spread, tilt back, scale]
       [-0.5, 0.1, 1.0], [0.0, 0.2, 1.12], [0.5, 0.1, 0.98], [-0.25, -0.15, 0.8], [0.3, -0.12, 0.82], [0.85, 0.3, 0.7], [-0.85, 0.3, 0.7],
     ];
+    // the quills set in one clasp: the spray bobs and lags as the head
+    // moves, springing back, and each plume's tip stirs on its own
+    const spray = new THREE.Group();
+    spray.position.set(0.06, 0.055, 0.035);
+    dress.add(spray);
     for (const [spread, tilt, sc] of plumes) {
       const f = new THREE.Mesh(plume, fm);
-      f.position.set(0.06, 0.055, 0.035);
       f.rotation.set(-0.2 - tilt + (rand() - 0.5) * 0.08, 0.35 + spread * 0.25 + (rand() - 0.5) * 0.2, -0.15 - spread * 0.55);
       f.scale.setScalar(sc * (0.92 + rand() * 0.12));
-      f.renderOrder = 2;
-      dress.add(f);
+      spray.add(f);
       const d = new THREE.Mesh(plume, fd);
-      d.position.copy(f.position);
       d.rotation.copy(f.rotation);
       d.scale.copy(f.scale);
-      dress.add(d);
+      spray.add(d);
     }
+    swingers.push([spray, { mode: 'spring', len: 0.32, freq: 1.6, damping: 0.16, tip: [0, 0.2, 0] }, () => {
+      // the plumes merged into one mesh and its depth twin; the clock that
+      // stirs their tips is set by whichever draws first, so that the two
+      // stir as one and the plume is not cut by its own depth
+      bake(spray, new Set());
+      for (const c of spray.children) c.onBeforeRender = () => { FEATHER_T.value = charNow(); };
+    }]);
   }
   if (o.mask === 'plague') {
     const beak = new THREE.Mesh(geo('beak', () => {
@@ -5868,7 +5985,14 @@ export function createCharacter(opts = {}) {
     bake(bagPivot, new Set());
     bagPivot.userData.rest = bagPivot.rotation.clone();
   }
-  bake(head, new Set([wig, bagPivot, ...lids, o.face ? mask : null].filter(Boolean)));
+  // (and whatever swings hangs from the head itself, not merged into it)
+  head.updateMatrixWorld(true);
+  for (const [p, so, finish] of swingers) {
+    head.attach(p);
+    if (finish) finish();
+    swinging(p, p.children.filter((c) => c.isMesh), so);
+  }
+  bake(head, new Set([wig, bagPivot, ...lids, o.face ? mask : null, ...swingers.map((w) => w[0])].filter(Boolean)));
   const ch = { root, body, head, arms, legs, mask, sway, blob, jaw: null, opts: o, gaze: null, dims, bag: bagPivot };
   if (H && eyeMat) {
     const eyes = head.children.find((c) => c.isMesh && c.material === eyeMat);

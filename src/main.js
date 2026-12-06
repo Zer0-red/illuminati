@@ -13,7 +13,7 @@ import { FloorReflection } from './reflect.js';
 import { LightManager } from './lights.js';
 import { Player, CameraRig, Input } from './player.js';
 import { NPCManager } from './npcs.js';
-import { setDissolve } from './characters.js';
+import { setDissolve, CHAR_CLOCK } from './characters.js';
 import { AudioEngine } from './audio.js';
 import { createComposer } from './postfx.js';
 import { createDust } from './dust.js';
@@ -1233,6 +1233,7 @@ class Game {
     this.clock.update();
     const dt = Math.min(this.clock.getDelta(), 0.05);
     this.t += dt;
+    CHAR_CLOCK.t = this.t;
     const input = this.input;
     this.handleKeys(input);
     if (!this.probe && this.t > 0.15) this.captureProbe();
