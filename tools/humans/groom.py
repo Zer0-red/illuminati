@@ -282,7 +282,10 @@ def combed(skull, key, C, G, flow, lift, N=360, M=48, NT=16):
     Nn *= np.sign(np.sum(Nn * D, -1, keepdims=True) + 1e-9)
     Nn = norm(Nn * 0.85 + D * 0.15)
     UV = np.stack([S / 0.06, np.broadcast_to(v * NT, S.shape)], -1)
-    shade = (0.74 + 0.26 * smooth(0.0, 0.03, S)) * (0.9 + 0.1 * ridge[None, :]) * (1 - 0.3 * smooth(0.85, 1.0, t))[:, None]
+    # (darker at the roots, where the scalp shows through and the hair over
+    # them shades them: the hair grows out of the skin rather than being
+    # laid on it as a cap)
+    shade = (0.62 + 0.38 * smooth(0.0, 0.035, S)) * (0.9 + 0.1 * ridge[None, :]) * (1 - 0.3 * smooth(0.85, 1.0, t))[:, None]
     # the roots thin to single hairs over the scalp (which is tinted the
     # hair's colour under them: assets.js scalp)
     # (over a centimetre or two: longest at the nape, where swept-up hair
@@ -292,7 +295,7 @@ def combed(skull, key, C, G, flow, lift, N=360, M=48, NT=16):
     # not long spikes of whole clumps hanging like cut ends)
     # (at the nape too: a long fade there reads as a ragged fringe of cut
     # ends, not as hair swept up from it)
-    ramp = (0.005 + 0.0035 * (1 - front)) * (0.7 + 0.6 * np.append(stagger, stagger[0])[None, :])
+    ramp = (0.0065 + 0.002 * (1 - front)) * (0.7 + 0.6 * np.append(stagger, stagger[0])[None, :])
     # (linear: the engine shows strands from about 0.2 and all of them by
     # 0.9, so the thinning is spread over the whole of the ramp)
     alpha = 0.18 + 0.82 * np.clip(S / ramp, 0, 1)
@@ -517,7 +520,7 @@ def groom(key):
     first = len(sheet.I)
     roll_locks(skull, ROLLS, m, rs)
     sheet_locks(skull, key, flow, lift, m, rs, 340 if female else 260, 44 if female else 30)
-    hairline_fuzz(skull, key, flow, lift, m, rs, 1400 if female else 1100)
+    hairline_fuzz(skull, key, flow, lift, m, rs, 2400 if female else 1800)
 
     if female:
         # the chignon: locks coiled into a bun where they gather
