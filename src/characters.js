@@ -1565,7 +1565,10 @@ function skinnedSleeveGeometry(side) {
     const L = 0.495, DOME = 0.2; // the share of the rows in the sleeve head
     // the sleeve head stands up to the shoulder point, over the top of the
     // arm, and is sewn into the armhole where it meets the coat's shoulder
-    const HEAD = 0.06;
+    // (no higher than the shoulder itself, and its crown leaning in toward
+    // the neck, so the line of the shoulder runs on down over it: standing
+    // up as a dome it was a lady's puffed sleeve)
+    const HEAD = 0.05;
     const YE = -0.26;
     // the cloth's distance from the arm down its length
     const R = (y) => {
@@ -1590,9 +1593,10 @@ function skinnedSleeveGeometry(side) {
         const r0 = R(0);
         const sx = Math.cos(a), sz = Math.sin(a);
         radial.set(sx, 0, sz);
-        // (fuller than an ellipsoid: a rounded shoulder, not a bullet's nose)
-        const sp = Math.pow(Math.sin(phi), 0.72);
-        p = new THREE.Vector3(sx * r0 * sp + side * 0.004 * Math.cos(phi), HEAD * Math.cos(phi), sz * r0 * sp * (1 - 0.1 * Math.cos(phi)) + 0.004 * Math.cos(phi));
+        // (a little fuller than an ellipsoid: a rounded shoulder, not a
+        // bullet's nose)
+        const sp = Math.pow(Math.sin(phi), 0.85);
+        p = new THREE.Vector3(sx * r0 * sp - side * 0.032 * Math.cos(phi), HEAD * Math.cos(phi), sz * r0 * sp * (1 - 0.1 * Math.cos(phi)) + 0.004 * Math.cos(phi));
         y = p.y;
         rad = radial.clone();
       } else {
