@@ -1262,12 +1262,36 @@ export function stairsDecor(ctx, x, z, ry, { steps = 14, w = 2.2, rise = 0.3, ru
     at(FINIAL(), m.gold, ex, ny + 0.06, -0.22);
     // the spandrel under the flight, panelled as the walls are: a dado of
     // gilt-framed panels, and raking panels above that follow the stair
-    const fx = sx * (w / 2 + 0.06 + 0.08);
+    // (on the string's outer face: a raised gilt ogee mitred round each
+    // panel, and inside it a fielded panel standing proud on its bevels)
+    const fx = sx * (w / 2 + 0.06 + 0.072);
+    const PF = PROFILES.frame.map(([a, c]) => [a * 0.75, c * 0.8]), FW = 0.072 * 0.75;
     const frame = (pts) => {
-      for (let i = 0; i < pts.length; i++) {
-        const [z0, y0] = pts[i], [z1, y1] = pts[(i + 1) % pts.length];
-        at(new THREE.BoxGeometry(0.016, 0.028, Math.hypot(z1 - z0, y1 - y0) + 0.028), m.oldGold, fx, (y0 + y1) / 2, (z0 + z1) / 2, -Math.atan2(y1 - y0, z1 - z0));
+      const P3 = pts.map(([z0, y0]) => V(fx, y0, z0));
+      const n = V(sx, 0, 0);
+      const mid = P3.reduce((acc, q) => acc.add(q), V(0, 0, 0)).multiplyScalar(1 / P3.length);
+      at(sweep(PF, P3, { up: n, closed: true, side: sideToward(P3, n, mid) }), m.oldGold, 0, 0, 0);
+      // the field: the panel's outline inset past the frame
+      const k = pts.length, inset = [];
+      const line = (i) => {
+        const [z0, y0] = pts[i], [z1, y1] = pts[(i + 1) % k];
+        const L = Math.hypot(z1 - z0, y1 - y0), tz = (z1 - z0) / L, ty = (y1 - y0) / L;
+        let nz = -ty, ny = tz;
+        const cz = pts.reduce((a2, q) => a2 + q[0], 0) / k, cy = pts.reduce((a2, q) => a2 + q[1], 0) / k;
+        if ((cz - z0) * nz + (cy - y0) * ny < 0) { nz = -nz; ny = -ny; }
+        const d = FW + 0.018;
+        return [z0 + nz * d, y0 + ny * d, tz, ty];
+      };
+      for (let i = 0; i < k; i++) {
+        const [az, ay, atz, aty] = line((i + k - 1) % k), [bz, by, btz, bty] = line(i);
+        const den = atz * bty - aty * btz;
+        const t = ((bz - az) * bty - (by - ay) * btz) / den;
+        inset.push([az + atz * t, ay + aty * t]);
       }
+      const shape = new THREE.Shape(inset.map(([z0, y0]) => new THREE.Vector2(-sx * z0, y0)));
+      const field = new THREE.ExtrudeGeometry(shape, { depth: 0.004, bevelEnabled: true, bevelThickness: 0.009, bevelSize: 0.022, bevelSegments: 1 });
+      field.rotateY(sx * Math.PI / 2);
+      at(field, m.blackWood || m.darkWood, fx - sx * 0.004, 0, 0);
     };
     const top = (lz) => stringTop(lz) - 0.24;
     const reach = (y) => (y + 0.24 - rise - 0.14) / slope; // where top() rises to y
@@ -1282,7 +1306,10 @@ export function stairsDecor(ctx, x, z, ry, { steps = 14, w = 2.2, rise = 0.3, ru
     }
     // a moulded rail capping the dado, from where it clears the stair
     const zr = (1.12 - rise - 0.14) / slope;
-    at(new THREE.BoxGeometry(0.03, 0.045, len + 0.06 - zr), m.oldGold, sx * (w / 2 + 0.06 + 0.085), 1.06, (zr + len + 0.06) / 2);
+    {
+      const path = [V(fx, 1.06, zr), V(fx, 1.06, len + 0.06)];
+      at(sweep(PROFILES.rail.map(([a2, c2]) => [a2 * 0.8, c2 * 0.6]), path, { side: sideToward(path, V(0, 1, 0), V(fx + sx, 1.06, zr)) }), m.oldGold, 0, 0, 0);
+    }
     const z0r = reach(1.5), span = len - 0.12 - z0r;
     const n = Math.max(1, Math.round(span / 1.1)), pl = (span - gap * (n - 1)) / n;
     for (let k = 0; k < n; k++) {
