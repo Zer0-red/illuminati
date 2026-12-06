@@ -3652,7 +3652,30 @@ function humanSkin(H, color, hair = null, coif = false, age = 0) {
         .replace('#include <color_fragment>', `#include <color_fragment>
   // the hair's roots, and the fine hairs at its edge, over the scalp; a
   // hood's coif of black silk
-  float gHair = vScalp.x * uHair.a, gCoif = vScalp.y * uCoif;
+  float gHair = smoothstep( 0.3, 1.0, vScalp.x ) * uHair.a, gCoif = vScalp.y * uCoif;
+  // in front of the hairline the fine short hairs it starts with, single
+  // ones, sparse and then thicker toward it, combed up the brow with the
+  // rest; about two pixels wide however near (and seen only near, where a
+  // hair that wide is still a hair)
+  if ( vScalp.x > 0.0 && vScalp.x < 0.7 && uHair.a > 0.0 ) {
+    float az = atan( vLipQ.x, vLipQ.z - 0.025 ) + 0.0012 * sin( vLipQ.y * 300.0 );
+    float lf = log2( 1.0 / max( fwidth( az ) * 2.2, 1e-6 ) );
+    float bh = 0.0;
+    for ( int k = 0; k < 2; k ++ ) {
+      float F = exp2( floor( lf ) + float( k ) );
+      float hv = az * F;
+      float id = floor( hv ), f = fract( hv ) - 0.5;
+      vec3 hh = fract( vec3( id * 0.1031, id * 0.1030, id * 0.0973 ) + 0.37 );
+      hh += dot( hh, hh.yzx + 33.33 );
+      hh = fract( ( hh.xxy + hh.yzz ) * hh.zyx );
+      float st = hh.x * 0.55;
+      float w = 0.5 * smoothstep( st, st + 0.12, vScalp.x ) * ( 0.4 + 0.4 * hh.y );
+      float c = step( abs( f ), w ) * step( hh.z, 0.25 + 0.75 * smoothstep( 0.05, 0.6, vScalp.x ) );
+      bh = k == 0 ? c : mix( bh, c, fract( lf ) );
+    }
+    bh *= smoothstep( 5.3, 6.3, lf ) * ( 1.0 - smoothstep( 0.5, 0.7, vScalp.x ) );
+    diffuseColor.rgb = mix( diffuseColor.rgb, uHair.rgb * 0.85, 0.8 * bh * uHair.a );
+  }
   diffuseColor.rgb = mix( diffuseColor.rgb, uHair.rgb, gHair );
   diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.012, 0.011, 0.013 ), gCoif );`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
@@ -3859,9 +3882,40 @@ function wigMaterial(H, color, tex = H.lock) {
         .replace('#include <lights_physical_pars_fragment>', WIG_LIGHT)
         .replace('#include <map_fragment>', `#include <map_fragment>
   gLock = sampledDiffuseColor.r;
-  diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.6 ) / max( sampledDiffuseColor.rgb, vec3( 0.05 ) ), uWigEven );`);
+  diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.6 ) / max( sampledDiffuseColor.rgb, vec3( 0.05 ) ), uWigEven );`)
+        .replace('#include <color_fragment>', tex === H.lock ? '#include <color_fragment>' : `#include <color_fragment>
+  #ifdef USE_COLOR_ALPHA
+  {
+    // The hairline. Cut from the texture, the clumps outlast the single
+    // hairs between them and the edge tears like paper; instead, over the
+    // last few millimetres, single hairs about two pixels wide however
+    // near, each rising out of the skin at its own distance from the edge
+    // and pointed where it starts (v runs across the comb, u along it).
+    float e = clamp( ( vColor.a - 0.18 ) / 0.82, 0.0, 1.0 );
+    if ( e < 0.98 ) {
+      float lf = log2( 1.0 / max( fwidth( vMapUv.y ) * 2.2, 1e-6 ) );
+      float cov = 0.0;
+      for ( int k = 0; k < 2; k ++ ) {
+        float F = exp2( floor( lf ) + float( k ) );
+        float hv = vMapUv.y * F + 0.004 * F * sin( vMapUv.x * 9.0 + vMapUv.y * 3.0 );
+        float id = floor( hv ), f = fract( hv ) - 0.5;
+        vec3 hh = fract( vec3( id * 0.1031, id * 0.1030, id * 0.0973 ) );
+        hh += dot( hh, hh.yzx + 33.33 );
+        hh = fract( ( hh.xxy + hh.yzz ) * hh.zyx );
+        // (fewer at the very edge, nearly all of them a few millimetres in;
+        // the line they make wanders over a few centimetres)
+        float st = clamp( hh.x * 0.85 + 0.2 * ( 0.6 * sin( vMapUv.y * 2.3 ) + 0.4 * sin( vMapUv.y * 5.7 + 1.3 ) ), 0.0, 0.95 );
+        float w = 0.5 * smoothstep( st, st + 0.22, e ) * ( 0.55 + 0.45 * hh.y );
+        float c = step( abs( f ), w ) * step( st, e );
+        cov = k == 0 ? c : mix( cov, c, fract( lf ) );
+      }
+      float body = diffuseColor.a / max( vColor.a, 0.01 );
+      diffuseColor.a = mix( cov, body, smoothstep( 0.7, 0.98, e ) );
+    }
+  }
+  #endif`);
     };
-    mat.customProgramCacheKey = () => 'wig';
+    mat.customProgramCacheKey = () => (tex === H.lock ? 'wig' : 'wig-shell');
     return mat;
   });
 }

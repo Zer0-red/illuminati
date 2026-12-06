@@ -395,9 +395,10 @@ function scalp(g, key) {
     const ear = Math.abs(x) > 0.0855 && y > -0.085 && y < 0.055 && z > -0.04 && z < 0.085;
     // (from just above the roots: at the hairline itself the shell's
     // sparse fine hairs lie over bare skin, and the tint grows in under
-    // them as they thicken, longest at the nape)
+    // them as they thicken, longest at the nape; below 0.3, where the skin
+    // shader draws the fine short hairs in front of the hairline, no tint)
     const back = Math.max(0, -Math.cos(az));
-    out[i * 2] = ear || y < -0.16 ? 0 : sm(root - 0.03 - 0.02 * back, root + 0.035 + 0.04 * back, el);
+    out[i * 2] = ear || y < -0.16 ? 0 : sm(root - 0.07 - 0.02 * back, root + 0.035 + 0.04 * back, el);
     // a full mask's outline (characters.js maskOutline), a little inside its edge
     const e = Math.hypot(x / 0.078, (y + 0.0065) / 0.1155);
     out[i * 2 + 1] = Math.max(sm(0.9, 0.98, e), sm(0.075, 0.045, z));
