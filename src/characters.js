@@ -3957,6 +3957,7 @@ function gloveHandMaterial(glove) {
 // momentum (dyn, from cloth.js), folds and swings through each stride as a
 // simulation of it did (vat, vatInfo: cloth.js), and is kept out of a dance
 // partner standing in front (lag.w: the furthest the hem may reach).
+const NO_ARMS = { value: new THREE.Vector3(0, 0, 0) };
 let blankVat;
 function noCloth() {
   if (!blankVat) {
@@ -3975,7 +3976,7 @@ function swayMaterial(base, u, band = null) {
   const uBand = { value: band ? new THREE.Vector3(...band) : new THREE.Vector3(0, 0, -1) };
   m.onBeforeCompile = (sh, r) => {
     hook.call(base, sh, r);
-    Object.assign(sh.uniforms, { uLag: u.lag, uLegs: u.legs, uRipple: u.ripple, uHip: u.hip, uDyn: u.dyn, uVat: u.vat, uVatInfo: u.vatInfo, uBand });
+    Object.assign(sh.uniforms, { uLag: u.lag, uLegs: u.legs, uRipple: u.ripple, uHip: u.hip, uDyn: u.dyn, uVat: u.vat, uVatInfo: u.vatInfo, uBand, uArms: u.arms || NO_ARMS });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
         uniform vec4 uLag;
@@ -3984,6 +3985,36 @@ function swayMaterial(base, u, band = null) {
         uniform vec4 uDyn;
         uniform float uHip;
         uniform vec3 uBand; // a cape's top, hem and share of the motion; z < 0 for a skirt
+        // the arms' swing (radians, + back), the +x arm's and the other's, and
+        // z the depth of the folds they pull in a coat's body (0: none)
+        uniform vec3 uArms;
+        vec3 foldN;
+        float foldH;
+        // As an arm goes back, the cloth of the back crowds into its armhole
+        // in soft upright folds; as it comes forward, the back is drawn taut
+        // from under it toward the waist in long diagonal pulls, and the
+        // front crowds at the armpit instead. (In the body's own frame,
+        // before it is skinned.)
+        float fsq(float x) { return x * x; }
+        float armFolds(vec3 p) {
+          float h = 0.0;
+          for (int i = 0; i < 2; i++) {
+            float a = i == 0 ? uArms.x : uArms.y;
+            float xs = i == 0 ? p.x : -p.x;
+            float back = 1.0 - smoothstep(-0.07, 0.0, p.z), front = smoothstep(0.0, 0.07, p.z);
+            float crowd = max(a, 0.0), pull = max(-a, 0.0);
+            float near = exp(-fsq((xs - 0.145) / 0.045) - fsq((p.y - 1.27) / 0.075));
+            h += crowd * back * near * sin((xs - 0.145) / 0.022 * 6.2832 + p.y * 4.0);
+            vec2 d = normalize(vec2(-0.55, -1.0));
+            vec2 q = vec2(xs - 0.155, p.y - 1.27);
+            float along = dot(q, d), across = q.x * d.y - q.y * d.x;
+            float env = smoothstep(-0.02, 0.04, along) * (1.0 - smoothstep(0.1, 0.24, along)) * exp(-fsq(across / 0.055));
+            h += 0.8 * pull * back * env * sin(across / 0.028 * 6.2832);
+            float nearF = exp(-fsq((xs - 0.14) / 0.04) - fsq((p.y - 1.25) / 0.06));
+            h += 0.7 * pull * front * nearF * sin((p.y - 1.25) / 0.019 * 6.2832 + xs * 25.0);
+          }
+          return h * uArms.z;
+        }
         // the stride the cloth simulation baked (cloth.js): a texture of
         // angle round the skirt across, and height down it by frame of the
         // stride; uVatInfo is the phase (0-1), its weight, rows and frames
@@ -4000,6 +4031,17 @@ function swayMaterial(base, u, band = null) {
           return mix(a, b, fp - k0) * uVatInfo.y;
         }`)
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+        foldH = 0.0;
+        foldN = objectNormal;
+        if (uArms.z > 0.0 && position.y > 1.05 && position.y < 1.45 && abs(position.x) > 0.05) {
+          // the folds' relief, and the normal tipped by its slope
+          foldH = armFolds(position);
+          const float E = 0.0015;
+          vec3 g = vec3(armFolds(position + vec3(E, 0.0, 0.0)) - armFolds(position - vec3(E, 0.0, 0.0)),
+                        armFolds(position + vec3(0.0, E, 0.0)) - armFolds(position - vec3(0.0, E, 0.0)),
+                        armFolds(position + vec3(0.0, 0.0, E)) - armFolds(position - vec3(0.0, 0.0, E))) / (2.0 * E);
+          objectNormal = normalize(objectNormal - (g - dot(g, objectNormal) * objectNormal));
+        }
         clothD = vec3(0.0);
         if (uBand.z < 0.0 && uVatInfo.y > 0.0 && position.y < uHip) {
           // where the cloth has been carried this frame of the stride, and
@@ -4034,7 +4076,7 @@ function swayMaterial(base, u, band = null) {
           objectNormal = normalize(cross(t1 + d1, t2 + d2));
         }`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        transformed += clothD;
+        transformed += clothD + foldN * foldH;
         {
           bool skirt = uBand.z < 0.0;
           float w = skirt ? smoothstep(uHip, 0.0, transformed.y) : smoothstep(uBand.x, uBand.y, transformed.y);
@@ -4837,7 +4879,16 @@ export function createCharacter(opts = {}) {
     for (const s of [-1, 1]) {
       const pivot = new THREE.Group();
       pivot.position.set(s * 0.174, 1.39, -0.005);
-      const wool = body.children[0].material;
+      // the coat's own cloth, without the baked occlusion it carries in its
+      // vertex colours (a sleeve has none: read as black, they left the
+      // sleeves and cuffs far darker than the coat they were cut from)
+      const coatMat = body.children[0].material;
+      const wool = coatMat.vertexColors ? cached(matCache, 'sleeve-' + coatMat.uuid, () => {
+        const c = cloneMat(coatMat);
+        c.vertexColors = false;
+        c.name = coatMat.name + '-sleeve';
+        return c;
+      }) : coatMat;
       const elbow = new THREE.Group();
       elbow.position.set(0, -0.26, 0.008);
       pivot.add(elbow);
@@ -5410,6 +5461,8 @@ export function createCharacter(opts = {}) {
     vat: { value: noCloth() },
     vatInfo: { value: new THREE.Vector4(0, 0, 1, 1) },
     hip: { value: o.build === 'coat' ? 1.0 : o.build === 'gown' ? 1.02 : 1.15 },
+    // a sleeved coat's body creased by the arms' swing (gait.js)
+    arms: { value: new THREE.Vector3(0, 0, o.arms && o.build === 'coat' ? 0.007 : 0) },
   };
   const swayMat = swayMaterial(garment, sway);
   // a draped cloak's deep folds turn over as it swings: its cloth has two sides

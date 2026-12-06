@@ -150,6 +150,14 @@ export class Gait {
       if (elbow) elbow.rotation.x = -(0.18 + w * (0.12 + Math.max(0, -swing) * 0.6) + run * 1.25 + cr * 0.7);
     });
 
+    // the coat's body creased by the arms' swing
+    if (sw && sw.arms) {
+      for (const arm of ch.arms) {
+        const k = arm.position.x > 0 ? 'x' : 'y';
+        sw.arms.value[k] = arm.rotation.x + cr * 0.42;
+      }
+    }
+
     // ---- head: steadied against the bob, eyes on where the camera looks
     const lookYaw = look ? clamp(look.yaw, -1.1, 1.1) * (Math.abs(look.yaw) < 1.9 ? 1 : 0) : 0;
     this.headYaw = damp(this.headYaw, lookYaw * (1 - w * 0.6), 4, dt);
