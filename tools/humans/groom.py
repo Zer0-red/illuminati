@@ -265,11 +265,26 @@ def combed(skull, key, C, G, flow, lift, N=360, M=48, NT=16):
     # ridges the comb left, a few to a hand's breadth
     v = np.arange(N + 1) / N
     ridge = (np.sin(2 * np.pi * v * 29 + 1.3) * 0.5 + np.sin(2 * np.pi * v * 47 + 0.4) * 0.3 + np.sin(2 * np.pi * v * 83 + 2.1) * 0.2)
+    # a lady's hair is dressed up from the nape in a dozen or so combed
+    # tresses, each rounded a little and parted from the next by a shadowed
+    # line, all drawn into the knot: from across a room that is what tells
+    # powdered hair from a pale bare head, its fine strands being lost there
+    # (tress 1 at the middle of each, 0 at the partings; never quite evenly
+    # spaced, and the partings wavering a little)
+    if key == 'f':
+        ph = v * 13 + 0.18 * np.sin(2 * np.pi * v * 3 + 0.7) + 0.08 * np.sin(2 * np.pi * v * 7 + 2.0)
+        tress = np.abs(np.sin(np.pi * ph)) ** 0.8
+    else:
+        tress = np.ones(N + 1)
     H = np.zeros((M, N + 1))
     for i in range(N + 1):
         ai = roots[i % N]
         H[:, i] = [lift(S[k, i], math.cos(ai)) for k in range(M)]
         H[:, i] += 0.0011 * ridge[i] * smooth(0.0, 0.04, S[:, i]) * (1 - smooth(0.7, 1.0, t))
+        if key == 'f':
+            # (rounded off the scalp, from a little above the roots, and
+            # gathered flat again into the knot)
+            H[:, i] += 0.0022 * (tress[i] - 0.75) * smooth(0.01, 0.05, S[:, i]) * (1 - smooth(0.75, 1.0, t))
     P = skull.point(D, H)
     # normals across the sheet, outward
     du = np.gradient(P, axis=0)
@@ -290,6 +305,9 @@ def combed(skull, key, C, G, flow, lift, N=360, M=48, NT=16):
     bk = np.maximum(0, -np.cos(roots[np.arange(N + 1) % N]))[None, :] if key == 'f' else 0.0
     root = 0.62 + 0.25 * bk
     shade = (root + (1 - root) * smooth(0.0, 0.035, S)) * (0.9 + 0.1 * ridge[None, :]) * (1 - 0.3 * smooth(0.85, 1.0, t))[:, None]
+    if key == 'f':
+        # the partings in shadow, the tresses' crowns catching the light
+        shade = shade * (0.52 + 0.48 * tress[None, :] * (0.8 + 0.2 * (0.5 + 0.5 * ridge[None, :])))
     # the roots thin to single hairs over the scalp (which is tinted the
     # hair's colour under them: assets.js scalp)
     # (over a centimetre or two: longest at the nape, where swept-up hair
