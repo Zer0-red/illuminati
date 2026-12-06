@@ -376,7 +376,7 @@ def roll_locks(skull, rolls, m, rs):
                 ca, sa = np.cos(ang)[:, None], np.sin(ang)[:, None]
                 rad = ca * n0[idx] + sa * b0[idx]
                 # never down between the roll and the head
-                lift = r[idx] * (1.04 + 0.08 * rs.random() + 0.06 * np.sin(np.pi * tt))
+                lift = r[idx] * (1.02 + 0.04 * rs.random() + 0.035 * np.sin(np.pi * tt))
                 pts = axis[idx] + rad * lift[:, None]
                 keep = np.cos(ang) > -0.55
                 if keep.sum() < 8:
@@ -384,7 +384,7 @@ def roll_locks(skull, rolls, m, rs):
                 pts, rad, tk = pts[keep], rad[keep], tt[keep]
                 w = (0.0045 + 0.004 * rs.random()) * (0.6 + 0.4 * np.sin(np.pi * np.linspace(0, 1, len(pts))))
                 shade = (0.8 + 0.2 * rs.random()) * (0.75 + 0.25 * np.clip(np.sum(rad * n0[idx[keep]], -1), 0, 1))
-                m.ribbon(pts, rad, w, np.full(len(pts), shade), alpha_tip=0.2, seed=rs.random())
+                m.ribbon(pts, rad, w, np.full(len(pts), shade), alpha_tip=0.1, seed=rs.random(), alpha_root=0.3)
 
 
 def roll_tubes(skull, C, rolls):
@@ -400,6 +400,11 @@ def roll_tubes(skull, C, rolls):
             ang = np.linspace(0, 2 * np.pi, NA)
             tz = np.linspace(0, 1, NZ)
             axis, T, n0, b0, r = roll_axis(skull, side, e0, a0, a1, R, tz)
+            # the front end is not closed: the hair was wound on a paper, and
+            # the roll is open down its middle, the hairs spiralling into a
+            # shadowed hole (closed, it reads as a sawn log)
+            HOLE = 0.36
+            r = np.where(tz < 0.07, R * (HOLE + (1 - HOLE) * np.clip(tz / 0.07, 0, 1) ** 0.45), r)
             ca, sa = np.cos(ang)[:, None, None], np.sin(ang)[:, None, None]
             ring = ca * n0[None] + sa * b0[None]                                   # (NA,NZ,3)
             # pressed a little flat against the head, and not quite even
@@ -420,6 +425,21 @@ def roll_tubes(skull, C, rolls):
             under = np.clip(-np.cos(ang), 0, 1)[:, None]
             shade = (0.92 - 0.42 * under) * (0.55 + 0.45 * smooth(0.0, 0.08, tz))[None, :] * (1 - 0.25 * smooth(0.75, 1.0, tz))[None, :]
             ms.grid(P, Nn, UV, shade, np.ones((NA, NZ)), T=Tw)
+            # the hole: from the lip of the front end down into the roll, its
+            # walls the innermost turns of hair, darkening as they go in, and
+            # closed at the bottom
+            K = 9
+            dd = np.linspace(1.5, 0.0, K)                                       # depth, in roll radii
+            rh = R * HOLE * np.clip((1.5 - dd) / 0.35, 0, 1) ** 0.5
+            # (the hole wanders off the axis a little, as a hand-rolled curl's does)
+            off = (n0[0] * 0.08 + b0[0] * 0.06 * side) * R
+            Ph = axis[0][None, None] + T[0][None, None] * (dd * R)[None, :, None] + ring[:, :1] * rh[None, :, None] + off * smooth(0.0, 1.5, dd)[None, :, None]
+            Nh = np.broadcast_to(-ring[:, :1], Ph.shape).copy()
+            Twh = np.broadcast_to(Tw[:, :1], Ph.shape)
+            # (the spiral: the hairs creep round as they go in)
+            UVh = np.stack([ang[:, None] / (2 * np.pi) + dd[None, :] * 0.35, np.broadcast_to(-dd[None, :] * R / 0.03, (NA, K))], -1)
+            shh = np.broadcast_to((0.06 + 0.5 * (1 - smooth(0.0, 1.0, dd)) ** 1.5)[None, :], (NA, K))
+            ms.grid(Ph, Nh, UVh, shh, np.ones((NA, K)), T=Twh)
     return ms
 
 
