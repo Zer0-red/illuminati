@@ -879,6 +879,11 @@ function chestRelief(g) {
     dn += 0.0022 * Math.exp(-(((ax - (0.021 + 0.028 * sc)) / 0.0075) ** 2)) * smooth(-0.05, 0.15, sc) * (1 - smooth(0.75, 1.0, sc));
     // the breastbone
     dn -= 0.0012 * Math.exp(-((x / 0.01) ** 2)) * smooth(1.35, 1.38, y) * (1 - smooth(1.43, 1.45, y));
+    // and the bosom the stays push up over the neckline, rounded either
+    // side of the shadow between (none of it below the bodice's edge)
+    const over = smooth(1.346, 1.362, y);
+    dn += 0.0055 * g2((ax - 0.052) / 0.038, (y - 1.362) / 0.022) * over;
+    dn -= 0.0035 * Math.exp(-((x / 0.008) ** 2)) * over * (1 - smooth(1.37, 1.392, y));
     dn *= front;
     return out.set(n.x * dn, n.y * dn, n.z * dn);
   };
