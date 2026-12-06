@@ -3872,7 +3872,9 @@ function cameoBrooch(gold) {
 function laceMaterial(hang = false) {
   return cached(matCache, 'lace' + (hang ? '-hang' : ''), () => {
     const m = new THREE.MeshPhysicalMaterial({
-      color: 0xece6d8, alphaMap: laceTexture(), alphaTest: 0.5, alphaToCoverage: true, roughness: 0.85,
+      // (old linen thread, ivory rather than paper white: in candlelight a
+      // near-white lace was the brightest thing on a figure)
+      color: 0xe2dacb, alphaMap: laceTexture(), alphaTest: 0.5, alphaToCoverage: true, roughness: 0.85,
       sheen: 0.8, sheenColor: new THREE.Color(0xffffff), sheenRoughness: 0.6, side: THREE.DoubleSide,
     });
     m.onBeforeCompile = (sh) => {
@@ -3889,7 +3891,7 @@ function laceMaterial(hang = false) {
         {
           float t = 1.0 - uv.y;
           vec3 dn = normalize(transpose(mat3(modelMatrix)) * vec3(0.0, -1.0, 0.0));
-          vec3 d = dn * 0.024 * t * t;
+          vec3 d = dn * 0.04 * t * t;
           vec2 rad = normalize(transformed.xz + 1e-6);
           float inward = min(0.0, dot(d.xz, rad));
           d.xz -= rad * inward * 0.75;
@@ -3915,10 +3917,12 @@ function ruffleGeometry(key, { r0, r1, h, folds = 16, amp = 0.12, rep = 4, droop
       const t = j / NT;
       for (let i = 0; i <= NA; i++) {
         const a = (i / NA) * Math.PI * 2;
-        const f = Math.sin(a * folds + seed) + 0.35 * Math.sin(a * folds * 2 + seed * 1.7);
+        // (round crests: a strong second harmonic drew each flute to a point,
+        // the hem a crown of spikes)
+        const f = Math.sin(a * folds + seed) + 0.16 * Math.sin(a * folds * 2 + seed * 1.7);
         const r = (r0 + (r1 - r0) * Math.pow(t, 0.75)) * (1 + amp * Math.pow(t, 0.8) * f);
         const back = Math.max(0, -Math.sin(a));
-        const y = -t * h * (1 + droop * back) - 0.003 * t * Math.cos(a * folds + seed);
+        const y = -t * h * (1 + droop * back) - 0.005 * t * Math.cos(a * folds + seed) - 0.003 * t * Math.sin(a * 3 + seed * 2.3);
         pos.push(Math.cos(a) * r, y, Math.sin(a) * r);
         uv.push((i / NA) * rep, 1 - t);
       }
@@ -4270,7 +4274,7 @@ export function reachingArms(ch, { white = true, gripping = false, gripSide = 0 
       // longer and fuller than the one above, deepest at the back of the arm
       fore.add(new THREE.Mesh(gloveArmGeometry(0.24), glove));
       for (let k = 0; k < 3; k++) {
-        const tier = new THREE.Mesh(ruffleGeometry('engage' + k, { r0: 0.037 + k * 0.002, r1: 0.056 + k * 0.009, h: 0.042 + k * 0.016, folds: 13 + k * 2, amp: 0.13, rep: 5 + k, droop: 0.35, seed: k * 1.9 }), laceMaterial(true));
+        const tier = new THREE.Mesh(ruffleGeometry('engage2' + k, { r0: 0.037 + k * 0.002, r1: 0.052 + k * 0.008, h: 0.042 + k * 0.016, folds: 11 + k * 2, amp: 0.1, rep: 5 + k, droop: 0.65, seed: k * 1.9 }), laceMaterial(true));
         tier.position.y = 0.012 - k * 0.012;
         fore.add(tier);
       }
@@ -5092,8 +5096,8 @@ export function createCharacter(opts = {}) {
       body.add(fore);
       // three tiers of lace falling from the elbow, longer behind
       for (let k = 0; k < 3; k++) {
-        const ruffle = new THREE.Mesh(ruffleGeometry('engageF' + k, { r0: 0.047 + k * 0.003, r1: 0.062 + k * 0.01, h: 0.045 + k * 0.016,
-          folds: 13 + k * 2, amp: 0.13, rep: 5 + k, droop: 0.35, seed: k * 1.9 + 0.4 }), laceMaterial(true));
+        const ruffle = new THREE.Mesh(ruffleGeometry('engageF2' + k, { r0: 0.047 + k * 0.003, r1: 0.058 + k * 0.009, h: 0.045 + k * 0.016,
+          folds: 11 + k * 2, amp: 0.1, rep: 5 + k, droop: 0.65, seed: k * 1.9 + 0.4 }), laceMaterial(true));
         ruffle.position.copy(at).addScaledVector(dir, 0.008 + k * 0.014);
         ruffle.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir.clone().add(new THREE.Vector3(0, -0.6, -0.25)).normalize());
         body.add(ruffle);
