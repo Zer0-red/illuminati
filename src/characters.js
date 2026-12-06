@@ -4777,32 +4777,50 @@ export function createCharacter(opts = {}) {
       body.add(b);
     }
     // the jabot: five tiers of gathered lawn cascading from the stock over
-    // the coat front, each narrow where it is sewn on and fanning into soft
-    // folds, edged with a deep band of lace that flutters at its hem
+    // the coat front, each narrow where it is sewn on and fanning into a few
+    // soft, round flutes that deepen toward the hem, the hem rising and
+    // falling with them, edged with a deep band of lace. Each tier lies in
+    // the shadow of the one over it, and its flutes' hollows in their own
+    // (cut fine and even, and lit alike, the tiers read as folded paper)
+    const jabotFold = (i, u, t) => {
+      const sx = u - 0.5;
+      const ph = sx * (3.6 + i * 0.55) * Math.PI * 2 + i * 1.9;
+      // (round crests, the hollows between them narrower)
+      const c = Math.sin(ph);
+      return Math.sign(c) * Math.pow(Math.abs(c), c > 0 ? 0.7 : 1.4) + 0.22 * Math.sin(ph * 2.1 + i * 1.1) * t;
+    };
     const jabotPoint = (i, u, t) => {
       const top = 1.478 - i * 0.023, h = 0.046 + i * 0.004;
-      const w0 = 0.018 + i * 0.006, w1 = 0.048 + i * 0.011;
+      const w0 = 0.018 + i * 0.006, w1 = 0.05 + i * 0.011;
       const sx = u - 0.5;
-      const x = sx * (w0 + (w1 - w0) * Math.pow(t, 0.8));
-      const ph = sx * (7 + i) * Math.PI * 2 + i * 1.9;
-      const fold = Math.sin(ph) + 0.3 * Math.sin(ph * 2.3 + i * 1.1);
-      const y = top - t * h + 0.003 * t * t * Math.cos(ph * 1.3 + i);
+      const fold = jabotFold(i, u, t);
+      // (each tier hangs a little off the middle, not ruled straight down)
+      const x = sx * (w0 + (w1 - w0) * Math.pow(t, 0.8)) + 0.0025 * Math.sin(i * 2.3 + 0.4) * t;
+      const y = top - t * h + 0.0055 * t * t * fold + 0.002 * t * Math.sin(sx * 9 + i);
       const front = profileAt(COAT, Math.min(1.53, y)).b;
-      const z = front + 0.004 + i * 0.0025 + t * 0.013 + (0.0012 + 0.0055 * Math.pow(t, 0.7)) * fold - x * x * 3;
+      const z = front + 0.004 + i * 0.0028 + t * 0.012 + (0.0008 + 0.0068 * Math.pow(t, 0.8)) * fold - x * x * 3;
       return new THREE.Vector3(x, y, z);
     };
-    const jabotTier = (key, t0, t1, rep) => geo(key, () => {
+    const jabotShade = (i, u, t, lace) => {
+      const fold = jabotFold(i, u, t);
+      const under = i === 0 ? 1 : 0.5 + 0.5 * Math.min(1, Math.max(0, t / 0.4));
+      const hollow = 0.72 + 0.28 * Math.min(1, Math.max(0, 0.5 + 0.5 * fold)) ** 0.8;
+      return (lace ? 0.25 + 0.75 * under : under) * hollow;
+    };
+    const jabotTier = (key, t0, t1, rep, lace) => geo(key, () => {
       const parts = [];
       for (let i = 0; i < 5; i++) {
-        parts.push(gridSurface((u, v) => jabotPoint(i, u, t0 + (t1 - t0) * v), 64, 10, { uvFn: (u, v) => [u * (rep + i * 0.6), 1 - v] }));
+        parts.push(gridSurface((u, v) => jabotPoint(i, u, t0 + (t1 - t0) * v), 72, 10, {
+          uvFn: (u, v) => [u * (rep + i * 0.6), 1 - v], shade: (u, v) => jabotShade(i, u, t0 + (t1 - t0) * v, lace) }));
       }
-      return mergeGeometries(parts.map((g) => normaliseForMerge(g, false)));
+      return mergeGeometries(parts.map((g) => normaliseForMerge(g, true)));
     });
     const lawn = cached(matCache, 'lawn', () => new THREE.MeshPhysicalMaterial({
-      color: 0xd6d0c2, roughness: 0.72, sheen: 0.8, sheenColor: new THREE.Color(0xffffff), sheenRoughness: 0.5, side: THREE.DoubleSide,
+      color: 0xd6d0c2, roughness: 0.72, sheen: 0.8, sheenColor: new THREE.Color(0xffffff), sheenRoughness: 0.5, side: THREE.DoubleSide, vertexColors: true,
     }));
-    body.add(new THREE.Mesh(jabotTier('jabotLawn', 0, 0.62, 1), lawn));
-    body.add(new THREE.Mesh(jabotTier('jabotLace', 0.58, 1, 2.2), laceMaterial()));
+    const jabotLace = cached(matCache, 'lace-vc', () => { const c = cloneMat(laceMaterial()); c.vertexColors = true; return c; });
+    body.add(new THREE.Mesh(jabotTier('jabotLawn2', 0, 0.62, 1, false), lawn));
+    body.add(new THREE.Mesh(jabotTier('jabotLace2', 0.58, 1, 2.2, true), jabotLace));
   } else {
     const flare = o.scale > 1.04 ? 1.08 : 1;
     garment = shaded(cloth);
