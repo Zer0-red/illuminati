@@ -294,6 +294,10 @@ function hairlineElev(az, key) {
   }
   return pts[pts.length - 1][1];
 }
+// (the hairline's small irregularities, as groom.py's jag)
+function hairJag(a) {
+  return 0.035 * Math.exp(-((a / 0.12) ** 2)) - 0.012 * Math.exp(-(((Math.abs(a) - 0.75) / 0.18) ** 2)) + 0.016 * Math.sin(a * 23 + 0.7) + 0.011 * Math.sin(a * 41 + 2.1) + 0.007 * Math.sin(a * 67);
+}
 function scalp(g, key) {
   const P = g.attributes.position, out = new Float32Array(P.count * 2);
   const sm = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -303,13 +307,13 @@ function scalp(g, key) {
     // about the skull's centre, as groom.py lays the hair
     const qx = x, qy = y - 0.02, qz = z - 0.035, r = Math.hypot(qx, qy, qz);
     const az = Math.atan2(qx, qz), el = Math.asin(Math.max(-1, Math.min(1, qy / r)));
-    const root = hairlineElev(az, key) - 0.03;
+    const root = hairlineElev(az, key) - 0.03 + hairJag(az);
     const ear = Math.abs(x) > 0.0855 && y > -0.085 && y < 0.055 && z > -0.04 && z < 0.085;
     // (from just above the roots: at the hairline itself the shell's
     // sparse fine hairs lie over bare skin, and the tint grows in under
     // them as they thicken, longest at the nape)
     const back = Math.max(0, -Math.cos(az));
-    out[i * 2] = ear || y < -0.16 ? 0 : sm(root + 0.01, root + 0.1 + 0.08 * back, el);
+    out[i * 2] = ear || y < -0.16 ? 0 : sm(root - 0.03 - 0.02 * back, root + 0.035 + 0.04 * back, el);
     // a full mask's outline (characters.js maskOutline), a little inside its edge
     const e = Math.hypot(x / 0.078, (y + 0.0065) / 0.1155);
     out[i * 2 + 1] = Math.max(sm(0.9, 0.98, e), sm(0.075, 0.045, z));

@@ -96,7 +96,7 @@ class Mesh:
         self.P, self.N, self.T, self.UV, self.C, self.I = [], [], [], [], [], []
         self.n = 0
 
-    def ribbon(self, pts, nrm, width, shade, alpha_tip=0.0, uscale=1.0, seed=0.0):
+    def ribbon(self, pts, nrm, width, shade, alpha_tip=0.0, uscale=1.0, seed=0.0, vspan=(0.0, 1.0), alpha_root=1.0):
         """A ribbon along pts (M,3) lying on the surface whose normals are nrm."""
         M = len(pts)
         t = np.gradient(pts, axis=0)
@@ -112,8 +112,8 @@ class Mesh:
                 # a lock is round, not flat: its normals turn away across it
                 self.N.append(nn[k] * 0.93 + b[k] * 0.36 * side)
                 self.T.append(t[k])
-                self.UV.append((s[k] * uscale / 0.05 + seed, 0.5 + 0.5 * side))
-                a = 1.0 - (1.0 - alpha_tip) * smooth(0.75, 1.0, s[k] / L)
+                self.UV.append((s[k] * uscale / 0.05 + seed, vspan[0] + (vspan[1] - vspan[0]) * (0.5 + 0.5 * side)))
+                a = (1.0 - (1.0 - alpha_tip) * smooth(0.75, 1.0, s[k] / L)) * (alpha_root + (1.0 - alpha_root) * smooth(0.0, 0.35, s[k] / L))
                 self.C.append((shade[k], shade[k], shade[k], a))
         base = self.n
         for k in range(M - 1):
@@ -247,7 +247,7 @@ def combed(skull, key, C, G, flow, lift, N=360, M=48, NT=16):
     lines = []
     for i in range(N):
         ai = roots[i]
-        d0 = from_angles(np.array(ai), np.array(hairline_elev(ai, key) - 0.03 + jag(ai) + 0.05 * (stagger[i] - 0.5)))
+        d0 = from_angles(np.array(ai), np.array(hairline_elev(ai, key) - 0.03 + jag(ai) + 0.02 * (stagger[i] - 0.5)))
         pts, dirs, _ = trace(skull, d0, flow, 90, STEP * 0.5, lambda s_, d_: 0.0, 0.0, rs)
         # run the last of the way into the gathering point
         pts = np.vstack([pts, end]); dirs = np.vstack([dirs, G])
@@ -286,7 +286,9 @@ def combed(skull, key, C, G, flow, lift, N=360, M=48, NT=16):
     # (over a centimetre or two: longest at the nape, where swept-up hair
     # shows the fine short hairs it grows from)
     front = np.maximum(0, np.cos(roots[np.arange(N + 1) % N]))[None, :]
-    ramp = (0.014 + 0.008 * (1 - front)) * (0.55 + 0.9 * np.append(stagger, stagger[0])[None, :])
+    # (short, so the edge is a fine fuzz of roots over the hair-tinted scalp,
+    # not long spikes of whole clumps hanging like cut ends)
+    ramp = (0.005 + 0.005 * (1 - front)) * (0.7 + 0.6 * np.append(stagger, stagger[0])[None, :])
     # (linear: the engine shows strands from about 0.2 and all of them by
     # 0.9, so the thinning is spread over the whole of the ramp)
     alpha = 0.18 + 0.82 * np.clip(S / ramp, 0, 1)
@@ -422,6 +424,43 @@ def sheet_locks(skull, key, flow, lift, m, rs, n, nfly):
         m.ribbon(pts, nrms, w, shade, alpha_tip=0.0 if fly else 0.1, seed=rs.random())
 
 
+def hairline_fuzz(skull, key, flow, lift, m, rs, n):
+    """The fine short hairs along the hairline: rooted in the skin at and a
+    little below the edge of the combed hair, each a few millimetres long,
+    lying the way the hair is combed and rising to slip in under it, so the
+    hair grows out of the scalp rather than stopping on it in a line."""
+    for k in range(n):
+        a = (rs.random() * 2 - 1) * np.pi
+        back = max(0.0, -math.cos(a))
+        front = max(0.0, math.cos(a))
+        # (the ear: the hair runs above it, nothing grows on it)
+        e_h = hairline_elev(a, key) - 0.03 + jag(a)
+        e0 = e_h - rs.random() ** 1.5 * (0.035 + 0.03 * back) + 0.01
+        d0 = from_angles(np.array(a), np.array(e0))
+        L = (0.004 + 0.008 * rs.random()) * (1 + 0.5 * back)
+        # how far below the sheet's roots it starts, in metres of the comb
+        below = max(0.0, (e_h - e0)) * 0.1
+
+        def lf(s, d, L=L, front=front, below=below):
+            t = min(1.0, s / L)
+            return 0.0002 + max(0.0, lift(max(0.0, s - below), front) - 0.0006) * t * t
+
+        def fl(p, d, s, L=L):
+            return None if s > L else flow(p, d, s)
+
+        pts, nrms, _ = trace(skull, d0, fl, 14, 0.0014, lf, 0.4, rs)
+        if len(pts) < 3:
+            continue
+        M = len(pts)
+        tt = np.linspace(0, 1, M)
+        # (single hairs: a sliver of the lock's broken edge, finer than a
+        # pixel at speaking distance, fading in from the skin)
+        w = (0.00025 + 0.00015 * rs.random()) * (1 - 0.5 * tt)
+        shade = np.full(M, 0.8 + 0.25 * rs.random())
+        v0 = 0.02 * rs.random() if rs.random() < 0.5 else 0.76 + 0.02 * rs.random()
+        m.ribbon(pts, nrms, w, shade, alpha_tip=0.0, seed=rs.random(), vspan=(v0, v0 + 0.2), alpha_root=0.25)
+
+
 def groom(key):
     P = load_head(key)
     female = key == 'f'
@@ -472,6 +511,7 @@ def groom(key):
     first = len(sheet.I)
     roll_locks(skull, ROLLS, m, rs)
     sheet_locks(skull, key, flow, lift, m, rs, 340 if female else 260, 44 if female else 30)
+    hairline_fuzz(skull, key, flow, lift, m, rs, 1400 if female else 1100)
 
     if female:
         # the chignon: locks coiled into a bun where they gather
