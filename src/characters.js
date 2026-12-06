@@ -3271,7 +3271,7 @@ const HSKIN_LIGHT = 'float gSkinThin = 0.2;\nvec3 gSkinGeo = vec3( 0.0, 0.0, 1.0
     reflectedLight.directDiffuse += wrapped * directLight.color * diffuseBRDF * ( 1.0 - F );
     vec3 th = normalize( directLight.direction + geometryNormal * 0.3 );
     float tr = pow( saturate( dot( geometryViewDir, -th ) ), 4.0 ) * gSkinThin * gSkinThin;
-    reflectedLight.directDiffuse += tr * directLight.color * vec3( 1.0, 0.3, 0.14 ) * material.diffuseColor * 2.0;
+    reflectedLight.directDiffuse += tr * directLight.color * vec3( 1.0, 0.3, 0.14 ) * material.diffuseColor * 1.5;
   }`,
 );
 // `hair`: the colour the scalp takes under the wig (null: bare, as under

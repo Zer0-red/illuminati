@@ -512,7 +512,7 @@ def groom(key):
     sheet = combed(skull, key, C, G, flow, lift)
     # a man's single roll over each ear; a woman's pair of small curls laid
     # one above the other behind the temple and over the ear
-    ROLLS = ((-0.13, 1.2, 2.35, 0.0135),) if not female else ((0.04, 1.5, 2.25, 0.0102), (-0.17, 1.66, 2.3, 0.0095))
+    ROLLS = ((-0.13, 1.2, 2.35, 0.0135),) if not female else ((0.1, 1.48, 2.25, 0.0122), (-0.17, 1.64, 2.3, 0.0112))
     sheet.append(roll_tubes(skull, C, ROLLS))
     first = len(sheet.I)
     roll_locks(skull, ROLLS, m, rs)
