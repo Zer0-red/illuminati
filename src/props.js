@@ -399,14 +399,21 @@ function clothGeometry(w, d, h) {
   return P(`cloth-${w}-${d}-${h}`, () => {
     const drop = h - 0.06;
     const W = w / 2 + drop, D = d / 2 + drop;
-    const NU = 140, NV = Math.round(140 * D / W);
+    const NU = 220, NV = Math.round(220 * D / W);
+    // the creases it was folded and pressed in, a ridge or a groove a
+    // millimetre high: in half and in quarters along its length, in half
+    // across, each fold the other way to its neighbour
+    const crease = (px, pz) => {
+      const g = (v) => Math.exp(-((v / 0.007) ** 2));
+      return 0.0011 * (g(px) - g(px - w / 4) - g(px + w / 4) - g(pz) * 0.8);
+    };
     const pos = [], uv = [], idx = [];
     for (let j = 0; j <= NV; j++) for (let i = 0; i <= NU; i++) {
       const px = -W + (2 * W * i) / NU, pz = -D + (2 * D * j) / NV;
       const qx = Math.max(-w / 2, Math.min(w / 2, px)), qz = Math.max(-d / 2, Math.min(d / 2, pz));
       const ox = px - qx, oz = pz - qz;
       const e = Math.hypot(ox, oz);
-      if (e < 1e-6) { pos.push(px, h + 0.004, pz); uv.push(px * 1.5, pz * 1.5); continue; }
+      if (e < 1e-6) { pos.push(px, h + 0.004 + crease(px, pz), pz); uv.push(px * 1.5, pz * 1.5); continue; }
       const nx = ox / e, nz = oz / e;
       // the cloth rolls over the table's edge, then falls in folds that
       // deepen toward the hem and die away along the corner cones
@@ -419,9 +426,17 @@ function clothGeometry(w, d, h) {
         const along = Math.abs(nx) > Math.abs(nz) ? pz : px;
         const k = 1 - Math.min(1, (Math.min(Math.abs(ox), Math.abs(oz)) / e) * 1.414);
         const hang = e - arc;
-        const fold = (0.008 + 0.05 * Math.min(1, hang / drop)) * k * (Math.sin(along * 11 + Math.sin(along * 2.3) * 2.0) * 0.75 + Math.sin(along * 27 + 1.3) * 0.25);
-        const ramp = Math.min(1, hang / 0.15);
-        out = r + ramp * (0.035 + fold + 0.02 * Math.min(1, hang / drop));
+        // flutes some twenty centimetres apart, never evenly, rounded on the
+        // ridge and pinched in the valley, growing from the table's edge
+        // to the hem; the pressed creases run on down the sides
+        const t = Math.min(1, hang / drop);
+        const ph = (along * Math.PI * 2) / 0.21 + 3.0 * Math.sin(along * 2.3) + 1.2 * Math.sin(along * 6.1 + 1);
+        const fl = Math.sin(ph);
+        const shaped = Math.sign(fl) * Math.abs(fl) ** 0.7;
+        const fold = (0.003 + 0.026 * t ** 0.8) * k * shaped * (0.6 + 0.4 * Math.sin(along * 1.7 + 2));
+        const ramp = Math.min(1, hang / 0.12);
+        const pressed = Math.abs(nx) > Math.abs(nz) ? crease(0, pz) : crease(px, 0);
+        out = r + ramp * (0.03 + fold + 0.02 * t) + pressed * (1 - t * 0.6);
         y = h + 0.004 - r - hang;
       }
       pos.push(qx + nx * out, Math.max(0.05, y), qz + nz * out);
