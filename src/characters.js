@@ -635,14 +635,38 @@ function gownSkirt(seed) {
     const pos = smoothDrape(d.src, true, (y) => smooth(0.78, 0.9, y));
     const sx = d.mirror ? -1 : 1;
     const at = (u, w) => (Math.round(w * (NR - 1)) * NA + Math.round(u * (NA - 1)));
+    // The sack back does not stop at the waist: its pleats, let loose from
+    // the shoulder blades, run on down the skirt to the floor, their sharp
+    // pressed edges opening into round folds as they fall and spreading
+    // with the skirt. Without them the back of the gown is a smooth wall.
+    const sackDrop = (p) => {
+      const tb = Math.atan2(p.x, -p.z);
+      const q = smooth(1.0, 0.25, p.y);
+      const W = SACK_W + 0.18 * q;
+      const env = smooth(W + 0.1, W - 0.04, Math.abs(tb));
+      if (env <= 0) return { h: 0, valley: 0 };
+      // (the same four panels; the valleys pressed sharp at the waist, round
+      // below, as the pleats open)
+      const P = SACK_P * (W / SACK_W);
+      const valley = 1 - Math.pow(Math.abs(Math.sin((Math.PI * tb) / P)), 0.35 + 0.75 * q);
+      // (deep: lit from above or from behind, as a gown in a ballroom is
+      // seen, shallow folds down a skirt catch no light and read only by
+      // the shade in their valleys)
+      const amp = 0.018 + 0.05 * q;
+      return { h: amp * (0.55 - valley) * env, valley: valley * env * (0.5 + 0.5 * q) };
+    };
     const g = gridSurface((u, w) => {
       const k = at(u, w) * 3;
-      return new THREE.Vector3(pos[k] * sx, pos[k + 1], pos[k + 2]);
+      const p = new THREE.Vector3(pos[k] * sx, pos[k + 1], pos[k + 2]);
+      const { h } = sackDrop(p);
+      const r = Math.hypot(p.x, p.z);
+      if (h && r > 1e-3) { p.x += (p.x / r) * h; p.z += (p.z / r) * h; }
+      return p;
     }, NA - 1, NR - 1, {
       uvFn: (u, w) => { const k = at(u, w); return [uv[k * 2] * sx, uv[k * 2 + 1]]; },
       // occlusion as simulated: in the folds, under the hoops' edge, along
-      // the floor
-      shade: (u, w) => 0.16 + 0.84 * ao[at(u, w)] / 255,
+      // the floor; and down the valleys of the sack's pleats
+      shade: (u, w, p) => (0.16 + 0.84 * ao[at(u, w)] / 255) * (1 - 0.6 * sackDrop(p).valley),
     });
     g.userData.grid = { NA, NR };
     return g;
@@ -4810,15 +4834,31 @@ function reachSleeveGeometry(gown, L1) {
       const v = (y0 - y) / (y0 - y1);
       return base + 0.006 * Math.sin(a * 6 + v * 3) * v;
     };
-    const g = gridSurface((u, v) => {
-      const a = u * Math.PI * 2;
-      const y = y0 + (y1 - y0) * v;
-      rad.set(Math.cos(a), 0, Math.sin(a));
-      // (the forearm comes a little forward of the upper arm)
+    // A robe's sleeve ends in a hem, not a cut: the cloth turned under at
+    // the mouth (its thickness rolled round the lip and a few centimetres
+    // back up inside), the edge longer behind than before, as a loose
+    // sleeve is cut to fall, and wavering where the folds meet it.
+    const TH = 0.005, VO = gown ? 1 : 56 / NV, VL = 61 / NV;
+    const yEnd = (a) => y1 - 0.022 * (0.5 - 0.5 * Math.sin(a)) + 0.004 * Math.sin(a * 6 + 0.5) + 0.002 * Math.sin(a * 11 + 2.1);
+    const at = (y, a, dr) => {
       const z = y < -L1 ? (-L1 - y) * 0.03 : 0;
-      const r = R(y, a);
+      const r = R(y, a) + dr;
       meta.push(y);
       return new THREE.Vector3(rad.x * r, y, rad.z * r + z);
+    };
+    const g = gridSurface((u, v) => {
+      const a = u * Math.PI * 2;
+      rad.set(Math.cos(a), 0, Math.sin(a));
+      // (the forearm comes a little forward of the upper arm)
+      if (v <= VO) return at(y0 + ((gown ? y1 : yEnd(a)) - y0) * (v / VO), a, 0);
+      const ye = yEnd(a);
+      if (v <= VL) {
+        // round the lip, outside to in
+        const th = Math.PI * (v - VO) / (VL - VO);
+        return at(ye - Math.sin(th) * TH * 0.5, a, -TH * 0.5 + Math.cos(th) * TH * 0.5);
+      }
+      // and back up inside
+      return at(ye + 0.035 * (v - VL) / (1 - VL), a, -TH);
     }, NU, NV, { uvScale: [2, 2] });
     const n = g.attributes.position.count;
     const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
