@@ -4946,7 +4946,7 @@ export function createCharacter(opts = {}) {
   // head sits further forward over the neck, its crown a little lower
   const dress = new THREE.Group();
   head.add(dress);
-  let human = null, wig = null, jaw = null;
+  let human = null, wig = null, jaw = null, bagPivot = null;
   if (H) {
     // the jaw turns about the hinge in front of the ear (assets.js
     // jawWeight); only a face whose lips are bare is seen to speak
@@ -5026,16 +5026,21 @@ export function createCharacter(opts = {}) {
         g.computeVertexNormals();
         return g.translate(0, -0.098, -0.1);
       }), silk);
-      dress.add(bag);
+      // (hung from the bow, free to swing: gait.js swings it)
+      bagPivot = new THREE.Group();
+      bagPivot.position.set(0, -0.05, -0.104);
+      dress.add(bagPivot);
+      const hang = (m) => { m.position.sub(bagPivot.position); bagPivot.add(m); };
+      hang(bag);
       for (const sd of [-1, 1]) {
         const loop = new THREE.Mesh(geo('bagBow', () => new THREE.SphereGeometry(0.018, 14, 10).scale(1.2, 0.62, 0.42)), silk);
         loop.position.set(sd * 0.019, -0.049, -0.104);
         loop.rotation.z = sd * 0.35;
-        dress.add(loop);
+        hang(loop);
       }
       const knot = new THREE.Mesh(geo('bagKnot', () => new THREE.SphereGeometry(0.008, 10, 8)), silk);
       knot.position.set(0, -0.05, -0.108);
-      dress.add(knot);
+      hang(knot);
     }
   }
   if (hooded) {
@@ -5331,8 +5336,15 @@ export function createCharacter(opts = {}) {
     }
   }
   // (a mask that will be lifted away is kept whole, not merged into the head)
-  bake(head, new Set([wig, ...lids, o.face ? mask : null].filter(Boolean)));
-  const ch = { root, body, head, arms, legs, mask, sway, blob, jaw: null, opts: o, gaze: null, dims };
+  // (the hair-bag swings on its own, one mesh hung from the head)
+  if (bagPivot) {
+    head.updateMatrixWorld(true);
+    head.attach(bagPivot);
+    bake(bagPivot, new Set());
+    bagPivot.userData.rest = bagPivot.rotation.clone();
+  }
+  bake(head, new Set([wig, bagPivot, ...lids, o.face ? mask : null].filter(Boolean)));
+  const ch = { root, body, head, arms, legs, mask, sway, blob, jaw: null, opts: o, gaze: null, dims, bag: bagPivot };
   if (H && eyeMat) {
     const eyes = head.children.find((c) => c.isMesh && c.material === eyeMat);
     if (eyes) gazeEyes(eyes, eyeMat, H.info.eyes, seed, ch, gz);

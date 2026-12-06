@@ -155,6 +155,20 @@ export class Gait {
     this.headYaw = damp(this.headYaw, lookYaw * (1 - w * 0.6), 4, dt);
     this.headPitch = damp(this.headPitch, (look ? clamp(look.pitch, -0.4, 0.5) * 0.45 : 0) - body.rotation.x * 0.7, 4, dt);
     ch.head.rotation.set(this.headPitch + (1 - w) * breath * 0.012, this.headYaw - body.rotation.y, -body.rotation.z * 0.6, 'YXZ');
+
+    // ---- the silk hair-bag at the nape: it hangs plumb whatever the head
+    // does, is kicked back off the collar by each footfall and falls again,
+    // swings side to side with the hips, and trails as the figure sets off
+    const bag = ch.bag;
+    if (bag) {
+      const rest = bag.userData.rest;
+      const pitch = body.rotation.x + ch.head.rotation.x, roll = body.rotation.z + ch.head.rotation.z;
+      const kick = (0.5 + 0.5 * Math.sin(2 * TAU * p - 1.4)) ** 2 * w * lerp(0.1, 0.24, run);
+      this.bagLag = damp(this.bagLag || 0, Math.min(0.25, Math.abs(v - (this._bagV || 0)) / Math.max(dt, 1e-3) * 0.02), 3, dt);
+      this._bagV = v;
+      bag.rotation.x = rest.x - pitch * 0.85 + kick + this.bagLag;
+      bag.rotation.z = rest.z - roll * 0.85 + Math.sin(TAU * p - 1.1) * w * lerp(0.07, 0.12, run);
+    }
   }
 
   // Two-bone IK: hip pivot to the ankle target (both in body space), the
