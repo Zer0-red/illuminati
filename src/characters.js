@@ -1137,12 +1137,19 @@ function coatPleats(ad, y) {
   return { r: depth * (tooth - 0.5) + full, ao: 1 - 0.7 * tuck * below * (k > 0 && k < 1 ? 1 : 0), fold: tooth };
 }
 
-export function coatPoint(theta, y) {
+const COAT_ARMHOLE = 0.032; // how much narrower under the arms
+// `armed`: the coat of a figure with sleeves. Its body is cut narrower under
+// the arms, as a coat is, so that the sleeves hang outside it from the
+// shoulder points and the breadth of the shoulders is the sleeve heads'; an
+// armless sitter's coat keeps its full width.
+export function coatPoint(theta, y, armed = false) {
   const { a, b } = profileAt(COAT, y);
   const sq = smooth(1.12, 1.3, y) * (1 - smooth(1.33, 1.45, y));
   const e = 2 / (2 + sq * 1.4);
   const s = Math.sin(theta), c = Math.cos(theta);
-  return [Math.sign(s) * Math.pow(Math.abs(s), e) * a, Math.sign(c) * Math.pow(Math.abs(c), e) * b, s, c];
+  let x = Math.sign(s) * Math.pow(Math.abs(s), e) * a;
+  if (armed) x -= Math.sign(s) * COAT_ARMHOLE * smooth(1.0, 1.2, y) * (1 - smooth(1.36, 1.47, y)) * Math.abs(s) ** 3;
+  return [x, Math.sign(c) * Math.pow(Math.abs(c), e) * b, s, c];
 }
 
 // where the side-back seam runs at height y (radians from the back)
@@ -1197,8 +1204,8 @@ function coatDisp(d, y) {
   return { dr, ao };
 }
 
-function coatGeometry() {
-  return geo('coat', () => {
+function coatGeometry(armed = false) {
+  return geo(armed ? 'coatArmed' : 'coat', () => {
     const cell = (Math.PI * 2) / COAT_NU;
     const rowY = (v) => 0.5 + v * 1.03;
     // vent half-width (radians) for rows at and below the top of the vent
@@ -1213,7 +1220,7 @@ function coatGeometry() {
     const info = (u, v) => {
       const y = rowY(v);
       const d = warp(fromBack(u * Math.PI * 2), v);
-      const [x, z, s, c] = coatPoint(Math.PI + d, y);
+      const [x, z, s, c] = coatPoint(Math.PI + d, y, armed);
       const { dr, ao } = coatDisp(d, y);
       return { p: new THREE.Vector3(x + s * dr, y, z + c * dr), ao };
     };
@@ -1551,11 +1558,14 @@ function skinnedSleeveGeometry(side) {
     const NU = 36, NV = 64;
     const curve = new THREE.CatmullRomCurve3([[0, 0, 0], [0, -0.14, 0.003], [0, -0.26, 0.008], [0, -0.38, 0.02], [0, -0.495, 0.034]]
       .map((p) => new THREE.Vector3(...p)), false, 'centripetal');
-    const L = 0.495, DOME = 0.12; // the share of the rows in the sleeve head
+    const L = 0.495, DOME = 0.2; // the share of the rows in the sleeve head
+    // the sleeve head stands up to the shoulder point, over the top of the
+    // arm, and is sewn into the armhole where it meets the coat's shoulder
+    const HEAD = 0.06;
     const YE = -0.26;
     // the cloth's distance from the arm down its length
     const R = (y) => {
-      const k = [[0, 0.052], [-0.1, 0.05], [-0.2, 0.0495], [-0.26, 0.052], [-0.36, 0.055], [-0.45, 0.058], [-0.495, 0.057]];
+      const k = [[0, 0.055], [-0.1, 0.05], [-0.2, 0.0495], [-0.26, 0.052], [-0.36, 0.055], [-0.45, 0.058], [-0.495, 0.057]];
       for (let i = 1; i < k.length; i++) {
         if (y >= k[i][0]) {
           const t = (y - k[i - 1][0]) / (k[i][0] - k[i - 1][0]);
@@ -1570,13 +1580,15 @@ function skinnedSleeveGeometry(side) {
       const a = u * Math.PI * 2;
       let p, y, rad;
       if (v < DOME) {
-        // the sleeve head: a dome over the top of the tube, its crown leant
-        // in toward the neck
+        // the sleeve head: a dome over the top of the tube, its crown at the
+        // shoulder point
         const phi = (v / DOME) * (Math.PI / 2);
         const r0 = R(0);
         const sx = Math.cos(a), sz = Math.sin(a);
         radial.set(sx, 0, sz);
-        p = new THREE.Vector3(sx * r0 * Math.sin(phi) - side * 0.012 * Math.cos(phi), 0.5 * r0 * Math.cos(phi), sz * r0 * Math.sin(phi) * (1 - 0.1 * Math.cos(phi)) + 0.004 * Math.cos(phi));
+        // (fuller than an ellipsoid: a rounded shoulder, not a bullet's nose)
+        const sp = Math.pow(Math.sin(phi), 0.72);
+        p = new THREE.Vector3(sx * r0 * sp + side * 0.004 * Math.cos(phi), HEAD * Math.cos(phi), sz * r0 * sp * (1 - 0.1 * Math.cos(phi)) + 0.004 * Math.cos(phi));
         y = p.y;
         rad = radial.clone();
       } else {
@@ -1606,7 +1618,7 @@ function skinnedSleeveGeometry(side) {
     const dPos = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {
       const { y, rad } = meta[i];
-      const wb = 0.55 * sm(-0.06, 0.02, y);
+      const wb = 0.55 * sm(-0.06, 0.02, y) + 0.35 * sm(0, HEAD, y);
       const we = sm(YE + 0.04, YE - 0.04, y);
       si.set([0, 1, 2, 0], i * 4);
       sw.set([wb, (1 - wb) * (1 - we), (1 - wb) * we, 0], i * 4);
@@ -4579,7 +4591,7 @@ export function createCharacter(opts = {}) {
       return coatSeams(c);
     });
     garment = shaded(wool);
-    body.add(new THREE.Mesh(coatGeometry(), garment));
+    body.add(new THREE.Mesh(coatGeometry(!!o.arms), garment));
     // the front opening, as in coatGeometry's skip, in radians from the front
     const opening = (y) => {
       const v = (y - 0.5) / 1.03;
@@ -4822,7 +4834,7 @@ export function createCharacter(opts = {}) {
   if (o.arms) {
     for (const s of [-1, 1]) {
       const pivot = new THREE.Group();
-      pivot.position.set(s * 0.172, 1.37, -0.005);
+      pivot.position.set(s * 0.174, 1.39, -0.005);
       const wool = body.children[0].material;
       const elbow = new THREE.Group();
       elbow.position.set(0, -0.26, 0.008);
