@@ -3635,7 +3635,7 @@ function pearlMaterial() {
     // (the body kept bright: dimmed, it reads as a steel ball)
     color: 0xd9d1c6, roughness: 0.3, clearcoat: 0.7, clearcoatRoughness: 0.08,
     sheen: 0.25, sheenColor: new THREE.Color(0xf0d4dc), sheenRoughness: 0.4,
-    iridescence: 0.6, iridescenceIOR: 1.45, iridescenceThicknessRange: [260, 420], envMapIntensity: 0.8,
+    iridescence: 0.6, iridescenceIOR: 1.45, iridescenceThicknessMinimum: 260, iridescenceThicknessMaximum: 420, envMapIntensity: 0.8,
   }));
 }
 
@@ -4311,6 +4311,7 @@ export function reachArm(arm, target, pole, dir, up) {
 // ---------------------------------------------------------------- assembly
 
 const bakeCache = new Map();
+const spineGeoCache = new WeakMap();
 const _inv = new THREE.Matrix4();
 const _rel = new THREE.Matrix4();
 
@@ -5079,6 +5080,9 @@ export function createCharacter(opts = {}) {
       body.add(legMesh);
       // a gilt buckle on each shoe, over the instep, and a smaller one on the
       // outside of each knee band, each riding on its bone
+      // (worn pinchbeck, rubbed and a little dull: a polished mirror frame
+      // this small flares in the bloom into a white glyph)
+      const buckleMat = cached(matCache, 'buckle', () => { const c = m.gold.clone(); c.color.set(0x8f7034); c.roughness = 0.42; c.envMapIntensity = 0.6; return c; });
       for (const b of A.legs.buckles) {
         const leg = legs.find((l) => Math.sign(l.position.x) === b.side);
         const { knee, ankle } = leg.userData;
@@ -5086,7 +5090,7 @@ export function createCharacter(opts = {}) {
           const N = new THREE.Vector3().fromArray(n).normalize();
           const X = long.clone().addScaledVector(N, -long.dot(N)).normalize();
           const Y = new THREE.Vector3().crossVectors(N, X);
-          const g = new THREE.Mesh(buckleGeometry(w, h), m.gold);
+          const g = new THREE.Mesh(buckleGeometry(w, h), buckleMat);
           g.matrixAutoUpdate = true;
           g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Y, N));
           g.position.fromArray(p).sub(origin).addScaledVector(N, 0.0015);
@@ -5094,7 +5098,7 @@ export function createCharacter(opts = {}) {
         };
         const hx = b.side * LJ.hipX;
         at(b.shoe, b.shoeN, ankle, new THREE.Vector3(hx, LJ.ankle, 0), new THREE.Vector3(1, 0, 0), 0.036, 0.027);
-        at(b.knee, b.kneeN, knee, new THREE.Vector3(hx, LJ.ankle + LJ.shin, 0), new THREE.Vector3(0, 0, 1), 0.024, 0.017);
+        at(b.knee, b.kneeN, knee, new THREE.Vector3(hx, LJ.ankle + LJ.shin, 0), new THREE.Vector3(0, 0, 1), 0.02, 0.014);
       }
     }
   }
@@ -5543,7 +5547,7 @@ export function createCharacter(opts = {}) {
     c.receiveShadow = true;
   });
   root.scale.setScalar(o.scale);
-  // The spine, for the player: a chest above the waist that the walk turns
+  // The spine, for the player and those who walk: a chest above the waist that the walk turns
   // against the pelvis (gait.js), the shoulders swinging forward with the
   // arm that comes forward while the hips go the other way. The arms, the
   // head and the neck ride on it; the baked clothes above the waist are
@@ -5552,7 +5556,9 @@ export function createCharacter(opts = {}) {
   // a body does and its skirts stay with the hips.
   let chest = null;
   const spined = [];
-  if (o.arms && o.build === 'coat') {
+  // (and for the guests and guards who walk the halls: their arms are
+  // baked into the body, so they are skinned to the spine with the rest)
+  if ((o.arms && o.build === 'coat') || o.spine) {
     chest = new THREE.Group();
     chest.name = 'chest';
     chest.position.set(0, SPINE[0], 0);
@@ -5566,19 +5572,26 @@ export function createCharacter(opts = {}) {
       let top = -Infinity;
       for (let i = 0; i < pos.count; i++) top = Math.max(top, pos.getY(i));
       if (top <= SPINE[0]) continue;
-      // (the bake left these in the body's own frame)
-      const g = c.geometry.clone();
-      const si = new Uint16Array(pos.count * 4), sw = new Float32Array(pos.count * 4);
-      for (let i = 0; i < pos.count; i++) {
-        const w = smooth(SPINE[0], SPINE[1], pos.getY(i));
-        si[i * 4 + 1] = 1;
-        sw[i * 4] = 1 - w; sw[i * 4 + 1] = w;
+      // (the bake left these in the body's own frame; figures dressed alike
+      // share their baked clothes, and so share the skinned copy too)
+      let g = spineGeoCache.get(c.geometry);
+      if (!g) {
+        g = c.geometry.clone();
+        const si = new Uint16Array(pos.count * 4), sw = new Float32Array(pos.count * 4);
+        for (let i = 0; i < pos.count; i++) {
+          const w = smooth(SPINE[0], SPINE[1], pos.getY(i));
+          si[i * 4 + 1] = 1;
+          sw[i * 4] = 1 - w; sw[i * 4 + 1] = w;
+        }
+        g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
+        g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+        spineGeoCache.set(c.geometry, g);
       }
-      g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
-      g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
       const sk = new THREE.SkinnedMesh(g, c.material);
       sk.name = c.name;
-      sk.frustumCulled = false;
+      // (a guest's turns of the chest are small: the rest pose's bounds
+      // serve for culling; the player, close to the lens, is never culled)
+      sk.frustumCulled = !o.arms;
       sk.castShadow = c.castShadow; sk.receiveShadow = c.receiveShadow;
       body.remove(c);
       body.add(sk);

@@ -110,7 +110,9 @@ export class Player {
     const sneaking = canMove && (input.down('KeyC') || input.down('ControlLeft') || input.down('ControlRight'));
     const hurrying = canMove && !sneaking && (input.down('ShiftLeft') || input.down('ShiftRight'));
     this.mode = sneaking ? 'sneak' : hurrying ? 'hurry' : 'walk';
-    const target = this.mode === 'sneak' ? 1.45 : this.mode === 'hurry' ? 4.6 : 2.15;
+    // (a brisk walk, at the pace and stride of a real one: any faster and a
+    // walk is a run)
+    const target = this.mode === 'sneak' ? 1.45 : this.mode === 'hurry' ? 4.6 : 1.6;
     const len = Math.hypot(fx, fz);
     this.moving = len > 0;
     if (len > 0) {

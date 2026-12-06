@@ -67,7 +67,9 @@ export class NPC {
       if (Math.abs(want) > maxYaw) want = Math.sign(want) * maxYaw;
     }
     this.headYaw = damp(this.headYaw, want, 4, dt);
-    this.char.head.rotation.y = this.headYaw;
+    // (the head rides on the chest, which turns against the stride: held
+    // steady, it looks where the figure means to)
+    this.char.head.rotation.y = this.headYaw - (this.chestNet || 0);
     this.headPitch = damp(this.headPitch || 0, target ? 0.05 : this.idlePitch || 0, 3, dt);
     this.char.head.rotation.x = this.headPitch + (this.nod || 0);
   }
@@ -206,13 +208,13 @@ export class NPCManager {
     this.add(this.randomGuest(r), { x: -21.2, z: -20.2, facing: -Math.PI / 2, room: 'library' });
     this.add(this.randomGuest(r, { build: 'gown', headwear: 'bun' }), { x: -12.2, z: -22.6, facing: Math.PI / 2, room: 'library' });
     this.add(this.randomGuest(r), { x: 11.6, z: -12.6, facing: -Math.PI / 2, room: 'gallery' });
-    const s1 = this.add(this.randomGuest(r, { build: 'gown', headwear: 'bun' }), { x: 12, z: -24, facing: 0, room: 'gallery' });
+    const s1 = this.add(this.randomGuest(r, { build: 'gown', headwear: 'bun', spine: true }), { x: 12, z: -24, facing: 0, room: 'gallery' });
     s1.stroll = { room: 'gallery', wait: 3 };
     this.strollers.push(s1);
-    const s2 = this.add(this.randomGuest(r), { x: 2, z: -14, facing: 0, room: 'ballroom' });
+    const s2 = this.add(this.randomGuest(r, { spine: true }), { x: 2, z: -14, facing: 0, room: 'ballroom' });
     s2.stroll = { room: 'ballroom', wait: 5 };
     this.strollers.push(s2);
-    const s3 = this.add(this.randomGuest(r, { build: 'gown', headwear: 'hood' }), { x: -2, z: -22, facing: 0, room: 'ballroom' });
+    const s3 = this.add(this.randomGuest(r, { build: 'gown', headwear: 'hood', spine: true }), { x: -2, z: -22, facing: 0, room: 'ballroom' });
     s3.stroll = { room: 'ballroom', wait: 4 };
     this.strollers.push(s3);
 
@@ -334,7 +336,7 @@ export class NPCManager {
       { from: [R + 0.985, BIER.z + 0.015], to: [R + 0.79, BIER.z + 0.088], bend: 0.014 },
     ]));
 
-    const gm = this.add({ build: 'robe', robe: 0x5c0408, mask: 'gm', headwear: 'hood', hoodColor: 0x5c0408, trim: 0xc59a42, trimMetal: true, halo: true, staff: 'gold', wheel: true, face: true, age: 1, skin: 0x8a6248, scale: 1.06 }, { id: 'gm', name: 'The Grand Master', x: 65.5, z: -27.5, facing: Math.PI, room: 'crypt', watcher: false, kind: 'escort' });
+    const gm = this.add({ build: 'robe', robe: 0x5c0408, mask: 'gm', headwear: 'hood', hoodColor: 0x5c0408, trim: 0xc59a42, trimMetal: true, halo: true, staff: 'gold', wheel: true, face: true, age: 1, skin: 0x8a6248, scale: 1.06, spine: true }, { id: 'gm', name: 'The Grand Master', x: 65.5, z: -27.5, facing: Math.PI, room: 'crypt', watcher: false, kind: 'escort' });
     gm.char.root.visible = false;
     gm.hidden = true;
     this.escorts = [];
@@ -359,7 +361,7 @@ export class NPCManager {
   }
 
   sentinelLook() {
-    return { build: 'robe', robe: 0x050505, hoodColor: 0x050505, mask: 'sentinel', headwear: 'hood', staff: true, scale: 1.08 };
+    return { build: 'robe', robe: 0x050505, hoodColor: 0x050505, mask: 'sentinel', headwear: 'hood', staff: true, scale: 1.08, spine: true };
   }
 
   addSentinel(o) {
@@ -454,8 +456,16 @@ export class NPCManager {
     b.position.y = (n.baseBodyY || 0) + (Math.abs(Math.sin(ph)) - 0.6) * (0.024 - 0.012 * g) * w;
     b.position.x = Math.sin(ph) * (0.016 + 0.018 * g) * w;
     b.rotation.z = -Math.sin(ph) * (0.018 + 0.01 * g) * w;
-    b.rotation.y = Math.cos(ph) * (0.03 + 0.05 * g) * w;
+    b.rotation.y = Math.cos(ph) * (0.045 + 0.035 * g) * w;
     b.rotation.x = (n.baseLean || 0) + 0.03 * w;
+    // the shoulders turn against the hips and stay nearly level as the hips
+    // roll; the chest settles a touch forward as each foot takes the weight
+    const chest = n.char.chest;
+    if (chest) {
+      const cy = -b.rotation.y * 1.5, cz = -b.rotation.z * 0.8;
+      chest.rotation.set(0.012 * w * Math.abs(Math.sin(ph)), cy, cz, 'YXZ');
+      n.chestNet = b.rotation.y + cy;
+    }
     // the knees, felt through the cloth: the leading side of the hem pushed
     // out, the trailing side drawn back
     const sw = n.char.sway;
@@ -507,6 +517,12 @@ export class NPCManager {
       }
     }
     b.rotation.x = (n.baseLean || 0) + lean + breath * 0.006;
+    const chest = n.char.chest;
+    if (chest) {
+      const f = Math.exp(-dt * 4);
+      chest.rotation.set(chest.rotation.x * f, chest.rotation.y * f, chest.rotation.z * f, 'YXZ');
+      n.chestNet = b.rotation.y + chest.rotation.y;
+    }
     speakJaw(n, t, n.speakUntil > t || (cl && cl.members[cl.speaker] === n), dt);
     const sw = n.char.sway;
     sw.legs.value.x = sw.legs.value.y = 0;
@@ -732,7 +748,7 @@ export class NPCManager {
         n.facing = n.home.facing;
         const look = Math.sin(t * 0.4 + n.lookPhase) * 0.6;
         n.headYaw = damp(n.headYaw, sees && (violating || hurrying) ? wrapAngle(Math.atan2(ppos.x - n.pos.x, ppos.z - n.pos.z) - n.facing) : look, 3, dt);
-        n.char.head.rotation.y = n.headYaw;
+        n.char.head.rotation.y = n.headYaw - (n.chestNet || 0);
         n.sync();
         continue;
       }
@@ -761,7 +777,7 @@ export class NPCManager {
         n.searchTime -= dt;
         n.speed = 0;
         n.headYaw = Math.sin(t * 2) * 0.9;
-        n.char.head.rotation.y = n.headYaw;
+        n.char.head.rotation.y = n.headYaw - (n.chestNet || 0);
         if (n.searchTime <= 0) {
           n.state = 'return';
           n.path = [];
@@ -781,7 +797,7 @@ export class NPCManager {
           if (wp.look !== undefined) n.facing = dampAngle(n.facing, wp.look, 2, dt);
           const sweep = Math.sin(t * 0.9 + n.lookPhase) * 0.8;
           n.headYaw = damp(n.headYaw, sweep, 2, dt);
-          n.char.head.rotation.y = n.headYaw;
+          n.char.head.rotation.y = n.headYaw - (n.chestNet || 0);
           if (n.wait <= 0) {
             n.routeIndex = (n.routeIndex + 1) % n.route.length;
             n.path = findPath(n.pos, n.route[n.routeIndex]);
@@ -789,7 +805,7 @@ export class NPCManager {
         } else {
           if (!n.path.length) n.path = findPath(n.pos, n.route[n.routeIndex]);
           n.headYaw = damp(n.headYaw, 0, 3, dt);
-          n.char.head.rotation.y = n.headYaw;
+          n.char.head.rotation.y = n.headYaw - (n.chestNet || 0);
           if (this.followPath(n, 1.45, dt)) n.wait = n.route[n.routeIndex].wait || 1;
         }
       }
