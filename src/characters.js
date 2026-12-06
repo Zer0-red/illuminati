@@ -505,6 +505,45 @@ function galloonBand(pts, nrm, w) {
 // twisted cords at the edges, a groove inside each, and between them the
 // gold threads floated in chevrons; the grooves and the gaps between the
 // threads darker and duller.
+// The waistcoat's skirts, below where the coat's fronts close: its silk,
+// embroidered as the coat shows it above (VEST_WORK), a cord along the hem.
+function vestMaterial(color) {
+  return cached(matCache, 'vest-' + color, () => {
+    const mat = cloneMat(fabric(color, 'satin'));
+    // (lit as the coat's shader lights the waistcoat above the waist, so the
+    // two read as one silk: its gloss in the colour of its dye)
+    const c = new THREE.Color(color);
+    const mx = Math.max(c.r, c.g, c.b, 1e-4);
+    mat.specularColor = new THREE.Color(0.15 + 0.85 * c.r / mx, 0.15 + 0.85 * c.g / mx, 0.15 + 0.85 * c.b / mx);
+    mat.specularIntensity = 1;
+    mat.anisotropy = 0;
+    mat.roughness = 0.38;
+    mat.sheen = 0;
+    mat.envMapIntensity = 0.3;
+    const prev = mat.onBeforeCompile;
+    mat.onBeforeCompile = (sh, r) => {
+      prev(sh, r);
+      sh.vertexShader = 'varying vec3 vVestP;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vVestP = position;');
+      sh.fragmentShader = 'varying vec3 vVestP;\n' + VEST_WORK + sh.fragmentShader.replace('#include <clearcoat_normal_fragment_begin>', `{
+        float vg, vs, vh; vec3 vc;
+        vestWork(vVestP.xy, 0.72, vg, vs, vc, vh);
+        vec2 vdH = vec2(dFdx(vh), dFdy(vh));
+        vec3 sp = -vViewPosition, sX = dFdx(sp), sY = dFdy(sp);
+        vec3 R1 = cross(sY, normal), R2 = cross(normal, sX);
+        float det = dot(sX, R1) * faceDirection;
+        normal = normalize(abs(det) * normal - sign(det) * (vdH.x * R1 + vdH.y * R2));
+        diffuseColor.rgb = mix(mix(diffuseColor.rgb, vc, vs), vec3(0.62, 0.43, 0.17), vg);
+        roughnessFactor = mix(mix(roughnessFactor, 0.5, vs), 0.3, vg);
+        metalnessFactor = mix(metalnessFactor, 0.85, vg);
+      }
+      #include <clearcoat_normal_fragment_begin>`);
+    };
+    const key = mat.customProgramCacheKey;
+    mat.customProgramCacheKey = () => key() + '|vest';
+    return mat;
+  });
+}
+
 function galloonMaterial() {
   return cached(matCache, 'galloon', () => {
     const W = 128, H = 64;
@@ -1159,6 +1198,11 @@ const sideSeam = (y) => COAT_PLEAT - 0.02 + 0.42 * smooth(0.98, 1.38, y) * smoot
 
 // The coat's relief at (signed angle from the back, height): folds, pleats,
 // seams and the vent's turned edges, with the occlusion they cast.
+// how far inside the waistcoat between the coat's fronts (0 to 1), by the
+// angle from the centre front; the fronts close at the waist
+const COAT_OPEN = 0.055 * Math.PI * 2;
+const VEST_SET = 0.003;
+const vestInside = (fd, y) => smooth(COAT_OPEN - 0.012, COAT_OPEN - 0.05, fd) * smooth(0.9, 0.95, y);
 function coatDisp(d, y) {
   const ad = Math.abs(d);
   const theta = Math.PI + d;
@@ -1191,10 +1235,14 @@ function coatDisp(d, y) {
   const qf = fd * 0.17 * 0.8 - (y - 1.22) * 0.55;
   const frontEnv = smooth(0.98, 1.1, y) * (1 - smooth(1.3, 1.38, y)) * smooth(0.18, 0.4, fd) * (1 - smooth(1.05, 1.35, fd));
   const fdrag = Math.sin((qf / 0.06) * Math.PI * 2 + 1.7) * (0.6 + 0.4 * Math.sin((qf / 0.13) * Math.PI * 2 + y * 7));
-  dr += 0.0022 * fdrag * frontEnv;
+  const onFront = 1 - vestInside(fd, y);
+  dr += 0.0022 * fdrag * frontEnv * onFront;
   // the chest's cloth lying in a soft vertical ripple from the shoulder
   const rip = Math.sin(fd * 9.0 + 0.8) * smooth(1.05, 1.25, y) * (1 - smooth(1.33, 1.4, y)) * smooth(0.2, 0.35, fd) * (1 - smooth(1.2, 1.4, fd));
-  dr += 0.0016 * rip;
+  dr += 0.0016 * rip * onFront;
+  // the waistcoat between the fronts, set back behind their edges by the
+  // thickness of the coat's cloth (coatSeams shades it)
+  dr -= VEST_SET * vestInside(fd, y);
   let ao = pl.ao * (1 - 0.35 * back) * (1 - 0.35 * side) * (1 - 0.45 * ventEdge);
   ao *= 1 - 0.12 * Math.max(0, -fdrag) * frontEnv;
   // in the fold valleys, under the arms, at the hem and under the collar
@@ -1241,18 +1289,110 @@ function coatGeometry(armed = false) {
   });
 }
 
+// The waistcoat's embroidery, worked in the coordinates of the body (p:
+// metres across from the centre front, and up), for the waistcoat seen
+// between the coat's fronts and for its skirts below the waist: down each
+// front a gilt-thread vine winding over a band a few centimetres wide,
+// a leaf at each turn and a small flower of coloured silk at each crest,
+// its centre a knot of gold; the buttonholes worked in gold beside the
+// buttons; and, given a hem (y > 0), a cord of gold along it. Coverage of
+// the gold and of the silk, the silk's colour and the stitches' relief
+// (metres): every mark is antialiased by its own footprint on the screen,
+// so that seen from across a room the band only glints.
+const VEST_WORK = `
+float vwLine( float d, float w, float aa ) { return smoothstep( w + aa, w - aa, d ) * min( 1.0, 2.0 * w / aa ); }
+float vwFill( float d, float aa ) { return clamp( 0.5 - d / aa, 0.0, 1.0 ); }
+// a leaf at c, its tip toward dir
+float vwLeaf( vec2 p, vec2 c, vec2 dir, vec2 size, float aa ) {
+  vec2 q = p - c;
+  vec2 r = vec2( dot( q, dir ), dot( q, vec2( - dir.y, dir.x ) ) );
+  // (fuller toward the stalk, pointed at the tip)
+  r.y /= 1.0 - 0.35 * clamp( r.x / size.x, 0.0, 1.0 );
+  return vwFill( ( length( r / size ) - 1.0 ) * size.y, aa );
+}
+void vestWork( vec2 p, float hem, out float gold, out float silk, out vec3 silkCol, out float h ) {
+  float ax = abs( p.x ), y = p.y;
+  // the pixel's footprint on the cloth, from the cloth's own coordinates
+  // (smooth everywhere, unlike the pattern's cells)
+  float aa = 0.7 * length( fwidth( p ) ) + 1e-6;
+  vec2 a = vec2( ax, y );
+  gold = 0.0; silk = 0.0; silkCol = vec3( 0.0 ); h = 0.0;
+  // the vine, winding 4 cm out, a turn each 7.5 cm
+  const float P = 0.075, X0 = 0.04, A = 0.0085;
+  float ph = y / P * 6.2831853;
+  float sx = X0 + A * sin( ph );
+  float slope = A * cos( ph ) * 6.2831853 / P;
+  gold = max( gold, vwLine( abs( ax - sx ) / sqrt( 1.0 + slope * slope ), 0.0011, aa ) );
+  // a leaf at each quarter turn, on alternate sides of the stem, and a
+  // smaller pair at each crest and trough
+  float k = floor( y / ( P * 0.5 ) );
+  float sd = mod( k, 2.0 ) * 2.0 - 1.0;
+  float yl = ( k + 0.5 ) * P * 0.5;
+  vec2 cl = vec2( X0 + A * sin( yl / P * 6.2831853 ), yl );
+  gold = max( gold, vwLeaf( a, cl + vec2( sd * 0.0012, 0.0 ), normalize( vec2( sd, 0.8 ) ), vec2( 0.0072, 0.003 ), aa ) );
+  // the flowers at each crest and trough, alternately rose, blue and white
+  float j = floor( y / ( P * 0.5 ) - 0.5 );
+  float yf = ( j + 1.0 ) * P * 0.5 - P * 0.25;
+  float crest = cos( 3.1415927 * ( j + 1.0 ) ) ;
+  vec2 c = vec2( X0 - A * crest, yf );
+  vec2 f = a - c;
+  float rho = length( f ), phi = atan( f.y, f.x );
+  float petal = 0.0088 * ( 0.62 + 0.38 * abs( cos( 2.5 * phi + j ) ) );
+  float fl = vwFill( rho - petal, aa );
+  float m3 = mod( j, 3.0 );
+  silkCol = m3 < 0.5 ? vec3( 0.86, 0.3, 0.38 ) : m3 < 1.5 ? vec3( 0.36, 0.5, 0.86 ) : vec3( 0.9, 0.84, 0.7 );
+  // (each petal shaded from its tip into the heart, in long-and-short stitch)
+  silkCol *= 0.62 + 0.38 * smoothstep( 0.0, petal, rho );
+  silk = max( silk, fl );
+  // two leaves beside each flower, out from the stem
+  vec2 o = vec2( - crest, 0.0 );
+  float lf = max( vwLeaf( a, c + vec2( 0.0, 0.0095 ), normalize( vec2( 0.55 * o.x, 1.0 ) ), vec2( 0.0056, 0.0022 ), aa ),
+                  vwLeaf( a, c - vec2( 0.0, 0.0095 ), normalize( vec2( 0.55 * o.x, -1.0 ) ), vec2( 0.0056, 0.0022 ), aa ) );
+  gold = max( gold * ( 1.0 - fl ), max( lf * ( 1.0 - fl ), vwFill( rho - 0.0024, aa ) ) );
+  // spangles strewn along the vine, a gold disc each, between the leaves
+  float m = floor( y / ( P * 0.25 ) );
+  float ys = ( m + 0.5 ) * P * 0.25 + 0.004;
+  float sxs = X0 + A * sin( ys / P * 6.2831853 );
+  float ss = mod( m, 2.0 ) * 2.0 - 1.0;
+  gold = max( gold, vwFill( length( a - vec2( sxs - ss * 0.0105, ys ) ) - 0.0013, aa ) );
+  // a border down the edge of the front: a gold cord and a row of dots
+  gold = max( gold, vwLine( abs( ax - 0.061 ), 0.0009, aa ) );
+  float yd = ( floor( y / 0.009 ) + 0.5 ) * 0.009;
+  gold = max( gold, vwFill( length( a - vec2( 0.0565, yd ) ) - 0.0009, aa ) );
+  // the buttonholes, worked beside each button on the other front
+  float yb = 1.38 - 0.07 * floor( ( 1.38 + 0.035 - y ) / 0.07 );
+  vec2 bq = vec2( p.x - clamp( p.x, -0.031, -0.008 ), y - yb );
+  float bh = length( bq ), bv = step( 0.79, yb ) * step( yb, 1.385 );
+  gold = max( gold, vwLine( abs( bh - 0.0017 ), 0.001, aa ) * bv );
+  float slit = vwLine( bh, 0.0006, aa ) * bv;
+  // a cord of gold along the hem
+  if ( hem > 0.0 ) gold = max( gold, vwLine( abs( y - hem - 0.006 ), 0.0013, aa ) );
+  // the stitches stand off the silk: raised satin stitch, the gold higher
+  h = 0.00045 * gold + 0.00035 * silk - 0.0004 * slit;
+  silk *= 1.0 - gold;
+  silkCol = mix( silkCol, vec3( 0.015 ), slit );
+  silk = max( silk, slit );
+  gold *= 1.0 - slit;
+}
+`;
+
 // The coat's seams, too fine for its mesh, drawn into its normals from its
 // UVs (4 to the turn from the front, 3 over its height from 0.5 m): the
 // centre-back seam above the vent and the curved side-back seams, each a
 // narrow pressed groove between the two ridges of the seam allowances,
 // shadowed in the groove. Widened as it shrinks below a pixel, so it does
 // not shimmer.
-function coatSeams(mat) {
+function coatSeams(mat, vest = null) {
   const prev = mat.onBeforeCompile;
   mat.onBeforeCompile = (sh, r) => {
     prev(sh, r);
-    sh.vertexShader = 'varying vec2 vCoatUv;\n' + sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n  vCoatUv = uv;');
+    sh.uniforms.uVest = { value: vest ? vest.clone() : new THREE.Color(0) };
+    sh.vertexShader = 'varying vec2 vCoatUv;\nvarying vec3 vCoatP;\n' + sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n  vCoatUv = uv;\n  vCoatP = position;');
     sh.fragmentShader = `varying vec2 vCoatUv;
+      varying vec3 vCoatP;
+      uniform vec3 uVest;
+      float gVestIn = 0.0, gVestSilk = 0.0;
+      ${VEST_WORK}
       // slope of the seam's relief across it (s, metres from its line)
       float seamSlope(float s, float fw, out float groove) {
         float w1 = max(0.0012, fw * 1.5), w2 = max(0.0025, fw * 1.5);
@@ -1324,8 +1464,51 @@ function coatSeams(mat) {
         float wdet = dot(wsX, wR1) * faceDirection;
         normal = normalize(abs(wdet) * normal - sign(wdet) * (wdH.x * wR1 + wdH.y * wR2));
         diffuseColor.rgb *= 1.0 - 0.3 * min(wCav, 1.0);
+        // the waistcoat, between the coat's fronts above the waist (below
+        // it, the coat hangs open over its skirts): silk, not wool, set back
+        // behind the fronts' edges and in their shadow, puffed a little
+        // between its buttons, and embroidered (VEST_WORK)
+        if (uVest.r + uVest.g + uVest.b > 0.0) {
+          const float OPEN = ${(0.055 * Math.PI * 2).toFixed(4)};
+          float fd = 3.1415927 - abs(d);
+          float inV = smoothstep(OPEN + 0.004, OPEN - 0.01, fd) * smoothstep(0.915, 0.94, yy)
+            // (the coat's body only: the sleeves and cuffs share its cloth)
+            * step(0.85, vCoatP.y) * step(abs(vCoatP.x), 0.1) * step(0.0, vCoatP.z);
+          gVestIn = inV;
+          float e = max(0.0, (OPEN - fd) * 0.19);
+          normal = normalize(mix(normal, nonPerturbedNormal, 0.8 * inV));
+          float vg, vs, vh; vec3 vc;
+          vestWork(vCoatP.xy, 0.0, vg, vs, vc, vh);
+          float puff = (0.5 - 0.5 * cos((yy - 1.38) / 0.07 * 6.2831853)) * exp(-pow((vCoatP.x - 0.012) / 0.03, 2.0))
+            * smoothstep(0.96, 1.0, yy) * (1.0 - smoothstep(1.38, 1.42, yy));
+          float vH = (vh + 0.0012 * puff) * inV;
+          vec2 vdH = vec2(dFdx(vH), dFdy(vH));
+          vec3 vR1 = cross(wsY, normal), vR2 = cross(normal, wsX);
+          float vdet = dot(wsX, vR1) * faceDirection;
+          normal = normalize(abs(vdet) * normal - sign(vdet) * (vdH.x * vR1 + vdH.y * vR2));
+          vec3 vcol = uVest * (0.9 + 0.1 * cwNoise(vCoatP.xy * vec2(140.0, 40.0)));
+          vcol = mix(vcol, vc, vs);
+          vcol = mix(vcol, vec3(0.62, 0.43, 0.17), vg);
+          vcol *= 1.0 - 0.6 * exp(-e / 0.006);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vcol, inV);
+          roughnessFactor = mix(roughnessFactor, mix(mix(0.38, 0.5, vs), 0.3, vg), inV);
+          metalnessFactor = mix(metalnessFactor, 0.85, vg * inV);
+          gVestSilk = inV * (1.0 - vg);
+        }
       }
-      #include <clearcoat_normal_fragment_begin>`);
+      #include <clearcoat_normal_fragment_begin>`)
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+      #ifdef USE_SHEEN
+        // (silk has none of the wool's grey bloom of loose fibres)
+        material.sheenColor *= 1.0 - gVestIn;
+      #endif
+      {
+        // and the silk's gloss is coloured by its dye, as satin's is (fabric)
+        vec3 vTint = uVest / max(max(uVest.r, uVest.g), max(uVest.b, 1e-4));
+        vec3 vK = mix(vec3(1.0), 0.15 + 0.85 * vTint, gVestSilk);
+        material.specularColor *= vK;
+        material.specularColorBlended *= vK;
+      }`);
   };
   const key = mat.customProgramCacheKey;
   mat.customProgramCacheKey = () => key() + '|seams';
@@ -4718,10 +4901,12 @@ export function createCharacter(opts = {}) {
     }
     body.add(cameo);
   } else if (o.build === 'coat') {
-    const wool = cached(matCache, 'coat-' + o.robe, () => {
+    // the waistcoat: claret silk unless given
+    const vestColor = o.vest ?? 0x2a080c;
+    const wool = cached(matCache, 'coat-' + o.robe + '-' + vestColor, () => {
       const c = cloneMat(fabric(o.robe, 'wool'));
       c.side = THREE.DoubleSide;
-      return coatSeams(c);
+      return coatSeams(c, new THREE.Color(vestColor));
     });
     garment = shaded(wool);
     body.add(new THREE.Mesh(coatGeometry(!!o.arms), garment));
@@ -4830,17 +5015,17 @@ export function createCharacter(opts = {}) {
     body.add(collar);
     // waistcoat glimpsed between the coat skirts, brass buttons, lace jabot
     const vest = new THREE.Mesh(geo('vest', () => {
-      const g = new THREE.CylinderGeometry(0.17, 0.182, 0.36, 24, 1, true, -0.62, 1.24);
+      const g = new THREE.CylinderGeometry(0.17, 0.182, 0.36, 48, 12, true, -0.62, 1.24);
       g.scale(1, 1, 0.76);
       g.translate(0, 0.9, 0);
       return g;
-    }), fabric(0x22070a, 'satin'));
+    }), vestMaterial(vestColor));
     body.add(vest);
     for (let i = 0; i < 9; i++) {
       const b = new THREE.Mesh(geo('button', () => new THREE.SphereGeometry(0.0085, 10, 8)), m.gold);
       const y = 1.38 - i * 0.07;
       const p = profileAt(COAT, y);
-      b.position.set(0.018, y, (y > 1.0 ? p.b : 0.142) + 0.004);
+      b.position.set(0.018, y, (y > 1.0 ? p.b - VEST_SET * vestInside(0, y) : 0.142) + 0.004);
       body.add(b);
     }
     // the jabot: five tiers of gathered lawn cascading from the stock over
