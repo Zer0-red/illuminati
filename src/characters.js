@@ -1253,6 +1253,36 @@ function coatSeams(mat) {
         return k1 * 0.0006 * 2.0 * s / (w1 * w1) * e1 - k2 * 0.00035 * 2.0 * (as - o) / (w2 * w2) * e2 * sign(s);
       }
       float sideSeamAt(float y) { float t = smoothstep(0.98, 1.38, y); return ${(COAT_PLEAT - 0.02).toFixed(3)} + 0.42 * t * t; }
+      float cwHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float cwNoise(vec2 p) {
+        vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(cwHash(i), cwHash(i + vec2(1.0, 0.0)), f.x), mix(cwHash(i + vec2(0.0, 1.0)), cwHash(i + vec2(1.0, 1.0)), f.x), f.y);
+      }
+      // wrinkles finer than the coat's mesh, as a height in metres over the
+      // cloth (x: metres round from the centre back, y: height): the cloth
+      // bunched in the small of the back above the waist seam, fine tension
+      // lines across the shoulder blades toward the arms, and the skirts'
+      // soft drape lines; each broken up so no two run the same
+      float coatWrinkles(float x, float y, out float cav) {
+        float ax = abs(x), h = 0.0;
+        // bunching above the waist: short, wavy, uneven ridges
+        float yb = y + 0.006 * sin(ax * 55.0 + y * 30.0) + 0.014 * (cwNoise(vec2(ax * 16.0, y * 12.0)) - 0.5) + 0.002 * sin(ax * 160.0);
+        float eb = smoothstep(0.99, 1.005, y) * (1.0 - smoothstep(1.015, 1.11, y)) * (1.0 - smoothstep(0.08, 0.17, ax));
+        float bb = 0.25 + 0.75 * smoothstep(0.3, 0.75, cwNoise(vec2(ax * 22.0, y * 26.0)));
+        h += 0.0017 * sin(yb * 6.2831853 / 0.026) * eb * bb;
+        // tension lines from the blades out under the arms
+        float q = ax * 0.8 - (y - 1.22) * 0.75;
+        float et = smoothstep(1.12, 1.18, y) * (1.0 - smoothstep(1.32, 1.38, y)) * smoothstep(0.03, 0.06, ax) * (1.0 - smoothstep(0.13, 0.17, ax));
+        float bt = smoothstep(0.35, 0.8, cwNoise(vec2(q * 40.0, ax * 15.0 + 3.0)));
+        h += 0.001 * sin(q * 6.2831853 / 0.03 + 2.0 * cwNoise(vec2(ax * 12.0, y * 10.0))) * et * bt;
+        // the skirts' drape
+        float es = 1.0 - smoothstep(0.86, 0.95, y);
+        float xs = ax + 0.01 * sin(y * 9.0 + ax * 20.0);
+        float bs = 0.4 + 0.6 * cwNoise(vec2(ax * 18.0, y * 3.0 + 7.0));
+        h += 0.0012 * sin(xs * 6.2831853 / 0.052 + cwNoise(vec2(ax * 9.0, y * 2.0)) * 3.0) * es * bs;
+        cav = max(0.0, -h) / 0.0012;
+        return h;
+      }
       ` + sh.fragmentShader.replace('#include <clearcoat_normal_fragment_begin>', `
       {
         float th = vCoatUv.x * 1.5707963;
@@ -1275,6 +1305,16 @@ function coatSeams(mat) {
         vec2 tilt = vec2(k1, 0.0) + gr2 * k2;
         normal = normalize(normal - tbn * vec3(tilt, 0.0));
         diffuseColor.rgb *= 1.0 - 0.45 * max(g1 * on1, g2 * on2);
+        // the fine wrinkles, bent into the normal from the height's change
+        // across the pixel
+        float wCav;
+        float wH = coatWrinkles(d * R, yy, wCav);
+        vec2 wdH = vec2(dFdx(wH), dFdy(wH));
+        vec3 wsp = -vViewPosition, wsX = dFdx(wsp), wsY = dFdy(wsp);
+        vec3 wR1 = cross(wsY, normal), wR2 = cross(normal, wsX);
+        float wdet = dot(wsX, wR1) * faceDirection;
+        normal = normalize(abs(wdet) * normal - sign(wdet) * (wdH.x * wR1 + wdH.y * wR2));
+        diffuseColor.rgb *= 1.0 - 0.3 * min(wCav, 1.0);
       }
       #include <clearcoat_normal_fragment_begin>`);
   };

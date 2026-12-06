@@ -1608,10 +1608,15 @@ class Game {
     this.world.animateDoors(dt);
     const focus = this.player.headPos();
     this.lights.update(dt, this.t, focus, this.visibleRooms);
-    // a soft key light hovering behind the player's shoulder, toward the camera
+    // a soft key light hovering behind the player's shoulder, toward the
+    // camera but swung well off its axis and raised, so it models the coat's
+    // back and shoulders (light from the lens flattens them) and one side
+    // falls away into shade
     const cx = this.camera.position.x - this.player.pos.x, cz = this.camera.position.z - this.player.pos.z;
     const cl = Math.hypot(cx, cz) || 1;
-    this.playerLight.position.set(this.player.pos.x + (cx / cl) * 1.1, 2.3, this.player.pos.z + (cz / cl) * 1.1);
+    const ka = 0.75, kc = Math.cos(ka), ks = Math.sin(ka);
+    const kx = (cx * kc + cz * ks) / cl, kz = (-cx * ks + cz * kc) / cl;
+    this.playerLight.position.set(this.player.pos.x + kx * 1.2, 2.55, this.player.pos.z + kz * 1.2);
     this.playerLight.target.position.set(this.player.pos.x, 1.15, this.player.pos.z);
     this.playerLight.target.updateMatrixWorld();
 
