@@ -5,11 +5,18 @@
 #   (download subject 35 from mocap.cs.cmu.edu: 35.asf, 35_01.amc ... 35_12.amc)
 #   python3 extract.py tools/mocap 35.asf 35_*.amc        -> walk_avg.npz
 #   python3 gen.py tools/mocap 35.asf src/walkcycle.js
-import sys, json, glob, numpy as np
+import sys, os, json, glob, numpy as np
 sys.path.insert(0, sys.argv[1])
 from amc import Skeleton, read_amc, fk
 sk = Skeleton(sys.argv[2])
 N = 64
+# (a run's strides are shorter, and its trials too: CYC=min,max frames a
+# stride, WIN the half-width of the search for the furthest-forward ankle,
+# TRIM the share cut off each end of a trial, OUT the averaged file)
+CMIN, CMAX = map(int, os.environ.get('CYC', '90,180').split(','))
+WIN = int(os.environ.get('WIN', '40'))
+TRIM = float(os.environ.get('TRIM', '0.12'))
+OUT = os.environ.get('OUT', 'walk_avg.npz')
 
 def ypr(R):
     # R = Ry(yaw) Rx(pitch) Rz(roll)  (three.js 'YXZ')
@@ -30,7 +37,7 @@ for amc in sys.argv[3:]:
     n = len(F); t = np.arange(n) / 120.0
     root = np.array([p['root'] for p in P])
     # trim the start and the stop: keep the steady middle
-    a0, a1 = int(n * 0.12), int(n * 0.88)
+    a0, a1 = int(n * TRIM), int(n * (1 - TRIM))
     A = np.polyfit(t[a0:a1], root[a0:a1, 0], 1); B = np.polyfit(t[a0:a1], root[a0:a1, 2], 1)
     vel = np.array([A[0], 0, B[0]]); speed = np.linalg.norm(vel)
     f = vel / speed; u = np.array([0, 1.0, 0]); l = np.cross(u, f)
@@ -72,12 +79,12 @@ for amc in sys.argv[3:]:
     ch['hyaw'], ch['hpitch'], ch['hroll'] = hd[:, 0], hd[:, 1], hd[:, 2]
     # heel strikes: the left ankle furthest forward
     z = smooth(ch['lank'][:, 2], 9)
-    pk = [i for i in range(a0, a1) if z[i] == z[max(0, i - 40):i + 41].max()]
-    pk = [i for k, i in enumerate(pk) if k == 0 or i - pk[k - 1] > 60]
+    pk = [i for i in range(a0, a1) if z[i] == z[max(0, i - WIN):i + WIN + 1].max()]
+    pk = [i for k, i in enumerate(pk) if k == 0 or i - pk[k - 1] > CMIN * 0.6]
     hipH = np.median(rp[:, 1]) - floor
     meta.append(dict(file=amc.split('/')[-1], speed=speed, hip=hipH, cycles=len(pk) - 1, T=float(np.mean(np.diff(pk)) / 120) if len(pk) > 1 else None))
     for a, b in zip(pk[:-1], pk[1:]):
-        if not 90 < b - a < 180: continue
+        if not CMIN < b - a < CMAX: continue
         q = np.linspace(a, b, N, endpoint=False)
         for k, v in ch.items():
             v = np.asarray(v)
@@ -91,5 +98,6 @@ for amc in sys.argv[3:]:
         cycles.setdefault('_floor', []).append(floor)
 for m in meta: print(m)
 avg = {k: np.mean(v, 0) for k, v in cycles.items()}
+avg['_n'] = np.array(len(cycles['_T']))
 print('cycles', len(cycles['_T']), 'T %.3f' % avg['_T'], 'v %.2f' % avg['_v'], 'hip %.3f' % avg['_hip'], 'stride %.2f' % (avg['_T'] * avg['_v']))
-np.savez(sys.argv[1] + '/walk_avg.npz', **{k: v for k, v in avg.items()})
+np.savez(sys.argv[1] + '/' + OUT, **{k: v for k, v in avg.items()})

@@ -1,15 +1,17 @@
 // Locomotion for a figure with jointed legs: every frame the feet are placed
 // on the floor along a stride and the legs reach them with two-bone IK. The
-// walk is a captured one (walkcycle.js): the path of each ankle and the pitch
-// of each foot, the pelvis's bob, sway, surge, turn and roll, the chest
-// turning against it and the arms' swing and bend, all as they were measured,
-// the stride and cadence stretched to the pace as people's are. The run, the
-// sneak and stepping round on the spot are procedural, and blend with it; at
+// walk and the run are captured ones (walkcycle.js, runcycle.js): the path of
+// each ankle and the pitch of each foot, the pelvis's bob, sway, surge, turn
+// and roll, the chest turning against it and the arms' swing and bend, all
+// as they were measured, the stride and cadence stretched to the pace as
+// people's are, the one passing into the other as the pace rises. The sneak
+// and stepping round on the spot are procedural, and blend with them; at
 // rest the figure breathes, shifts its weight and follows the camera with
 // its eyes.
 import * as THREE from 'three';
 import { damp, clamp, wrapAngle } from './util.js';
 import { WALK } from './walkcycle.js';
+import { RUN } from './runcycle.js';
 
 const TAU = Math.PI * 2;
 const sm = (a, b, x) => {
@@ -30,6 +32,10 @@ function cyc(a, q) {
   return p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
 }
 const ELBOW0 = WALK.armE.reduce((a, b) => a + b, 0) / WN;
+// a channel of the captured walk and run, mixed by how far the walk has
+// become a run, each scaled by its own gain
+let _run = 0;
+const cap = (k, q, aw = 1, ar = 1) => lerp(cyc(WALK[k], q) * aw, cyc(RUN[k], q) * ar, _run);
 
 export class Gait {
   constructor(ch) {
@@ -72,16 +78,21 @@ export class Gait {
     // sneaking: long, slow, careful steps, each foot down a long while
     const S = lerp(clamp(0.35 + 0.25 * v, 0.45, 0.86), 0.92, run) * (1 + cr * 0.08) * (1 - turnStep * 0.8);
     const duty = lerp(lerp(0.6, 0.3, run), 0.68, cr);
-    // the captured walk's share: all of a walk, none of a run, a sneak, or a
-    // shuffle round on the spot. Its cadence rises with the pace as about
-    // the 0.42 power, the stride making up the rest
-    // (past a brisk walk the stride lengthens no further, the steps only
-    // come quicker, and before long it is a run)
-    const mw = (1 - run) * (1 - cr) * (1 - turnStep) * (1 - sm(1.9, 2.6, v));
+    // the captured cycles' share: all of a walk or a run, none of a sneak or
+    // a shuffle round on the spot. A walk's cadence rises with the pace as
+    // about the 0.42 power, the stride making up the rest (past a brisk walk
+    // the stride lengthens no further, the steps only come quicker, and soon
+    // it is a run); a run's as the 0.3 power
+    _run = run;
+    const mw = (1 - cr) * (1 - turnStep);
     const g = Math.min(Math.max(v, 0.25) / WALK.speed, 1.6);
     const gS = Math.min(g, 1.35);
-    const strideM = (WALK.speed * gS) / (Math.pow(gS, 0.42) / WALK.T);
-    const fM = Math.max(v, 0.25) / strideM;
+    const fW = Math.max(v, 0.25) / ((WALK.speed * gS) / (Math.pow(gS, 0.42) / WALK.T));
+    const gR = Math.max(v, 1.5) / RUN.speed;
+    const fM = lerp(fW, Math.pow(gR, 0.3) / RUN.T, run);
+    // (one stride for both while one becomes the other: the planted foot
+    // keeps pace with the ground)
+    const strideM = Math.max(v, 0.25) / fM;
     const kL = (this.a + this.b) / WALK.leg;
     const freq = lerp(lerp(Math.max(0.55, (v * duty) / S), 1.7, turnStep), fM, mw);
     const prevP = this.p;
@@ -111,21 +122,26 @@ export class Gait {
     // straighten), bob twice a stride, lowest as each heel strikes, and the
     // pelvis surges, sways over the standing foot, turns with the stepping
     // leg and drops on the side of the swinging one
-    const bobM = (WALK.hipH - WALK.leg) * kL + cyc(WALK.pelY, qL) * kL * g;
-    const swayM = cyc(WALK.pelX, qL) * kL;
-    const surgeM = cyc(WALK.pelZ, qL) * kL * g;
-    const yawM = cyc(WALK.pelYaw, qL) * Math.pow(g, 0.6), rollM = cyc(WALK.pelRoll, qL), tiltM = cyc(WALK.pelPitch, qL);
+    // (running, the hips are lowest as the foot bears the weight, and rise
+    // through the flight)
+    const bobM = lerp(WALK.hipH - WALK.leg, RUN.hipH - RUN.leg, run) * kL + cap('pelY', qL, kL * g, kL);
+    const swayM = cap('pelX', qL, kL, kL);
+    const surgeM = cap('pelZ', qL, kL * g, kL);
+    const yawM = cap('pelYaw', qL, Math.pow(g, 0.6), Math.pow(gR, 0.5)), rollM = cap('pelRoll', qL), tiltM = cap('pelPitch', qL);
     body.position.y = w * lerp(lerp(walkBob, runBob, run) * (1 - cr * 0.5), bobM, mw) - cr * 0.13 + this.hipY * (1 - Math.cos(hipLean)) + (1 - w) * (breath * 0.003 - Math.abs(hold) * 0.012);
     body.position.z = -this.hipY * Math.sin(hipLean) + w * mw * surgeM;
     body.position.x = w * lerp(Math.sin(TAU * (p + 0.08)) * -0.022 * (1 - run * 0.6), swayM, mw) + (1 - w) * shift;
-    const rx0 = hipLean + w * lerp(0.04, 0.22, run) + (1 - w) * breath * 0.006;
+    const lean = w * lerp(0.04, lerp(0.22, 0.12, mw), run);
+    const rx0 = hipLean + lean + (1 - w) * breath * 0.006;
     const rz0 = w * (1 - mw) * Math.sin(TAU * p) * 0.025 + (1 - w) * shift * -0.4 - this.turn * 0.035 * Math.min(1, v / 2);
     const ry0 = w * (1 - mw) * Math.sin(TAU * p) * lerp(0.05, 0.1, run);
     body.rotation.set(rx0 + w * mw * tiltM, ry0 + w * mw * yawM, rz0 + w * mw * rollM);
     // (the pelvis turns, rolls and tilts about the hips, not the floor: a
-    // roll about the feet would carry the hips a hand's breadth sideways)
+    // roll about the feet would carry the hips a hand's breadth sideways;
+    // and in the captured cycles the lean too, the feet's paths being
+    // measured from the hips)
     if (mw > 0) {
-      _h.set(0, this.hipY, 0).applyEuler(_e.set(rx0, ry0, rz0));
+      _h.set(0, this.hipY, 0).applyEuler(_e.set(rx0 - mw * lean, ry0, rz0));
       body.position.add(_h).sub(_t.set(0, this.hipY, 0).applyEuler(body.rotation));
     }
     body.updateMatrix();
@@ -156,8 +172,8 @@ export class Gait {
         // the captured ankle, which rolls over the heel as it strikes and
         // rises over the toes as it pushes off, the foot pitched with it
         // (the feet set a little closer than the hips, nearly in one line)
-        const zM = cyc(WALK.footZ, q) * strideM, yM = cyc(WALK.footY, q) * kL, pM = cyc(WALK.footP, q);
-        const xM = side * (Math.max(0.065, Math.abs(leg.position.x) - 0.03) + cyc(WALK.footX, q) * kL);
+        const zM = cap('footZ', q) * strideM, yM = cap('footY', q) * kL, pM = cap('footP', q);
+        const xM = side * (Math.max(0.065, Math.abs(leg.position.x) - 0.03) + cap('footX', q) * kL);
         z = lerp(z, zM, mw); y = lerp(y, yM, mw); rise *= 1 - mw; pitch = lerp(pitch, pM, mw); gx = lerp(gx, xM, mw);
       }
       // the leg not bearing the weight: foot a little forward, heel up
@@ -176,6 +192,7 @@ export class Gait {
       const f = this.feet[i], hz = Math.hypot(f.x - _h.x, f.z - _h.z);
       if (hz < R) sink = Math.max(sink, (_h.y - f.y) - Math.sqrt(R * R - hz * hz));
     }
+    this._sink = sink;
     if (sink > 0) { body.position.y -= sink; body.updateMatrix(); }
     _inv.copy(body.matrix).invert();
     for (let i = 0; i < 2; i++) {
@@ -212,12 +229,13 @@ export class Gait {
       // a little more than it measured (a coat's sleeve is no hindrance to
       // a man in a hurry), the elbow bending more as it comes forward
       const qa = legI >= 0 ? (p + legI * 0.5) % 1 : 0;
+      // (running, the elbows held bent near a right angle, pumping)
       const gA = 1.5 * g;
-      const swM = -cyc(WALK.armS, qa) * gA;
-      const elM = ELBOW0 + (cyc(WALK.armE, qa) - ELBOW0) * gA;
+      const swM = -cap('armS', qa, gA, 1);
+      const elM = lerp(ELBOW0 + (cyc(WALK.armE, qa) - ELBOW0) * gA, cyc(RUN.armE, qa), run);
       swing = lerp(swing, swM * w, mw);
       arm.rotation.x = swing - cr * 0.42 + (1 - w) * Math.sin(t * 1.35 + i) * 0.015;
-      arm.rotation.z = side * (0.09 + run * 0.12 + cr * 0.14 + w * mw * cyc(WALK.armA, qa) * g);
+      arm.rotation.z = side * (0.09 + run * 0.12 + cr * 0.14 + w * mw * cap('armA', qa, g, 1));
       arm.position.y = this.armBase[i].y + (1 - w) * breath * 0.0035;
       const elbow = arm.userData.elbow;
       const elP = 0.18 + w * (0.12 + Math.max(0, -swing) * 0.6) + run * 1.25 + cr * 0.7;
@@ -259,10 +277,10 @@ export class Gait {
       this.chestLook = damp(this.chestLook || 0, this.headYaw * 0.3 * (1 - w * 0.5), 3, dt);
       // (walking, as it was captured: the thorax turns against the pelvis
       // twice as far as the pelvis turns, and rolls against its drop)
-      const cyM = cyc(WALK.chYaw, qL) * Math.pow(g, 0.6), czM = cyc(WALK.chRoll, qL);
+      const cyM = cap('chYaw', qL, Math.pow(g, 0.6), 1), czM = cap('chRoll', qL);
       cy = lerp(twist * lerp(0.1, 0.09, run) * (1 - cr * 0.5) - body.rotation.y, w * cyM, mw) + this.chestLook;
       cz = lerp(-w * Math.sin(TAU * p) * 0.025 * 1.3, w * czM, mw);
-      cx = w * run * 0.05 + cr * 0.06 + w * mw * cyc(WALK.chPitch, qL) - (1 - w) * breath * 0.007;
+      cx = w * (1 - mw) * run * 0.05 + cr * 0.06 + w * mw * cap('chPitch', qL) - (1 - w) * breath * 0.007;
       chest.rotation.set(cx, cy, cz, 'YXZ');
     }
     this.headPitch = damp(this.headPitch, (look ? clamp(look.pitch, -0.4, 0.5) * 0.45 : 0) - (body.rotation.x + cx) * 0.7, 4, dt);
