@@ -4146,8 +4146,15 @@ export function reachingArms(ch, { white = true, gripping = false, gripSide = 0 
     sleeve.frustumCulled = false;
     sleeve.receiveShadow = true;
     upper.add(sleeve);
+    // and a third that never turns, at the shoulder on the body: the
+    // sleeve's head shares it, so that it stays in the armhole and the
+    // cloth is drawn out of it as the arm rises, not swung through the
+    // bodice as a stiff tube
+    const anchor = new THREE.Group();
+    anchor.position.copy(shoulder);
+    ch.body.add(anchor);
     (ch.root || ch.body).updateMatrixWorld(true);
-    sleeve.bind(new THREE.Skeleton([upper, fore]));
+    sleeve.bind(new THREE.Skeleton([upper, fore, anchor]));
     // (where the elbow is, for those who follow it)
     const elbow = new THREE.Group();
     ch.body.add(elbow);
@@ -4160,7 +4167,7 @@ export function reachingArms(ch, { white = true, gripping = false, gripSide = 0 
 
 // The sleeve of a reaching arm, in the upper arm's frame (the shoulder at
 // the origin, the arm down -y, the elbow L1 below), skinned to the upper arm
-// and the forearm. A gown's: fitted to the elbow and a little past it, under
+// and the forearm, its head shared with the body. A gown's: fitted to the elbow and a little past it, under
 // the lace, bunched in ridges in the crook of the elbow and drawn taut over
 // its point. A robe's: on down the forearm to the cuff, loose and flaring.
 function reachSleeveGeometry(gown, L1) {
@@ -4199,8 +4206,10 @@ function reachSleeveGeometry(gown, L1) {
     const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
     for (let i = 0; i < n; i++) {
       const w = smooth(-L1 + 0.035, -L1 - 0.025, meta[i]);
-      si.set([0, 1, 0, 0], i * 4);
-      sw.set([1 - w, w, 0, 0], i * 4);
+      // (the head, from a little below the shoulder up, partly the body's)
+      const wb = 0.55 * smooth(-0.07, 0.03, meta[i]);
+      si.set([0, 1, 2, 0], i * 4);
+      sw.set([(1 - wb) * (1 - w), (1 - wb) * w, wb, 0], i * 4);
     }
     g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
     g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
