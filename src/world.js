@@ -568,8 +568,8 @@ function furnishBallroom(ctx) {
     F.table(ctx, x, -8.4, 0, { w: 3.4, d: 1.0, h: 0.9, cloth: true });
     F.candelabra(ctx, x, -8.4, { y: 0.9, arms: 5, height: 0.6, floor: false, intensity: 3.5 });
     const top = 0.92;
-    if (placeModel(ctx, 'wine_bottles_01', x - 1.15, top, -8.35, 0.2, { width: 0.5 })) {
-      placeModel(ctx, 'brass_goblets', x - 0.55, top, -8.45, -0.3, { width: 0.36 });
+    F.wineBottles(ctx, x - 1.15, top, -8.35, 0.2);
+    if (placeModel(ctx, 'brass_goblets', x - 0.55, top, -8.45, -0.3, { width: 0.36 })) {
       placeModel(ctx, 'brass_goblets', x + 0.55, top, -8.4, 1.2, { width: 0.36 });
       placeModel(ctx, 'tea_set_01', x + 1.15, top, -8.3, 0.15, { width: 0.6 });
     } else {
@@ -707,7 +707,7 @@ function furnishStudy(ctx) {
   const lt = prop(ctx, 'gothic_coffee_table', -17.3, -1.0, Math.PI / 2, { width: 0.95 });
   if (lt) {
     const top = topOf(lt);
-    placeModel(ctx, 'wine_bottles_01', -17.3, top, -1.15, 0.3, { height: 0.33 });
+    F.wineBottles(ctx, -17.3, top, -1.15, 0.3);
     placeModel(ctx, 'brass_goblets', -17.25, top, -0.75, -0.6, { width: 0.2 });
   }
   F.pedestalOwl(ctx, -9.0, -6.0, -Math.PI / 4);

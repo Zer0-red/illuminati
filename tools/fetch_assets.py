@@ -56,7 +56,6 @@ MODELS = {
     'treasure_chest': 1024,
     'kite_shield': 512,
     'antique_estoc': 512,
-    'wine_bottles_01': 256,
     'tea_set_01': 256,
     'lantern_chandelier_01': 512,
     'wooden_candlestick': 256,

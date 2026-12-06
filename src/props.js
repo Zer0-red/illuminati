@@ -456,6 +456,66 @@ function clothGeometry(w, d, h) {
   });
 }
 
+// Wine as it was kept in the 1740s: in hand-blown bottles of olive glass
+// so dark it is nearly black, without labels. Two of the squat "mallets" of
+// the day (straight-sided, a little wider at the base, a flat shoulder and a
+// short neck finished with a string rim of applied glass) and an older
+// "onion", bulbous, its neck long; each stoppered with a cork, one sealed
+// over with red wax. Blown into no mould, none is quite true: each leans and
+// swells a little its own way. (The glass is drawn opaque: the dark green
+// shows only where light runs off its curves, which the sheen gives.)
+let bottleMats;
+function bottleMaterials() {
+  if (!bottleMats) {
+    bottleMats = {
+      glass: new THREE.MeshPhysicalMaterial({
+        color: 0x0b1307, roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.02, specularIntensity: 1, ior: 1.52,
+        sheen: 0.5, sheenColor: new THREE.Color(0x355a12), sheenRoughness: 0.3, envMapIntensity: 1.8,
+      }),
+      cork: new THREE.MeshStandardMaterial({ color: 0x6e4e30, roughness: 0.92 }),
+      wax: new THREE.MeshPhysicalMaterial({ color: 0x5c0b08, roughness: 0.38, clearcoat: 0.5, clearcoatRoughness: 0.3 }),
+    };
+  }
+  return bottleMats;
+}
+const BOTTLES = {
+  // (radius, height) up the outside of the glass, metres
+  mallet: [[0, 0.004], [0.05, 0], [0.055, 0.004], [0.056, 0.02], [0.054, 0.09], [0.052, 0.108], [0.048, 0.117], [0.034, 0.125],
+    [0.018, 0.133], [0.0145, 0.143], [0.0138, 0.176], [0.0168, 0.179], [0.0168, 0.185], [0.0145, 0.187], [0.0145, 0.194], [0.0118, 0.196]],
+  onion: [[0, 0.003], [0.045, 0], [0.064, 0.012], [0.073, 0.034], [0.071, 0.056], [0.06, 0.076], [0.04, 0.091], [0.022, 0.101],
+    [0.0158, 0.112], [0.0136, 0.15], [0.0166, 0.153], [0.0166, 0.159], [0.0138, 0.161], [0.0122, 0.168]],
+};
+function bottleGeometry(kind, seed) {
+  return P('bottle-' + kind + '-' + seed, () => {
+    const g = new THREE.LatheGeometry(BOTTLES[kind].map(([r, y]) => new THREE.Vector2(r, y)), 28);
+    // hand-blown: the body a touch out of round, swelling and leaning
+    const r = mulberry32(seed);
+    const ph = r() * 6.28, sw = 0.02 + r() * 0.025, lean = (r() - 0.5) * 0.05, la = r() * 6.28;
+    const pos = g.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      const a = Math.atan2(z, x), k = 1 + sw * Math.sin(a + ph) * Math.min(1, y / 0.06) + 0.012 * Math.sin(2 * a + ph * 1.7);
+      pos.setXYZ(i, x * k + Math.cos(la) * lean * y, y, z * k + Math.sin(la) * lean * y);
+    }
+    g.computeVertexNormals();
+    return g;
+  });
+}
+export function wineBottles(ctx, x, y, z, ry = 0) {
+  const b = ctx.b, M = bottleMaterials();
+  const c = Math.cos(ry), s = Math.sin(ry);
+  [['mallet', 0, 0, 11, true], ['mallet', 0.125, 0.045, 12, false], ['onion', -0.13, 0.05, 13, false]].forEach(([kind, dx, dz, seed, sealed]) => {
+    const px = x + c * dx + s * dz, pz = z - s * dx + c * dz;
+    const prof = BOTTLES[kind], top = prof[prof.length - 1][1], rim = prof[prof.length - 1][0];
+    const turn = ry + seed * 1.3;
+    b.put(bottleGeometry(kind, seed), M.glass, px, y, pz, turn);
+    // the cork, standing a little proud of the lip
+    b.put(P('bottleCork', () => new THREE.CylinderGeometry(1, 0.96, 1, 14)), M.cork, px, y + top + 0.004, pz, 0, 0, 0, rim * 0.98, 0.012, rim * 0.98);
+    // and the wax run down over the lip
+    if (sealed) b.put(P('bottleWax', () => new THREE.SphereGeometry(1, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.62)), M.wax, px, y + top - 0.004, pz, turn, 0, 0, rim * 1.45, 0.016, rim * 1.45);
+  });
+}
+
 export function table(ctx, x, z, ry, { w = 2, d = 1, h = 0.78, mat, cloth = false } = {}) {
   const m = materials();
   const b = ctx.b;

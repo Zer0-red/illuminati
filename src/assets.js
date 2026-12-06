@@ -38,7 +38,7 @@ export const MODEL_IDS = [
   'brass_candleholders', 'brass_goblets', 'book_encyclopedia_set_01', 'chess_set', 'fancy_picture_frame_01',
   'fancy_picture_frame_02', 'ornate_mirror_01', 'marble_bust_01', 'lion_head', 'gothic_statue', 'horse_statue_01',
   'mantel_clock_01', 'vintage_grandfather_clock_01', 'large_iron_gate', 'treasure_chest', 'kite_shield',
-  'antique_estoc', 'wine_bottles_01', 'tea_set_01', 'lantern_chandelier_01', 'wooden_candlestick',
+  'antique_estoc', 'tea_set_01', 'lantern_chandelier_01', 'wooden_candlestick',
   'vintage_oil_lamp', 'antique_ceramic_vase_01', 'brass_vase_01',
 ];
 
