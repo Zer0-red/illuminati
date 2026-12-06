@@ -3973,6 +3973,10 @@ function wigMaterial(H, color, tex = H.lock) {
         float st = clamp( hh.x * 0.85 + 0.04 * sin( vMapUv.y * 5.7 + 1.3 ) + 0.05 * sin( vMapUv.y * 19.0 + 0.7 ), 0.0, 0.95 );
         float w = 0.5 * smoothstep( st, st + 0.22, e ) * ( 0.55 + 0.45 * hh.y );
         // each hair fine and faint where it leaves the skin, not cut off
+        // (each a little to one side of its place, as far as its width
+        // leaves room: hairs set in a row at even spacing read as the teeth
+        // of a comb)
+        f += ( hh.z - 0.5 ) * max( 0.0, 1.0 - 2.0 * w ) * 0.9;
         float c = step( abs( f ), w ) * smoothstep( st, st + 0.14, e );
         cov = k == 0 ? c : mix( cov, c, fract( lf ) );
       }
