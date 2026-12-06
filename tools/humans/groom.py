@@ -186,7 +186,7 @@ def hairline_elev(a, style):
         # (over the brow a rounded arch, falling away from the middle from
         # the first, so that seen from a little above it is still an arch
         # and not drawn by the perspective into an M)
-        pts = [(0, 0.44), (0.25, 0.42), (0.5, 0.36), (0.9, 0.235), (1.08, 0.14), (1.2, 0.04), (1.3, 0.08), (1.45, 0.17), (1.85, 0.1), (2.05, -0.42), (2.3, -0.67), (2.6, -0.75), (2.9, -0.78), (np.pi, -0.79)]
+        pts = [(0, 0.44), (0.25, 0.412), (0.5, 0.335), (0.9, 0.215), (1.08, 0.135), (1.2, 0.04), (1.3, 0.08), (1.45, 0.17), (1.85, 0.1), (2.05, -0.42), (2.3, -0.67), (2.6, -0.75), (2.9, -0.78), (np.pi, -0.79)]
     else:
         pts = [(0, 0.42), (0.5, 0.37), (0.9, 0.27), (1.15, 0.2), (1.55, 0.16), (1.85, 0.08), (2.05, -0.45), (2.35, -0.83), (2.8, -0.98), (np.pi, -1.0)]
     xs, ys = zip(*pts)
@@ -316,7 +316,9 @@ def combed(skull, key, C, G, flow, lift, N=360, M=48, NT=16):
     shade = (root + (1 - root) * smooth(0.0, 0.035, S)) * (0.9 + 0.1 * ridge[None, :]) * (1 - 0.3 * smooth(0.85, 1.0, t))[:, None]
     if key == 'f':
         # the partings in shadow, the tresses' crowns catching the light
-        shade = shade * (0.52 + 0.48 * tress[None, :] * (0.8 + 0.2 * (0.5 + 0.5 * ridge[None, :])))
+        # (gently: partings deep in shadow striped the hair in close-up,
+        # bright and dark bands across the highlight)
+        shade = shade * (0.74 + 0.26 * tress[None, :] * (0.8 + 0.2 * (0.5 + 0.5 * ridge[None, :])))
     # the roots thin to single hairs over the scalp (which is tinted the
     # hair's colour under them: assets.js scalp)
     # (over a centimetre or two: longest at the nape, where swept-up hair
@@ -327,6 +329,10 @@ def combed(skull, key, C, G, flow, lift, N=360, M=48, NT=16):
     # (at the nape too: a long fade there reads as a ragged fringe of cut
     # ends, not as hair swept up from it)
     ramp = (0.0065 + 0.002 * (1 - front)) * (0.7 + 0.6 * np.append(stagger, stagger[0])[None, :])
+    if key == 'f':
+        # (a lady's hair is drawn up off the brow from a clean line: a long
+        # fade there read as a fringe of comb teeth across the forehead)
+        ramp = ramp * (1 - 0.45 * front)
     # (linear: the engine shows strands from about 0.2 and all of them by
     # 0.9, so the thinning is spread over the whole of the ramp)
     alpha = 0.18 + 0.82 * np.clip(S / ramp, 0, 1)
@@ -343,7 +349,7 @@ def combed(skull, key, C, G, flow, lift, N=360, M=48, NT=16):
         sd = np.asarray(sd, float)
         out = (rt + (1 - rt) * smooth(0.0, 0.035, sd)) * (0.9 + 0.1 * ri)
         if key == 'f':
-            out = out * (0.52 + 0.48 * ti * (0.8 + 0.2 * (0.5 + 0.5 * ri)))
+            out = out * (0.74 + 0.26 * ti * (0.8 + 0.2 * (0.5 + 0.5 * ri)))
         return out
     return ms, under
 
@@ -492,12 +498,15 @@ def sheet_locks(skull, key, flow, lift, m, rs, n, nfly, under=None):
         # tress's parting stands out as a pale stroke with a cut end)
         sl = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))])
         base = under(a, s0 + sl) if under is not None else np.ones(M)
+        dressed = key == 'f'
         if fly:
             w = np.full(M, 0.0011 + 0.0005 * rs.random())
-            shade = base * 1.12
+            shade = base * (1.04 if dressed else 1.12)
         else:
-            w = (0.004 + 0.007 * rs.random()) * (0.15 + 0.85 * np.sin(np.pi * np.clip(tt * 1.1, 0, 1)) ** 0.8)
-            shade = base * (1.0 + 0.14 * rs.random())
+            # (a lady's pomaded hair lies close: her locks narrower and of a
+            # tone with the hair under them, not pale flames licking up it)
+            w = ((0.003 + 0.004 * rs.random()) if dressed else (0.004 + 0.007 * rs.random())) * (0.15 + 0.85 * np.sin(np.pi * np.clip(tt * 1.1, 0, 1)) ** 0.8)
+            shade = base * ((0.96 + 0.08 * rs.random()) if dressed else (1.0 + 0.14 * rs.random()))
         # (it comes out of the hair a few hairs at a time, not as a lock cut
         # square at its root)
         m.ribbon(pts, nrms, w, shade, alpha_tip=0.0 if fly else 0.1, seed=rs.random(), alpha_root=0.3)
@@ -600,7 +609,7 @@ def groom(key):
     sheet.append(roll_tubes(skull, C, ROLLS))
     first = len(sheet.I)
     roll_locks(skull, ROLLS, m, rs)
-    sheet_locks(skull, key, flow, lift, m, rs, 340 if female else 260, 44 if female else 30, under)
+    sheet_locks(skull, key, flow, lift, m, rs, 200 if female else 260, 30 if female else 30, under)
     hairline_fuzz(skull, key, flow, lift, m, rs, 2400 if female else 1800)
 
     if female:

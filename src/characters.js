@@ -1199,14 +1199,26 @@ function gownGeometry(seed) {
         return a;
       },
     });
-    const edge = [];
-    for (let i = 0; i < 96; i++) {
-      const t = (i / 96) * Math.PI * 2;
-      const p = gownPoint(t, neckline(t), seed);
-      const k = 1.03;
-      edge.push(new THREE.Vector3(p.x * k, p.y, p.z * k));
-    }
-    const trim = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(edge, true), 192, 0.0048, 6, true);
+    // the gold lace round the neckline: a flat galloon lying on the bodice
+    // along its edge, the robings' inner edges tucked under it (a round
+    // cord standing off the bodice read in close-up as a bent metal rail
+    // over each shoulder)
+    const trim = (() => {
+      const h = 0.002, Pt = new THREE.Vector3(), Py = new THREE.Vector3();
+      const pts = [], nrm = [];
+      for (let i = 0; i <= 360; i++) {
+        const t = (i / 360) * Math.PI * 2;
+        const y = neckline(t) - 0.0024;
+        const c = gownPoint(t, y, seed);
+        Pt.subVectors(gownPoint(t + h, y, seed), gownPoint(t - h, y, seed));
+        Py.subVectors(gownPoint(t, y + h, seed), gownPoint(t, y - h, seed));
+        const n = new THREE.Vector3().crossVectors(Pt, Py).normalize();
+        if (n.x * c.x + n.z * c.z < 0) n.negate();
+        pts.push(c.addScaledVector(n, 0.0017));
+        nrm.push(n);
+      }
+      return galloonBand(pts, nrm, 0.0078);
+    })();
     // the robings: a ruched band of the trimming down each edge of the
     // opening, gathered into puffs every few centimetres
     const robings = [];
@@ -3982,7 +3994,7 @@ const WIG_LIGHT = 'float gLock = 1.0;\nfloat gFine = 0.5;\n' + THREE.ShaderChunk
     vec3 Hh = normalize( directLight.direction + geometryViewDir );
     // each hair's scales tilt it a little differently: the shift jittered
     // hair by hair, so the highlight breaks into strands along the lock
-    float jit = gLock - 0.55 + 0.6 * ( gFine - 0.5 );
+    float jit = ( gLock - 0.55 + 0.6 * ( gFine - 0.5 ) ) * uWigVar;
     vec3 T1 = normalize( T + geometryNormal * ( 0.12 + 0.3 * jit ) ), T2 = normalize( T - geometryNormal * ( 0.18 + 0.36 * jit ) );
     float t1 = dot( T1, Hh ), t2 = dot( T2, Hh );
     float s1 = pow( max( 0.0, 1.0 - t1 * t1 ), 90.0 );
@@ -3997,7 +4009,7 @@ const WIG_LIGHT = 'float gLock = 1.0;\nfloat gFine = 0.5;\n' + THREE.ShaderChunk
     // the highlight lies on single hairs, not evenly across the lock: the
     // lock's own light and dark tempered, and each hair (finer than the
     // texture holds) brighter or duller than the next
-    float hairs = mix( mix( 1.0, gLock * gLock * 2.2, 0.65 ), 0.9, uWigEven ) * ( 0.2 + 2.4 * gFine * gFine );
+    float hairs = mix( 1.0, mix( mix( 1.0, gLock * gLock * 2.2, 0.65 ), 0.9, uWigEven ) * ( 0.2 + 2.4 * gFine * gFine ), uWigVar );
     reflectedLight.directSpecular += directLight.color * wrap * deep * ( uWigR * s1 * hairs + 0.24 * s2 * material.diffuseColor * 2.0 * ( 0.5 + 0.5 * hairs ) ) * uWigShine;
     // light through a strand and round it: the hair's diffuse goes as the
     // sine of the light's angle to the strand, wrapped
@@ -4023,7 +4035,7 @@ const WIG_LIGHT = 'float gLock = 1.0;\nfloat gFine = 0.5;\n' + THREE.ShaderChunk
     vec3 Lu = normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz );
     vec3 T = normalize( vStrand );
     vec3 Hh = normalize( Lu + geometryViewDir );
-    float jit = gLock - 0.55 + 0.6 * ( gFine - 0.5 );
+    float jit = ( gLock - 0.55 + 0.6 * ( gFine - 0.5 ) ) * uWigVar;
     vec3 T1 = normalize( T + geometryNormal * ( 0.12 + 0.3 * jit ) ), T2 = normalize( T - geometryNormal * ( 0.18 + 0.36 * jit ) );
     float t1 = dot( T1, Hh ), t2 = dot( T2, Hh );
     // (narrow: broad, the band greyed the whole crown, and dark hair
@@ -4036,7 +4048,7 @@ const WIG_LIGHT = 'float gLock = 1.0;\nfloat gFine = 0.5;\n' + THREE.ShaderChunk
     #else
       float deep = 1.0;
     #endif
-    float hairs = mix( mix( 1.0, gLock * gLock * 2.2, 0.65 ), 0.9, uWigEven ) * ( 0.2 + 2.4 * gFine * gFine );
+    float hairs = mix( 1.0, mix( mix( 1.0, gLock * gLock * 2.2, 0.65 ), 0.9, uWigEven ) * ( 0.2 + 2.4 * gFine * gFine ), uWigVar );
     // (lit by candles: the overhead lamp is warm whatever tint the
     // room's ambient takes from the night at the windows, which laid a
     // violet sheen along dark hair)
@@ -4055,7 +4067,7 @@ function wigMaterial(H, color, tex = H.lock) {
   // than a gentleman's, its hairs lying together, the strands' light and
   // dark evened out
   const dressed = H.key === 'f';
-  const even = dressed ? (tex === H.lock ? 0.25 : 0.45) : 0;
+  const even = dressed ? (tex === H.lock ? 0.4 : 0.72) : 0;
   return cached(matCache, 'wig-' + color + (tex === H.lock ? '' : '-shell') + (dressed ? '-f' : ''), () => {
     const c = new THREE.Color(color);
     const mat = new THREE.MeshPhysicalMaterial({
@@ -4074,9 +4086,13 @@ function wigMaterial(H, color, tex = H.lock) {
       shader.uniforms.uWigEven = { value: even };
       shader.uniforms.uWigR = { value: 0.2 + 0.4 * (1 - l) * (1 - l) };
       shader.uniforms.uWigEnv = { value: globalThis.__wigEnv ?? 3.0 };
+      // how far each hair's highlight strays from its neighbours': a little
+      // breaks the shine into strands, much stripes it like straw (a lady's
+      // dressed hair the least)
+      shader.uniforms.uWigVar = { value: globalThis.__wigVar ?? (dressed ? 0.35 : 0.6) };
       shader.vertexShader = 'attribute vec3 strand;\nvarying vec3 vStrand;\n' + shader.vertexShader.replace(
         '#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n  vStrand = normalMatrix * strand;');
-      shader.fragmentShader = 'varying vec3 vStrand;\nuniform float uWigShine;\nuniform float uWigEven;\nuniform float uWigR;\nuniform float uWigEnv;\n' + shader.fragmentShader
+      shader.fragmentShader = 'varying vec3 vStrand;\nuniform float uWigShine;\nuniform float uWigEven;\nuniform float uWigR;\nuniform float uWigEnv;\nuniform float uWigVar;\n' + shader.fragmentShader
         .replace('#include <lights_physical_pars_fragment>', WIG_LIGHT)
         .replace('#include <map_fragment>', `#include <map_fragment>
   gLock = sampledDiffuseColor.r;
@@ -5302,7 +5318,7 @@ export function createCharacter(opts = {}) {
     garment = shaded(cloth);
     body.add(new THREE.Mesh(g.fab, garment));
     if (!H) body.add(new THREE.Mesh(g.skin, skinMaterial(o.skin, true)));
-    body.add(new THREE.Mesh(g.trim, o.trim ? fabric(o.trim, 'satin') : m.gold));
+    body.add(new THREE.Mesh(g.trim, o.trim ? fabric(o.trim, 'satin') : galloonMaterial()));
     // the petticoat in a paler silk brocade, and the robings in the trimming
     petticoat = shaded(fabric(o.petticoat || PETTICOATS[Math.floor(seed * 7) % PETTICOATS.length], 'brocade'));
     robing = o.trim ? fabric(o.trim, 'satin') : fabric(new THREE.Color(o.robe).lerp(new THREE.Color(0xc8a868), 0.35).getHex(), 'satin');
