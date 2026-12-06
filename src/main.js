@@ -1394,7 +1394,7 @@ class Game {
         if (o.material !== floor) continue;
         if (!mat) {
           const marble = R.floor === 'marble';
-          mat = boxProjected(floor, env, min, max, at, marble ? 0.75 : 0.6, this.mirror.uniforms, marble ? { gain: 14, blur: 5 } : { gain: 3.5, blur: 12 });
+          mat = boxProjected(floor, env, min, max, at, marble ? 0.75 : 0.6, this.mirror.uniforms, marble ? { gain: 14, blur: 5, grid: 4 } : { gain: 3.5, blur: 12 });
           if (marble) mat.roughness = 1.1; // polished: show the chandeliers
           if (mat.specularIntensity !== undefined) mat.specularIntensity = marble ? 1 : 0.7;
         }

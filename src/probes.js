@@ -4,7 +4,7 @@
 // so a polished floor or a pier mirror shows the chandeliers and columns
 // where they really are rather than at infinity.
 import * as THREE from 'three';
-import { PLANAR_VERT, PLANAR_PARS, PLANAR_FRAG } from './reflect.js';
+import { PLANAR_VERT, PLANAR_PARS, PLANAR_FRAG, PLANAR_SURF, PLANAR_TILT } from './reflect.js';
 
 const chunk = THREE.ShaderChunk.envmap_physical_pars_fragment.replace(
   'reflectVec = transformDirectionByInverseViewMatrix( reflectVec, viewMatrix );',
@@ -21,7 +21,7 @@ const chunk = THREE.ShaderChunk.envmap_physical_pars_fragment.replace(
 // A copy of `material` that reflects `env` (a PMREM texture) projected onto
 // the box [min, max] captured from `at`. With `planar` (a FloorReflection's
 // uniforms), the live mirrored scene takes over wherever it reaches.
-export function boxProjected(material, env, min, max, at, intensity = material.envMapIntensity, planar = null, { gain = 1, blur = 40 } = {}) {
+export function boxProjected(material, env, min, max, at, intensity = material.envMapIntensity, planar = null, { gain = 1, blur = 40, grid = 0 } = {}) {
   const m = material.clone();
   m.envMap = env;
   m.envMapIntensity = intensity;
@@ -30,7 +30,7 @@ export function boxProjected(material, env, min, max, at, intensity = material.e
     uProbeBoxMax: { value: max.clone() },
     uProbePos: { value: at.clone() },
   };
-  if (planar) Object.assign(uniforms, planar, { uReflGain: { value: gain }, uReflBlur: { value: blur } });
+  if (planar) Object.assign(uniforms, planar, { uReflGain: { value: gain }, uReflBlur: { value: blur }, uTileGrid: { value: grid } });
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = 'varying vec3 vProbeWorld;\n' + (planar ? 'uniform mat4 uReflMatrix;\nvarying vec4 vReflCoord;\n' : '') + shader.vertexShader.replace(
@@ -39,7 +39,11 @@ export function boxProjected(material, env, min, max, at, intensity = material.e
     );
     let f = 'varying vec3 vProbeWorld;\nuniform vec3 uProbeBoxMin;\nuniform vec3 uProbeBoxMax;\nuniform vec3 uProbePos;\n' + (planar ? PLANAR_PARS : '')
       + shader.fragmentShader.replace('#include <envmap_physical_pars_fragment>', chunk);
-    if (planar) f = f.replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\n' + PLANAR_FRAG);
+    if (planar) {
+      f = f.replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\n' + PLANAR_FRAG)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + PLANAR_SURF)
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + PLANAR_TILT);
+    }
     shader.fragmentShader = f;
   };
   m.customProgramCacheKey = () => (planar ? 'boxprobe-planar' : 'boxprobe');

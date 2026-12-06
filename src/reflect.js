@@ -124,7 +124,55 @@ export const PLANAR_PARS = /* glsl */ `
   uniform vec2 uReflTexel;
   uniform float uReflGain;
   uniform float uReflBlur;
+  uniform float uTileGrid;
   varying vec4 vReflCoord;
+  float gFloorWear = 0.0, gJoint = 0.0;
+  vec2 gTileTilt = vec2( 0.0 );
+  float fwHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
+  float fwNoise( vec2 p ) {
+    vec2 i = floor( p ), f = fract( p );
+    f = f * f * ( 3.0 - 2.0 * f );
+    return mix( mix( fwHash( i ), fwHash( i + vec2( 1.0, 0.0 ) ), f.x ), mix( fwHash( i + vec2( 0.0, 1.0 ) ), fwHash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
+  }
+  // How far the polish has gone at a point of the floor (metres): hazy
+  // patches a metre or two across where it has dulled, and smears a hand's
+  // breadth long where shoes have scuffed it, swept round as dancers turn.
+  float floorWear( vec2 p ) {
+    float haze = smoothstep( 0.42, 0.8, fwNoise( p * 0.45 ) * 0.65 + fwNoise( p * 1.3 + 4.0 ) * 0.35 );
+    vec2 q = p + vec2( fwNoise( p * 0.7 ), fwNoise( p * 0.7 + 7.0 ) ) * 2.0;
+    float smear = smoothstep( 0.62, 0.9, fwNoise( q * vec2( 3.0, 8.0 ) ) * 0.6 + fwNoise( q * 7.0 ) * 0.4 );
+    return clamp( haze * 0.7 + smear * 0.55, 0.0, 1.0 );
+  }
+`;
+
+// The floor's own surface, once its roughness is read: the uneven polish,
+// and on a tiled floor (uTileGrid squares to a unit of the map's UVs) the
+// joints between the squares, never quite flush, each square a hair out
+// of level with its neighbours.
+export const PLANAR_SURF = /* glsl */ `
+  gFloorWear = floorWear( vProbeWorld.xz );
+  roughnessFactor = roughnessFactor * ( 0.8 + 0.6 * gFloorWear ) + 0.03 * gFloorWear;
+  #ifdef USE_MAP
+  if ( uTileGrid > 0.0 ) {
+    vec2 sq = vMapUv * uTileGrid;
+    vec2 id = floor( sq );
+    gTileTilt = vec2( fwHash( id + 3.1 ), fwHash( id + 17.7 ) ) - 0.5;
+    vec2 dd = abs( fract( sq + 0.5 ) - 0.5 );
+    float dj = min( dd.x, dd.y );
+    // a joint a millimetre or so wide, faded by its share of the pixel
+    // when it is narrower than one
+    float w = 0.0016, px = max( fwidth( dj ), 1e-5 ), hw = max( w, 0.5 * px );
+    gJoint = ( 1.0 - smoothstep( hw - 0.5 * px, hw + 0.5 * px, dj ) ) * min( 1.0, 2.0 * w / px );
+    diffuseColor.rgb *= 1.0 - 0.5 * gJoint;
+    roughnessFactor = mix( roughnessFactor, 0.8, gJoint );
+  }
+  #endif
+`;
+
+export const PLANAR_TILT = /* glsl */ `
+  #ifdef USE_MAP
+  if ( uTileGrid > 0.0 ) normal = normalize( normal + mat3( viewMatrix ) * vec3( gTileTilt.x, 0.0, gTileTilt.y ) * 0.008 );
+  #endif
 `;
 
 // After the probe's radiance is in: replace it with the mirrored scene
@@ -136,13 +184,15 @@ export const PLANAR_FRAG = /* glsl */ `
     // ripple by the relief of the tiles and boards
     vec3 wn = inverseTransformDirection( normal, viewMatrix );
     ruv += wn.xz * 0.06;
+    // each square of a tiled floor throws the room back a little askew
+    ruv += gTileTilt * 0.006;
     float lod = clamp( log2( 1.0 + material.roughness * uReflBlur ), 0.0, 7.0 );
     vec2 o = uReflTexel * exp2( lod ) * 0.7;
     vec4 rc = textureLod( tReflect, ruv + vec2( o.x, o.y * 0.3 ), lod ) + textureLod( tReflect, ruv - vec2( o.x, o.y * 0.3 ), lod )
             + textureLod( tReflect, ruv + vec2( -o.x * 0.3, o.y ), lod ) + textureLod( tReflect, ruv + vec2( o.x * 0.3, -o.y ), lod );
     rc *= 0.25;
     vec2 edge = smoothstep( vec2( 0.0 ), vec2( 0.04 ), ruv ) * ( 1.0 - smoothstep( vec2( 0.96 ), vec2( 1.0 ), ruv ) );
-    float a = clamp( rc.a, 0.0, 1.0 ) * edge.x * edge.y;
+    float a = clamp( rc.a, 0.0, 1.0 ) * edge.x * edge.y * ( 1.0 - gJoint ) * ( 1.0 - 0.2 * gFloorWear );
     // polish: lift the mirror where Fresnel alone would lose it under the
     // diffuse, easing off toward grazing angles where it is strong already
     float nv = saturate( dot( normal, geometryViewDir ) );
