@@ -3844,6 +3844,9 @@ function gloveArmGeometry(L = 0.24) {
         bunch += w.amp * along * arc;
       }
       rad += bunch;
+      // drawn in over the wrist to the hand's own size there, so that the
+      // glove runs on into the hand without a step
+      rad *= 1 - 0.26 * smooth(0.8, 1, t);
       // round below the elbow, wider across than deep at the wrist
       const sq = 1 + 0.2 * smooth(0.35, 1, t);
       return new THREE.Vector3(Math.cos(a) * rad * sq, -t * L, Math.sin(a) * rad / sq);
@@ -3860,6 +3863,44 @@ function gloveMaterial(white) {
     sheenRoughness: 0.6, normalMap: texView('leather_red_02', 'nor', 9), normalScale: new THREE.Vector2(0.7, 0.7),
     roughnessMap: texView('leather_red_02', 'rough', 9), envMapIntensity: 0.3, specularIntensity: 0.6,
   }));
+}
+
+// The same kid on the sculpted hands, with what the hands' own UV layout
+// carries (tools/humans/glove_detail.py): the three points stitched down the
+// back of each hand in silk, a little brighter and smoother than the kid,
+// the leather creased across every knuckle and crinkled at the wrist. Its
+// tangent frame is found as the normal map's is, from how the UVs change
+// across the pixel, so the mirrored left hand needs nothing of its own.
+function gloveHandMaterial(glove) {
+  if (!A.gloveDetail || !A.hands) return glove;
+  return cached(matCache, 'gloveHand-' + glove.uuid, () => {
+    const g = glove.clone();
+    g.onBeforeCompile = (sh) => {
+      sh.uniforms.gloveDetail = { value: A.gloveDetail };
+      sh.vertexShader = 'varying vec2 vGloveUv;\n' + sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n  vGloveUv = uv;');
+      sh.fragmentShader = 'varying vec2 vGloveUv;\nuniform sampler2D gloveDetail;\n' + sh.fragmentShader
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+          vec3 gDet = texture2D( gloveDetail, vGloveUv ).rgb;
+          float gPts = max( 0.0, gDet.b * 2.0 - 1.0 ), gCav = max( 0.0, 1.0 - gDet.b * 2.0 );
+          // the points' silk: smoother than the kid, catching the light
+          roughnessFactor = mix( roughnessFactor, roughnessFactor * 0.55, gPts );
+          diffuseColor.rgb = mix( diffuseColor.rgb, diffuseColor.rgb * 0.8 + 0.035, gPts );
+          diffuseColor.rgb *= 1.0 - 0.4 * gCav;`)
+        .replace('#include <clearcoat_normal_fragment_begin>', `{
+          vec3 gq0 = dFdx( -vViewPosition ), gq1 = dFdy( -vViewPosition );
+          vec2 gs0 = dFdx( vGloveUv ), gs1 = dFdy( vGloveUv );
+          vec3 gq1p = cross( gq1, normal ), gq0p = cross( normal, gq0 );
+          vec3 gT = gq1p * gs0.x + gq0p * gs1.x, gB = gq1p * gs0.y + gq0p * gs1.y;
+          float gdet = max( dot( gT, gT ), dot( gB, gB ) );
+          float gsc = gdet == 0.0 ? 0.0 : faceDirection * inversesqrt( gdet );
+          vec3 gN = vec3( gDet.rg * 2.0 - 1.0, 1.0 );
+          normal = normalize( mat3( gT * gsc, gB * gsc, normal ) * gN );
+        }
+        #include <clearcoat_normal_fragment_begin>`);
+    };
+    g.customProgramCacheKey = () => 'gloveHand';
+    return g;
+  });
 }
 
 // Skirts, cloaks and coat tails that move: a vertex stage spliced into the
@@ -4073,7 +4114,7 @@ export function reachingArms(ch, { white = true, gripping = false, gripSide = 0 
     // (where the elbow is, for those who follow it)
     const elbow = new THREE.Group();
     ch.body.add(elbow);
-    const hand = new THREE.Mesh(handGeometry(gripping || gripSide === s ? 0.85 : 0.5, s), glove);
+    const hand = new THREE.Mesh(handGeometry(gripping || gripSide === s ? 0.85 : 0.5, s), gloveHandMaterial(glove));
     hand.scale.setScalar(gown ? 0.84 : 0.92);
     ch.body.add(hand);
     return { s, shoulder, upper, fore, hand, elbow, L1, L2, wrist: new THREE.Vector3() };
@@ -4790,7 +4831,7 @@ export function createCharacter(opts = {}) {
       lace.position.set(0, -0.24, 0.027);
       elbow.add(lace);
       // palm to the thigh, the thumb forward
-      const hand = new THREE.Mesh(handGeometry(0.45, s), glove);
+      const hand = new THREE.Mesh(handGeometry(0.45, s), gloveHandMaterial(glove));
       hand.position.set(0, -0.27, 0.027);
       hand.rotation.y = s * (A.hands ? 1 : -1) * Math.PI / 2;
       elbow.add(hand);
@@ -4841,7 +4882,7 @@ export function createCharacter(opts = {}) {
         ruffle.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir.clone().add(new THREE.Vector3(0, -0.6, -0.25)).normalize());
         body.add(ruffle);
       }
-      const hand = new THREE.Mesh(handGeometry(0.45, s), glove);
+      const hand = new THREE.Mesh(handGeometry(0.45, s), gloveHandMaterial(glove));
       const wrist = new THREE.Vector3(...pts[5]);
       orientHand(hand, wrist.add(new THREE.Vector3(0, s * 0.004, 0)), new THREE.Vector3(-s * 0.7, -0.35, 0.55), new THREE.Vector3(s * 0.2, 1, 0.5));
       hand.scale.setScalar(0.88);
@@ -4867,7 +4908,7 @@ export function createCharacter(opts = {}) {
         inside.quaternion.copy(lip.quaternion);
         body.add(inside);
       }
-      const hand = new THREE.Mesh(handGeometry(0.45, s), glove);
+      const hand = new THREE.Mesh(handGeometry(0.45, s), gloveHandMaterial(glove));
       orientHand(hand, new THREE.Vector3(s * 0.05, 1.03 + (s > 0 ? 0.012 : 0), 0.25 + (s > 0 ? 0.01 : 0)),
         new THREE.Vector3(-s * 0.85, -0.25, 0.25), new THREE.Vector3(0, 1, s > 0 ? 0.6 : 0.2));
       body.add(hand);

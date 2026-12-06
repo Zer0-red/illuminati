@@ -110,6 +110,10 @@ export async function loadAssets(onProgress = () => {}) {
   // the gloved hands (tools/humans/build_hands.py): one sculpt, two poses
   jobs.push(fetch(`${BASE}humans/hand.bin`).then((r) => r.arrayBuffer()).then((b) => { A.hands = handPoses(b); })
     .catch((e) => console.warn('hands', e)).finally(tick));
+  // the kid gloves' points, creases and crinkles, in the hand's UV layout
+  // (tools/humans/glove_detail.py)
+  jobs.push(texLoader.loadAsync(`${BASE}humans/glove_detail.webp`).then((t) => { t.colorSpace = THREE.NoColorSpace; t.anisotropy = 8; A.gloveDetail = t; })
+    .catch((e) => console.warn('glove detail', e)).finally(tick));
   // the gentleman's legs (tools/humans/build_legs.py): breeches, stockings
   // and shoes over the realistic body, skinned to the leg joints
   jobs.push(fetch(`${BASE}humans/legs.bin`).then((r) => r.arrayBuffer()).then((b) => { A.legs = legsAsset(b); })
@@ -206,6 +210,14 @@ function handPoses(buf) {
       const k = 0.86, m = left ? -k : k;
       for (let i = 0; i < nv; i++) {
         pos[i * 3] = m * P[i * 3]; pos[i * 3 + 1] = k * P[i * 3 + 2]; pos[i * 3 + 2] = -k * P[i * 3 + 1];
+        // the stub of forearm above the wrist narrows into the sleeve or the
+        // glove's arm, so that its cut edge stays inside them however the
+        // wrist bends
+        const yw = pos[i * 3 + 1];
+        if (yw > 0) {
+          const t = Math.min(1, yw / 0.03), f = 1 - 0.3 * t * t * (3 - 2 * t);
+          pos[i * 3] *= f; pos[i * 3 + 2] = (pos[i * 3 + 2] + 0.001) * f - 0.001;
+        }
         nrm[i * 3] = (left ? -1 : 1) * N[i * 3] / 32767; nrm[i * 3 + 1] = N[i * 3 + 2] / 32767; nrm[i * 3 + 2] = -N[i * 3 + 1] / 32767;
         u[i * 2] = uv[i * 2] / 65535; u[i * 2 + 1] = uv[i * 2 + 1] / 65535;
       }
