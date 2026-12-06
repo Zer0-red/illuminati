@@ -322,7 +322,21 @@ def combed(skull, key, C, G, flow, lift, N=360, M=48, NT=16):
     # 0.9, so the thinning is spread over the whole of the ramp)
     alpha = 0.18 + 0.82 * np.clip(S / ramp, 0, 1)
     ms.grid(P, Nn, UV, shade, alpha, T=du)
-    return ms
+
+    def under(a, sd):
+        """The sheet's shade under a lock rooted at azimuth a, sd metres of
+        the comb from the hairline (the locks follow the same flow, so they
+        keep to the tress they started in)."""
+        aa = (np.asarray(a, float) + np.pi) % (2 * np.pi) - np.pi
+        i = int(np.argmin(np.abs(((roots - aa) + np.pi) % (2 * np.pi) - np.pi)))
+        ti = float(tress[i]); ri = float(ridge[i])
+        rt = 0.62 + 0.25 * (max(0.0, -math.cos(roots[i])) if key == 'f' else 0.0)
+        sd = np.asarray(sd, float)
+        out = (rt + (1 - rt) * smooth(0.0, 0.035, sd)) * (0.9 + 0.1 * ri)
+        if key == 'f':
+            out = out * (0.52 + 0.48 * ti * (0.8 + 0.2 * (0.5 + 0.5 * ri)))
+        return out
+    return ms, under
 
 
 def roll_axis(skull, side, e0, a0, a1, R, tz):
@@ -409,7 +423,7 @@ def roll_tubes(skull, C, rolls):
     return ms
 
 
-def sheet_locks(skull, key, flow, lift, m, rs, n, nfly):
+def sheet_locks(skull, key, flow, lift, m, rs, n, nfly, under=None):
     """Locks lying loose over the combed surface. Combed hair is never one
     smooth sheet: locks of a few dozen hairs ride on it at heights of their
     own, part from it and sink back into it, and break its outline; here and
@@ -444,13 +458,20 @@ def sheet_locks(skull, key, flow, lift, m, rs, n, nfly):
             continue
         M = len(pts)
         tt = np.linspace(0, 1, M)
+        # (shaded as the combed hair it lies on, a little lighter for lying
+        # over it: a lock of a light colour laid over the darker roots or a
+        # tress's parting stands out as a pale stroke with a cut end)
+        sl = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))])
+        base = under(a, s0 + sl) if under is not None else np.ones(M)
         if fly:
             w = np.full(M, 0.0011 + 0.0005 * rs.random())
-            shade = np.full(M, 1.0)
+            shade = base * 1.12
         else:
             w = (0.004 + 0.007 * rs.random()) * (0.15 + 0.85 * np.sin(np.pi * np.clip(tt * 1.1, 0, 1)) ** 0.8)
-            shade = np.full(M, 0.86 + 0.22 * rs.random())
-        m.ribbon(pts, nrms, w, shade, alpha_tip=0.0 if fly else 0.1, seed=rs.random())
+            shade = base * (1.0 + 0.14 * rs.random())
+        # (it comes out of the hair a few hairs at a time, not as a lock cut
+        # square at its root)
+        m.ribbon(pts, nrms, w, shade, alpha_tip=0.0 if fly else 0.1, seed=rs.random(), alpha_root=0.3)
 
 
 def hairline_fuzz(skull, key, flow, lift, m, rs, n):
@@ -543,14 +564,14 @@ def groom(key):
         # a man's: a little toupee at the front, then close over the crown
         return base + 0.008 * front ** 3 * math.sin(min(math.pi, s / 0.06 * math.pi))
 
-    sheet = combed(skull, key, C, G, flow, lift)
+    sheet, under = combed(skull, key, C, G, flow, lift)
     # a man's single roll over each ear; a woman's pair of small curls laid
     # one above the other behind the temple and over the ear
     ROLLS = ((-0.13, 1.2, 2.35, 0.0135),) if not female else ((0.1, 1.48, 2.25, 0.0122), (-0.17, 1.64, 2.3, 0.0112))
     sheet.append(roll_tubes(skull, C, ROLLS))
     first = len(sheet.I)
     roll_locks(skull, ROLLS, m, rs)
-    sheet_locks(skull, key, flow, lift, m, rs, 340 if female else 260, 44 if female else 30)
+    sheet_locks(skull, key, flow, lift, m, rs, 340 if female else 260, 44 if female else 30, under)
     hairline_fuzz(skull, key, flow, lift, m, rs, 2400 if female else 1800)
 
     if female:
