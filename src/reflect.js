@@ -197,6 +197,12 @@ export const PLANAR_FRAG = /* glsl */ `
     // diffuse, easing off toward grazing angles where it is strong already
     float nv = saturate( dot( normal, geometryViewDir ) );
     float gain = mix( uReflGain, 1.0, pow( 1.0 - nv, 3.0 ) );
+    // ...and less on the pale squares: under a white marble's own bright
+    // diffuse the true reflection is a faint sheen, and lifted as on the
+    // black it tinted the whole square the colour of the gown above it
+    // (the black squares keep the polish: the depth there is the marble's)
+    float pale = smoothstep( 0.12, 0.5, dot( material.diffuseColor, vec3( 0.2126, 0.7152, 0.0722 ) ) );
+    gain = mix( gain, 1.0 + ( gain - 1.0 ) * 0.22, pale );
     // ...but only the dim: the polish that brings up the room's shadows
     // would turn every white mask and glove into a lamp on the floor
     vec3 refl = rc.rgb / max( rc.a, 1e-3 );
