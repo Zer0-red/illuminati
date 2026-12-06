@@ -3596,10 +3596,12 @@ function laceTexture() {
     x.fillStyle = '#000';
     x.fillRect(0, 0, S, S);
     const wrapX = (fn) => { for (const ox of [-S, 0, S]) { x.save(); x.translate(ox, 0); fn(); x.restore(); } };
-    // the net: three sets of threads at 60 degrees
-    x.strokeStyle = 'rgba(255,255,255,0.8)';
-    x.lineWidth = 1.5;
-    const step = 11;
+    // the net: three sets of threads at 60 degrees, fine as gauze (its
+    // mesh under a millimetre, a veil rather than a fishnet: the mip chain
+    // and alpha to coverage turn it into a thin translucence)
+    x.strokeStyle = 'rgba(255,255,255,0.6)';
+    x.lineWidth = 1.0;
+    const step = 6;
     for (const ang of [0, Math.PI / 3, (2 * Math.PI) / 3]) {
       const dx = Math.cos(ang), dy = Math.sin(ang), nx = -dy, ny = dx;
       for (let k = -80; k <= 80; k++) {
