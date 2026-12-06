@@ -549,6 +549,85 @@ def hairline_fuzz(skull, key, flow, lift, m, rs, n):
         m.ribbon(pts, nrms, w, shade, alpha_tip=0.0, seed=rs.random(), vspan=(v0, v0 + 0.2), alpha_root=0.25)
 
 
+def chignon(skull, G, m, rs):
+    """A lady's chignon: the hair gathered at the crown twisted into a rope of
+    three strands and coiled on itself, each turn riding up on the last,
+    where its end is tucked under; locks of the twist lie a little loose
+    along it. (Locks coiled at random over the crown read as a haystack.)
+    Returns the rope, drawn with the combed-surface texture; the loose locks
+    go into m."""
+    ms = Mesh()
+    up = norm(G)
+    ex = np.array([1.0, 0, 0]); ey = norm(np.cross(up, ex))
+    base = skull.point(G, 0.0105)
+    NZ, NA = 220, 30
+    t = np.linspace(0, 1, NZ)
+    TURNS, R0, R1 = 2.0, 0.031, 0.005
+    phi = 0.5 + t * TURNS * 2 * np.pi
+    rho = R0 - (R0 - R1) * t
+    # the rope thick where it leaves the hair and thinner as it winds in,
+    # rising out of the hair at its start and tucked away at its end
+    rr = 0.0108 * (1 - 0.4 * t) * np.clip(t / 0.07, 0, 1) ** 0.5 * (1 - 0.85 * smooth(0.93, 1.0, t))
+    rr = np.maximum(rr, 4e-4)
+    # (each turn riding up on the one outside it, so the coil stands as a
+    # rounded cone at the crown: laid flat it was lost in the silhouette)
+    h = 0.002 + rr * 0.85 + 0.024 * smooth(0.0, 0.95, t) ** 0.8
+    radial = np.cos(phi)[:, None] * ex + np.sin(phi)[:, None] * ey
+    axis = base + radial * rho[:, None] + up * h[:, None]
+    T = norm(np.gradient(axis, axis=0))
+    n0 = norm(up - T * np.sum(up * T, -1, keepdims=True))
+    b0 = np.cross(T, n0)
+    sl = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(axis, axis=0), axis=1))])
+    # the twist: each strand of the rope turns once round it in some 4 cm
+    tw = np.concatenate([[0], np.cumsum(2 * np.pi / 0.04 * np.diff(sl))])
+    ang = np.linspace(0, 2 * np.pi, NA)
+    A = ang[None, :]
+    ca, sa = np.cos(A)[..., None], np.sin(A)[..., None]
+    ring = ca * n0[:, None] + sa * b0[:, None]
+    around = -sa * n0[:, None] + ca * b0[:, None]
+    # three strands, each rounded, a groove between each and the next
+    ph = A - tw[:, None]
+    strand = 0.5 + 0.5 * np.cos(3 * ph)
+    rad = rr[:, None] * (0.9 + 0.12 * strand)
+    # (pressed a little flat underneath, against the hair it lies on)
+    rad = rad * np.where(np.cos(A) < 0, 1 - 0.25 * np.cos(A) ** 2, 1.0)
+    P = axis[:, None] + ring * rad[..., None]
+    # the hairs follow the strands round the rope
+    k = rr[:, None] * 2 * np.pi / 0.04
+    Tw = norm(T[:, None] + around * k[..., None])
+    Nn = norm(ring - around * (0.12 * rr[:, None] * -3 * np.sin(3 * ph) / np.maximum(rad, 1e-4))[..., None] * 0.5)
+    UV = np.stack([sl[:, None] / 0.06 + 0 * A, 3 * (A - tw[:, None]) / (2 * np.pi)], -1)
+    under = np.clip(-np.cos(A), 0, 1)
+    shade = (0.92 - 0.45 * under) * (0.72 + 0.28 * strand) * (0.6 + 0.4 * smooth(0.0, 0.1, t))[:, None] * (1 - 0.35 * smooth(0.85, 1.0, t))[:, None]
+    ms.grid(P, Nn, UV, shade, np.ones((NZ, NA)), T=Tw)
+    # locks of the twist lying a little loose on it, following its strands
+    for q in range(40):
+        t0 = 0.06 + 0.78 * rs.random()
+        dt = 0.08 + 0.14 * rs.random()
+        M = 40
+        tt = np.clip(t0 + np.linspace(0, dt, M), 0, 0.97)
+        # (each sample a different point of the rope: a repeated one has no
+        # direction along the lock)
+        idx = np.unique(np.clip((tt * (NZ - 1)).round().astype(int), 0, NZ - 1))
+        M = len(idx)
+        a0 = rs.random() * 2 * np.pi
+        aa = a0 + tw[idx] - tw[idx[0]]
+        keep = np.cos(aa) > -0.35
+        if keep.sum() < 8:
+            continue
+        ca2, sa2 = np.cos(aa)[:, None], np.sin(aa)[:, None]
+        rg = ca2 * n0[idx] + sa2 * b0[idx]
+        lift = rr[idx] * (1.02 + 0.05 * rs.random() + 0.04 * np.sin(np.pi * np.linspace(0, 1, M)))
+        pts = axis[idx] + rg * lift[:, None]
+        pts, rg = pts[keep], rg[keep]
+        n = len(pts)
+        w = (0.003 + 0.003 * rs.random()) * (0.4 + 0.6 * np.sin(np.pi * np.linspace(0, 1, n)) ** 0.7)
+        sh = np.full(n, (0.85 + 0.2 * rs.random()) * (0.75 + 0.25 * float(np.clip(np.mean(np.sum(rg * up, -1)), 0, 1))))
+        m.ribbon(pts, rg, w, sh, alpha_tip=0.1, seed=rs.random(), alpha_root=0.2)
+    return ms
+
+
+
 def groom(key):
     P = load_head(key)
     female = key == 'f'
@@ -607,30 +686,14 @@ def groom(key):
     # one above the other behind the temple and over the ear
     ROLLS = ((-0.13, 1.2, 2.35, 0.0135),) if not female else ((0.1, 1.48, 2.25, 0.0122), (-0.17, 1.64, 2.3, 0.0112))
     sheet.append(roll_tubes(skull, C, ROLLS))
+    if female:
+        # (the rope in the combed surface's texture, its loose locks in m)
+        sheet.append(chignon(skull, G, m, rs))
     first = len(sheet.I)
     roll_locks(skull, ROLLS, m, rs)
     sheet_locks(skull, key, flow, lift, m, rs, 200 if female else 260, 30 if female else 30, under)
     hairline_fuzz(skull, key, flow, lift, m, rs, 2400 if female else 1800)
 
-    if female:
-        # the chignon: locks coiled into a bun where they gather
-        g = skull.point(G, 0.012)
-        up = norm(G)
-        ex = np.array([1.0, 0, 0]); ey = norm(np.cross(up, ex))
-        for k in range(120):
-            ph = rs.random() * 2 * np.pi
-            rr = 0.016 + 0.024 * rs.random()
-            turns = 1.4 + rs.random()
-            M = 48
-            tt = np.linspace(0, 1, M)
-            ang = ph + tt * turns * 2 * np.pi
-            rad = rr * (1 - 0.6 * tt)
-            hgt = 0.004 + 0.034 * tt * (0.5 + 0.5 * rs.random()) + 0.012 * np.sin(tt * np.pi)
-            pts = g + (np.cos(ang)[:, None] * ex + np.sin(ang)[:, None] * ey) * rad[:, None] + up * hgt[:, None]
-            nr = norm((np.cos(ang)[:, None] * ex + np.sin(ang)[:, None] * ey) * 0.7 + up * 0.7)
-            w = np.full(M, 0.008 + 0.004 * rs.random())
-            shade = (0.6 + 0.4 * tt) * (0.85 + 0.3 * rs.random())
-            m.ribbon(pts, nr, w, shade, alpha_tip=0.5, seed=rs.random())
     sheet.append(m)
     sheet.write(os.path.join(D, 'hair_' + key + '.bin'), first)
 
