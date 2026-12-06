@@ -3731,14 +3731,16 @@ function humanSkin(H, color, hair = null, coif = false, age = 0) {
     diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.98, 0.83, 0.85 ) * ( 1.0 - 0.18 * lIn ) * ( 1.0 + 0.25 * lLineH ), gLip );
     diffuseColor.rgb *= 1.0 + 0.07 * lBorder * ( 1.0 - gLip );
     // moist: smoother, most of all along the full of the lower lip
-    roughnessFactor = mix( roughnessFactor, mix( 0.3, 0.42, lUp ) - 0.08 * lLineH, gLip );
+    roughnessFactor = mix( roughnessFactor, mix( 0.38, 0.48, lUp ) - 0.08 * lLineH, gLip );
     gSkinThin = max( gSkinThin, 0.55 * gLip );
   }
   #include <emissivemap_fragment>`)
         .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
   #ifdef USE_CLEARCOAT
-    material.clearcoat = mix( material.clearcoat, 0.55, gLip );
-    material.clearcoatRoughness = mix( material.clearcoatRoughness, 0.16, gLip );
+    // (moist, not varnished: a tight wet gleam over the whole lip read as
+    // modern gloss on a rouged mouth)
+    material.clearcoat = mix( material.clearcoat, 0.32, gLip );
+    material.clearcoatRoughness = mix( material.clearcoatRoughness, 0.27, gLip );
   #endif`)
         // the inside of the mouth, in shadow behind the lips (assets.js)
         .replace('#include <opaque_fragment>', 'outgoingLight *= 1.0 - vMouth;\n#include <opaque_fragment>');
@@ -3800,7 +3802,7 @@ function humanSkin(H, color, hair = null, coif = false, age = 0) {
 // across the strands (Kajiya-Kay, from each lock's direction): a white
 // highlight shifted toward the tips and a second, broader one in the colour
 // of the hair, light that has passed through the strand.
-const WIG_LIGHT = 'float gLock = 1.0;\n' + THREE.ShaderChunk.lights_physical_pars_fragment.replace(
+const WIG_LIGHT = 'float gLock = 1.0;\nfloat gFine = 0.5;\n' + THREE.ShaderChunk.lights_physical_pars_fragment.replace(
   'reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F );',
   `reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F ) * 0.75;
   {
@@ -3808,7 +3810,7 @@ const WIG_LIGHT = 'float gLock = 1.0;\n' + THREE.ShaderChunk.lights_physical_par
     vec3 Hh = normalize( directLight.direction + geometryViewDir );
     // each hair's scales tilt it a little differently: the shift jittered
     // hair by hair, so the highlight breaks into strands along the lock
-    float jit = gLock - 0.55;
+    float jit = gLock - 0.55 + 0.6 * ( gFine - 0.5 );
     vec3 T1 = normalize( T + geometryNormal * ( 0.12 + 0.3 * jit ) ), T2 = normalize( T - geometryNormal * ( 0.18 + 0.36 * jit ) );
     float t1 = dot( T1, Hh ), t2 = dot( T2, Hh );
     float s1 = pow( max( 0.0, 1.0 - t1 * t1 ), 90.0 );
@@ -3820,8 +3822,10 @@ const WIG_LIGHT = 'float gLock = 1.0;\n' + THREE.ShaderChunk.lights_physical_par
     #else
       float deep = 1.0;
     #endif
-    // the highlight lies on single hairs, not evenly across the lock
-    float hairs = mix( gLock * gLock * 2.2, 0.9, uWigEven );
+    // the highlight lies on single hairs, not evenly across the lock: the
+    // lock's own light and dark tempered, and each hair (finer than the
+    // texture holds) brighter or duller than the next
+    float hairs = mix( mix( 1.0, gLock * gLock * 2.2, 0.65 ), 0.9, uWigEven ) * ( 0.2 + 2.4 * gFine * gFine );
     reflectedLight.directSpecular += directLight.color * wrap * deep * ( uWigR * s1 * hairs + 0.24 * s2 * material.diffuseColor * 2.0 * ( 0.5 + 0.5 * hairs ) ) * uWigShine;
     // light through a strand and round it: the hair's diffuse goes as the
     // sine of the light's angle to the strand, wrapped
@@ -3847,10 +3851,12 @@ const WIG_LIGHT = 'float gLock = 1.0;\n' + THREE.ShaderChunk.lights_physical_par
     vec3 Lu = normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz );
     vec3 T = normalize( vStrand );
     vec3 Hh = normalize( Lu + geometryViewDir );
-    float jit = gLock - 0.55;
+    float jit = gLock - 0.55 + 0.6 * ( gFine - 0.5 );
     vec3 T1 = normalize( T + geometryNormal * ( 0.12 + 0.3 * jit ) ), T2 = normalize( T - geometryNormal * ( 0.18 + 0.36 * jit ) );
     float t1 = dot( T1, Hh ), t2 = dot( T2, Hh );
-    float s1 = pow( max( 0.0, 1.0 - t1 * t1 ), 70.0 );
+    // (narrow: broad, the band greyed the whole crown, and dark hair
+    // read as grizzled; a tight band, brighter, broken hair by hair)
+    float s1 = 1.5 * pow( max( 0.0, 1.0 - t1 * t1 ), 150.0 );
     float s2 = pow( max( 0.0, 1.0 - t2 * t2 ), 10.0 );
     float wrap = saturate( dot( geometryNormal, Lu ) * 0.5 + 0.5 );
     #ifdef USE_COLOR_ALPHA
@@ -3858,8 +3864,12 @@ const WIG_LIGHT = 'float gLock = 1.0;\n' + THREE.ShaderChunk.lights_physical_par
     #else
       float deep = 1.0;
     #endif
-    float hairs = mix( gLock * gLock * 2.2, 0.9, uWigEven );
-    reflectedLight.indirectSpecular += irradiance * RECIPROCAL_PI * uWigEnv * wrap * deep
+    float hairs = mix( mix( 1.0, gLock * gLock * 2.2, 0.65 ), 0.9, uWigEven ) * ( 0.2 + 2.4 * gFine * gFine );
+    // (lit by candles: the overhead lamp is warm whatever tint the
+    // room's ambient takes from the night at the windows, which laid a
+    // violet sheen along dark hair)
+    vec3 lamp = vec3( dot( irradiance, vec3( 0.3, 0.59, 0.11 ) ) ) * vec3( 1.0, 0.86, 0.68 );
+    reflectedLight.indirectSpecular += lamp * RECIPROCAL_PI * uWigEnv * wrap * deep
       * ( uWigR * s1 * hairs + 0.2 * s2 * material.diffuseColor * 2.0 * ( 0.5 + 0.5 * hairs ) ) * uWigShine;
   }`,
 );
@@ -3898,7 +3908,21 @@ function wigMaterial(H, color, tex = H.lock) {
         .replace('#include <lights_physical_pars_fragment>', WIG_LIGHT)
         .replace('#include <map_fragment>', `#include <map_fragment>
   gLock = sampledDiffuseColor.r;
-  diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.6 ) / max( sampledDiffuseColor.rgb, vec3( 0.05 ) ), uWigEven );`)
+  diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.6 ) / max( sampledDiffuseColor.rgb, vec3( 0.05 ) ), uWigEven );
+  {
+    // single hairs across the lock (v), about two pixels each however
+    // near, so that close to, the strands are hairs and not brush strokes
+    float lf = log2( 1.0 / max( fwidth( vMapUv.y ) * 2.0, 1e-6 ) );
+    for ( int k = 0; k < 2; k ++ ) {
+      float F = exp2( floor( lf ) + float( k ) );
+      float id = floor( vMapUv.y * F + 0.004 * F * sin( vMapUv.x * 7.0 + vMapUv.y * 2.0 ) );
+      vec3 hh = fract( vec3( id * 0.1031, id * 0.1030, id * 0.0973 ) + F * 0.0137 );
+      hh += dot( hh, hh.yzx + 33.33 );
+      hh = fract( ( hh.xxy + hh.yzz ) * hh.zyx );
+      gFine = k == 0 ? hh.x : mix( gFine, hh.x, fract( lf ) );
+    }
+    diffuseColor.rgb *= 0.86 + 0.28 * gFine;
+  }`)
         .replace('#include <color_fragment>', tex === H.lock ? '#include <color_fragment>' : `#include <color_fragment>
   #ifdef USE_COLOR_ALPHA
   {
