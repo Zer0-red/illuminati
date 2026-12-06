@@ -74,6 +74,29 @@ def blur(img, r):
     return out
 
 
+def ear_islands(box, ax, x, cov):
+    """The UV islands that hold the ears: grown through the covered texels
+    from the most lateral texels of the box about each ear."""
+    out = np.zeros(cov.shape, np.float32)
+    for side in (-1, 1):
+        inb = (box > 0.5) & (np.sign(x) == side) & cov
+        if not inb.any():
+            continue
+        seed = inb & (ax >= np.percentile(ax[inb], 97))
+        grown = seed.copy()
+        while True:
+            g = grown.copy()
+            for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (-1, -1), (1, -1), (-1, 1)):
+                g |= np.roll(np.roll(grown, dy, 0), dx, 1)
+            g &= cov
+            if (g == grown).all():
+                break
+            grown = g
+        out = np.maximum(out, grown.astype(np.float32))
+    # (a little soft at the island's edge, where the gutter's filtering reads it)
+    return np.clip(blur(out, 2) * 1.5, 0, 1)
+
+
 def profile(depth, d):
     """Landmarks down the middle of the face, from the frontal depth."""
     col = depth[:, int(round(-d['x0'] / d['step']))]
@@ -160,6 +183,11 @@ def paint(key):
     cheeks = gauss((ax - 0.046) / 0.024, (y + 0.03) / 0.026) * smooth(-0.3, 0.3, N[..., 2] + 0.2)
     nose = gauss(x / 0.014, (y - yN) / 0.016) * front
     ears = smooth(0.062, 0.072, ax) * smooth(-0.055, -0.04, y) * (1 - smooth(0.03, 0.05, y)) * smooth(-0.04, -0.02, z) * (1 - smooth(0.06, 0.08, z))
+    # (the box about each ear takes in the side of the head and the cheek in
+    # front of it as well, which would glow and blush like the ear: only the
+    # ear's own islands of the atlas, grown from the point of each ear, the
+    # texels that stand furthest out from the head)
+    ears *= ear_islands(ears, ax, x, d['cov'].astype(np.float32) > 0.5)
     eyes = gauss((ax - info['eyes'][0][0] * np.sign(info['eyes'][0][0])) / 0.022, (y - info['eyes'][0][1] + 0.004) / 0.016) * front
     chin = gauss(x / 0.02, (y - lm['chin'][0]) / 0.012) * front
     neck = 1 - smooth(-0.13, -0.09, y + 0.3 * np.maximum(0, z - 0.05))
