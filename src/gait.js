@@ -131,7 +131,7 @@ export class Gait {
     body.position.y = w * lerp(lerp(walkBob, runBob, run) * (1 - cr * 0.5), bobM, mw) - cr * 0.13 + this.hipY * (1 - Math.cos(hipLean)) + (1 - w) * (breath * 0.003 - Math.abs(hold) * 0.012);
     body.position.z = -this.hipY * Math.sin(hipLean) + w * mw * surgeM;
     body.position.x = w * lerp(Math.sin(TAU * (p + 0.08)) * -0.022 * (1 - run * 0.6), swayM, mw) + (1 - w) * shift;
-    const lean = w * lerp(0.04, lerp(0.22, 0.12, mw), run);
+    const lean = w * lerp(0.04, lerp(0.22, 0.16, mw), run);
     const rx0 = hipLean + lean + (1 - w) * breath * 0.006;
     const rz0 = w * (1 - mw) * Math.sin(TAU * p) * 0.025 + (1 - w) * shift * -0.4 - this.turn * 0.035 * Math.min(1, v / 2);
     const ry0 = w * (1 - mw) * Math.sin(TAU * p) * lerp(0.05, 0.1, run);
@@ -229,9 +229,11 @@ export class Gait {
       // a little more than it measured (a coat's sleeve is no hindrance to
       // a man in a hurry), the elbow bending more as it comes forward
       const qa = legI >= 0 ? (p + legI * 0.5) % 1 : 0;
-      // (running, the elbows held bent near a right angle, pumping)
+      // (running, the elbows held bent near a right angle, pumping well
+      // forward and back, the upper arm behind the plumb on the whole: one
+      // hand at the chest as the other passes the hip)
       const gA = 1.5 * g;
-      const swM = -cap('armS', qa, gA, 1);
+      const swM = -cap('armS', qa, gA, 1.8) + 0.12 * run;
       const elM = lerp(ELBOW0 + (cyc(WALK.armE, qa) - ELBOW0) * gA, cyc(RUN.armE, qa), run);
       swing = lerp(swing, swM * w, mw);
       arm.rotation.x = swing - cr * 0.42 + (1 - w) * Math.sin(t * 1.35 + i) * 0.015;
