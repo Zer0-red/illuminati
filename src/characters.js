@@ -844,9 +844,72 @@ function gownFit(H) {
     const k = (r + (rb - inset - r) * w) / r;
     pos.setXYZ(i, x * k, y, z * k);
   }
+  chestRelief(g);
   g.computeBoundingSphere();
   H.gownFit = g;
   return g;
+}
+
+// What a low neckline bares, which the sculpt left smooth as a shop
+// dummy's: the collarbones running out from the throat to the points of
+// the shoulders, rising a little and bowed, their heads either side of the
+// notch at the base of the throat; the hollows above them (deep, behind,
+// toward the neck) and the shallower ones below; the two cords of the neck
+// climbing from the notch toward the ears; and the faint line of the
+// breastbone. A displacement along the normal, in metres in the figure,
+// with the normals and tangents carried by its Jacobian, as agedFace.
+function chestRelief(g) {
+  const g2 = (u, v) => Math.exp(-(u * u + v * v));
+  const D = (x, y, z, n, out) => {
+    const front = smooth(0.0, 0.35, n.z) * smooth(-0.02, 0.03, z);
+    if (front <= 0) return out.set(0, 0, 0);
+    const ax = Math.abs(x);
+    let dn = 0;
+    // the notch, and the heads of the collarbones either side of it
+    dn -= 0.0045 * g2(x / 0.013, (y - 1.452) / 0.011);
+    dn += 0.0024 * g2((ax - 0.024) / 0.009, (y - 1.449) / 0.007);
+    // the collarbone, the hollow above it and the one below
+    const s = (ax - 0.02) / 0.14;
+    const dv = y - (1.451 + 0.012 * s + 0.004 * Math.sin(Math.PI * Math.min(1, Math.max(0, s))));
+    dn += 0.0026 * Math.exp(-((dv / 0.0055) ** 2)) * smooth(0.012, 0.03, ax) * (1 - smooth(0.15, 0.18, ax));
+    dn -= 0.0035 * g2((dv - 0.016) / 0.008, (ax - 0.07) / 0.028);
+    dn -= 0.0016 * Math.exp(-(((dv + 0.017) / 0.009) ** 2)) * smooth(0.05, 0.08, ax) * (1 - smooth(0.13, 0.16, ax));
+    // the cords of the neck
+    const sc = (y - 1.455) / 0.075;
+    dn += 0.0022 * Math.exp(-(((ax - (0.021 + 0.028 * sc)) / 0.0075) ** 2)) * smooth(-0.05, 0.15, sc) * (1 - smooth(0.75, 1.0, sc));
+    // the breastbone
+    dn -= 0.0012 * Math.exp(-((x / 0.01) ** 2)) * smooth(1.35, 1.38, y) * (1 - smooth(1.43, 1.45, y));
+    dn *= front;
+    return out.set(n.x * dn, n.y * dn, n.z * dn);
+  };
+  const P = g.attributes.position, N = g.attributes.normal, T = g.attributes.tangent;
+  const n = new THREE.Vector3(), d0 = new THREE.Vector3(), d1 = new THREE.Vector3(), t = new THREE.Vector3();
+  const M = new THREE.Matrix3(), J = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+  const h = 0.0004;
+  for (let i = 0; i < P.count; i++) {
+    const x = P.getX(i), y = P.getY(i), z = P.getZ(i);
+    if (y < 1.33 || y > 1.545 || z < -0.02) continue;
+    n.fromBufferAttribute(N, i).normalize();
+    D(x, y, z, n, d0);
+    if (d0.lengthSq() < 1e-14) continue;
+    for (let a = 0; a < 3; a++) {
+      const o = [0, 0, 0];
+      o[a] = h;
+      D(x + o[0], y + o[1], z + o[2], n, d1);
+      const px = d1.x, py = d1.y, pz = d1.z;
+      D(x - o[0], y - o[1], z - o[2], n, d1);
+      J[a] = (px - d1.x) / (2 * h); J[3 + a] = (py - d1.y) / (2 * h); J[6 + a] = (pz - d1.z) / (2 * h);
+    }
+    M.set(1 + J[0], J[1], J[2], J[3], 1 + J[4], J[5], J[6], J[7], 1 + J[8]);
+    P.setXYZ(i, x + d0.x, y + d0.y, z + d0.z);
+    if (T) {
+      t.set(T.getX(i), T.getY(i), T.getZ(i)).applyMatrix3(M).normalize();
+      T.setXYZ(i, t.x, t.y, t.z);
+    }
+    M.invert().transpose();
+    n.applyMatrix3(M).normalize();
+    N.setXYZ(i, n.x, n.y, n.z);
+  }
 }
 
 // An old face in the flesh: what seventy years do to the sculpt, as a
