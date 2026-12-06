@@ -3078,7 +3078,7 @@ function fabric(color, kind = 'velvet') {
       color: c.clone().multiplyScalar(map ? (wool ? 2.6 : 1.25) : 1),
       map,
       normalMap,
-      roughness: kind === 'satin' ? 0.22 : brocade ? 1 : kind === 'wool' ? 0.8 : 0.84,
+      roughness: kind === 'satin' ? 0.25 : brocade ? 1 : kind === 'wool' ? 0.8 : 0.84,
       // (velvet's pile hides the weave's own gloss: its light is in the sheen)
       specularIntensity: kind === 'velvet' ? 0.35 : 1,
       // wool is matte: a faint, broad sheen; velvet and satin a strong rim
@@ -3087,7 +3087,7 @@ function fabric(color, kind = 'velvet') {
       sheen: kind === 'wool' ? 0.7 : kind === 'satin' ? 0.3 : 1,
       sheenColor: wool ? c.clone().lerp(new THREE.Color(0x77727c), 0.4) : sheen,
       sheenRoughness: kind === 'satin' ? 0.5 : kind === 'wool' ? 0.85 : 0.32,
-      envMapIntensity: kind === 'satin' ? 0.6 : kind === 'wool' ? 0.3 : 0.45,
+      envMapIntensity: kind === 'satin' ? 0.8 : kind === 'wool' ? 0.3 : 0.45,
     });
     // silk: its long floats throw a highlight drawn out along the threads
     // (satin's floats are long and its face near a mirror: the light lies on
@@ -3131,7 +3131,8 @@ function fabric(color, kind = 'velvet') {
             uniform vec2 uCrease;
             uniform sampler2D uCreaseMap;`)
           .replace('#include <normal_fragment_maps>', CREASE_CHUNK)
-          .replace('#include <roughnessmap_fragment>', SPECULAR_AA);
+          .replace('#include <roughnessmap_fragment>', SPECULAR_AA)
+          .replace('#include <lights_fragment_maps>', SILK_IBL);
         if (kind === 'velvet') {
           sh.vertexShader = sh.vertexShader
             .replace('#include <common>', '#include <common>\nvarying vec3 vCrushP;')
@@ -3197,6 +3198,15 @@ const SPECULAR_AA = `#include <roughnessmap_fragment>
     float spread = min( 2.0 * 0.25 * ( dot( ndx, ndx ) + dot( ndy, ndy ) ), 0.3 );
     roughnessFactor = sqrt( min( 1.0, roughnessFactor * roughnessFactor + spread ) );
   }`;
+
+// A silk's gloss is a stripe of light drawn out along its floats, but what
+// it mirrors of the room is a blur: no satin shows the balusters of a stair
+// in its folds. The light of the lamps keeps the silk's own roughness; the
+// reflected room is looked up as if from a cloth a good deal rougher.
+const SILK_IBL = THREE.ShaderChunk.lights_fragment_maps.replace(
+  'getIBLAnisotropyRadiance( geometryViewDir, geometryNormal, material.roughness,',
+  'getIBLAnisotropyRadiance( geometryViewDir, geometryNormal, min( 1.0, material.roughness * 1.15 + 0.06 ),',
+);
 
 const CREASE_CHUNK = THREE.ShaderChunk.normal_fragment_maps.replace(
   'mapN.xy *= normalScale;',
@@ -3974,9 +3984,14 @@ function swayMaterial(base, u, band = null) {
           float jf = (1.0 - position.y / uHip) * rows;
           clothD = vatAt(u, jf);
           float r = max(length(position.xz), 0.05);
-          vec3 dA = (vatAt(u + 1.0 / NA, jf) - clothD) / (r * 2.0 * PI / NA);
-          float js = jf < rows - 0.5 ? 1.0 : -1.0;
-          vec3 dV = (clothD - vatAt(u, jf + js)) / (dy * js);
+          // (central differences a whole texel either side: the bake is
+          // filtered linearly, so a one-sided slope is constant over each
+          // texel and jumps at its edges, which faceted the folds into a
+          // twisted rope of light; the slope taken across two texels is
+          // continuous, and the light runs smoothly down each fold)
+          vec3 dA = (vatAt(u + 1.0 / NA, jf) - vatAt(u - 1.0 / NA, jf)) / (r * 4.0 * PI / NA);
+          float j0 = max(jf - 1.0, 0.0), j1 = min(jf + 1.0, rows);
+          vec3 dV = (vatAt(u, j0) - vatAt(u, j1)) / (dy * max(j1 - j0, 1e-3));
           // carried along with the surface: two tangents of the cloth as it
           // lies (in a deep fold its wall faces sideways, not out from the
           // body), each moved by how the stride changes along it
