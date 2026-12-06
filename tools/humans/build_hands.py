@@ -5,6 +5,9 @@
 #
 #   blender -b human_base_meshes_bundle.blend --python build_hands.py -- OUT.bin
 #
+# (the game's hand.bin carries more poses than these two: hand_poses.py
+# re-poses the rig this saves, OUT.npz, kept as hand_rig.npz)
+#
 # The hand's frame here: the wrist at the origin, the fingers along -z, the
 # thumb toward +x, the palm toward +y (a right hand). The game turns it into
 # its own (fingers -y, back of the hand +z) and mirrors it for the left.

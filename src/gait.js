@@ -10,6 +10,7 @@
 // its eyes.
 import * as THREE from 'three';
 import { damp, clamp, wrapAngle } from './util.js';
+import { handShape } from './characters.js';
 import { WALK } from './walkcycle.js';
 import { RUN } from './runcycle.js';
 
@@ -256,6 +257,9 @@ export class Gait {
         u.prevSwing = arm.rotation.x;
         u.wrist = damp(u.wrist || 0, clamp(-vel * 0.07, -0.3, 0.3), 9, dt);
         hand.rotation.x = u.wrist;
+        // the fingers: loosely closed in a run, a little open and ready in a
+        // sneak, curling a touch at each end of the swing
+        handShape(hand, clamp(0.04 + 0.5 * run + 0.12 * w * Math.abs(swing), 0, 1), cr * 0.35);
       }
     });
 

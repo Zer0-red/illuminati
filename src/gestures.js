@@ -2,7 +2,7 @@
 // his chest and walks a gold louis across the knuckles; the other stays
 // under the cloak.
 import * as THREE from 'three';
-import { reachingArms, reachArm } from './characters.js';
+import { reachingArms, reachArm, handShape } from './characters.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 let coinMat = null;
@@ -113,6 +113,10 @@ const HOLD = {
   gown: P(V(0.085, 1.03, 0.2), V(0.8, -0.3, -0.6), V(-0.68, -0.22, 0.68), V(0.7, 0, 0.7)),
   robe: P(V(0.1, 1.06, 0.27), V(0.8, -0.3, -0.6), V(-0.68, -0.22, 0.68), V(0.7, 0, 0.7)),
 };
+// what the fingers do in each of the talking hand's gestures ([closed,
+// open, pinch]; all 0 relaxed): the palm offered open, the edge of the hand
+// half open, the turn out to the side opened wide, the orator's pinch
+const SHAPES = [[0, 0.85, 0], [0.1, 0.4, 0], [0, 1, 0], [0, 0.1, 0.9]];
 const OUT = V(-1, 0, 0);
 const _box = new THREE.Box3();
 const ease = (x) => x * x * (3 - 2 * x);
@@ -129,7 +133,8 @@ export function talkingHands(npc) {
   const clone = (p) => P(p.at.clone(), p.pole.clone(), p.dir.clone(), p.up.clone());
   // the gesture the hand is moving toward, and where it has got to
   const cur = clone(set.talk[0]), out = clone(set.rest[0]);
-  let w = 0, lift = 0, last = null, next = 0, pose = set.talk[0], seed = npc.phase * 7.13;
+  let w = 0, lift = 0, last = null, next = 0, pose = set.talk[0], shape = SHAPES[0], seed = npc.phase * 7.13;
+  const fing = [0, 0, 0];
   const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
   for (let i = 0; i < 2; i++) reachArm(arms[i], set.rest[i].at, set.rest[i].pole, set.rest[i].dir, set.rest[i].up);
   if (goblet) {
@@ -159,12 +164,13 @@ export function talkingHands(npc) {
       lift += ((addressing ? 1 : 0) - lift) * (1 - Math.exp(-dt * 3));
       w += (target - w) * (1 - Math.exp(-dt * (speaking ? 2.2 : 3)));
       if (w < 0.002 && !speaking) {
-        if (w > 0) { w = 0; reachArm(arms[0], set.rest[0].at, set.rest[0].pole, set.rest[0].dir, set.rest[0].up); }
+        if (w > 0) { w = 0; reachArm(arms[0], set.rest[0].at, set.rest[0].pole, set.rest[0].dir, set.rest[0].up); fing.fill(0); handShape(arms[0].hand); }
         return;
       }
       if (t > next) {
         // a new phrase: another gesture, sometimes held a while
-        pose = set.talk[Math.floor(rnd() * set.talk.length)];
+        const pi = Math.floor(rnd() * set.talk.length);
+        pose = set.talk[pi]; shape = SHAPES[pi];
         next = t + 0.8 + rnd() * 1.8;
       }
       const k = 1 - Math.exp(-dt * 4.5);
@@ -181,6 +187,12 @@ export function talkingHands(npc) {
       // the wrist turns over through thumb-up rather than through itself
       out.up.lerpVectors(r.up, cur.up, e).addScaledVector(OUT, Math.sin(Math.PI * e) * 0.9);
       reachArm(arms[0], out.at, out.pole, out.dir, out.up);
+      // the fingers follow the gesture a beat behind the wrist, and never
+      // quite still: they open a little on the stressed word
+      const kf = 1 - Math.exp(-dt * 6);
+      for (let j = 0; j < 3; j++) fing[j] += (shape[j] * e - fing[j]) * kf;
+      const stir = 0.06 * Math.sin(t * 0.9 + npc.phase * 3.1) * e;
+      handShape(arms[0].hand, Math.max(0, fing[0] + stir), Math.min(1, fing[1] + (npc.nod || 0) * 2.5 * e), fing[2]);
     },
   };
 }

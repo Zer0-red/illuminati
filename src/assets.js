@@ -202,33 +202,63 @@ function handPoses(buf) {
   for (let k = 0; k < np; k++) poses.push([take(Float32Array, nv * 3, 4), take(Int16Array, nv * 3, 2)]);
   const uv = take(Uint16Array, nv * 2, 2);
   const idx = take(Uint16Array, ni, 2);
-  return {
-    geometry(pose, left) {
-      const [P, N] = poses[Math.min(pose, np - 1)];
-      const pos = new Float32Array(nv * 3), nrm = new Float32Array(nv * 3), u = new Float32Array(nv * 2);
-      // the sculpt is a large hand; the figures' are a size smaller
-      const k = 0.86, m = left ? -k : k;
-      for (let i = 0; i < nv; i++) {
-        pos[i * 3] = m * P[i * 3]; pos[i * 3 + 1] = k * P[i * 3 + 2]; pos[i * 3 + 2] = -k * P[i * 3 + 1];
-        // the stub of forearm above the wrist narrows into the sleeve or the
-        // glove's arm, so that its cut edge stays inside them however the
-        // wrist bends
-        const yw = pos[i * 3 + 1];
-        if (yw > 0) {
-          const t = Math.min(1, yw / 0.03), f = 1 - 0.3 * t * t * (3 - 2 * t);
-          pos[i * 3] *= f; pos[i * 3 + 2] = (pos[i * 3 + 2] + 0.001) * f - 0.001;
-        }
-        nrm[i * 3] = (left ? -1 : 1) * N[i * 3] / 32767; nrm[i * 3 + 1] = N[i * 3 + 2] / 32767; nrm[i * 3 + 2] = -N[i * 3 + 1] / 32767;
-        u[i * 2] = uv[i * 2] / 65535; u[i * 2 + 1] = uv[i * 2 + 1] / 65535;
+  // one pose into the game's frame, mirrored for a left hand
+  const convert = (pose, left) => {
+    const [P, N] = poses[Math.min(pose, np - 1)];
+    const pos = new Float32Array(nv * 3), nrm = new Float32Array(nv * 3);
+    // the sculpt is a large hand; the figures' are a size smaller
+    const k = 0.86, m = left ? -k : k;
+    for (let i = 0; i < nv; i++) {
+      pos[i * 3] = m * P[i * 3]; pos[i * 3 + 1] = k * P[i * 3 + 2]; pos[i * 3 + 2] = -k * P[i * 3 + 1];
+      // the stub of forearm above the wrist narrows into the sleeve or the
+      // glove's arm, so that its cut edge stays inside them however the
+      // wrist bends
+      const yw = pos[i * 3 + 1];
+      if (yw > 0) {
+        const t = Math.min(1, yw / 0.03), f = 1 - 0.3 * t * t * (3 - 2 * t);
+        pos[i * 3] *= f; pos[i * 3 + 2] = (pos[i * 3 + 2] + 0.001) * f - 0.001;
       }
-      const ix = new Uint16Array(idx);
-      if (left) for (let t = 0; t < ix.length; t += 3) { const a = ix[t + 1]; ix[t + 1] = ix[t + 2]; ix[t + 2] = a; }
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
-      g.setAttribute('uv', new THREE.BufferAttribute(u, 2));
-      g.setIndex(new THREE.BufferAttribute(ix, 1));
+      nrm[i * 3] = (left ? -1 : 1) * N[i * 3] / 32767; nrm[i * 3 + 1] = N[i * 3 + 2] / 32767; nrm[i * 3 + 2] = -N[i * 3 + 1] / 32767;
+    }
+    return [pos, nrm];
+  };
+  const build = (pos, nrm, left) => {
+    const u = new Float32Array(nv * 2);
+    for (let i = 0; i < nv * 2; i++) u[i] = uv[i] / 65535;
+    const ix = new Uint16Array(idx);
+    if (left) for (let t = 0; t < ix.length; t += 3) { const a = ix[t + 1]; ix[t + 1] = ix[t + 2]; ix[t + 2] = a; }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(u, 2));
+    g.setIndex(new THREE.BufferAttribute(ix, 1));
+    return g;
+  };
+  return {
+    poses: np,
+    geometry(pose, left) {
+      const g = build(...convert(pose, left), left);
       g.computeBoundingSphere();
+      return g;
+    },
+    // the relaxed hand, with the other poses (1 closed, 2 open, 3 the
+    // pinch) as morph targets: a hand that moves between them
+    morphGeometry(left) {
+      const [pos, nrm] = convert(0, left);
+      const g = build(pos, nrm, left);
+      const mp = [], mn = [];
+      for (let k = 1; k < np; k++) {
+        const [p, n] = convert(k, left);
+        for (let i = 0; i < p.length; i++) { p[i] -= pos[i]; n[i] -= nrm[i]; }
+        mp.push(new THREE.BufferAttribute(p, 3));
+        mn.push(new THREE.BufferAttribute(n, 3));
+      }
+      g.morphAttributes.position = mp;
+      g.morphAttributes.normal = mn;
+      g.morphTargetsRelative = true;
+      // (bounds wide enough for the open hand's reach)
+      g.computeBoundingSphere();
+      g.boundingSphere.radius *= 1.15;
       return g;
     },
   };

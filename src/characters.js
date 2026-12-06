@@ -1673,6 +1673,22 @@ function handGeometry(curl = 0.45, side = 1) {
   return geo('hand2-' + pose + (side > 0 ? 'L' : 'R'), () => A.hands.geometry(pose, side > 0));
 }
 
+// A hand whose fingers move: the relaxed sculpt with its other poses as
+// morph targets (assets.js morphGeometry), shaped by handShape. Only for
+// hands kept whole (a merged mesh keeps no morphs): the arms that swing,
+// reach and gesture.
+function handRig(side = 1) {
+  if (!A.hands || A.hands.poses < 4) return handGeometry(0.45, side);
+  return geo('handRig' + (side > 0 ? 'L' : 'R'), () => A.hands.morphGeometry(side > 0));
+}
+// how far the fingers close round something, open out flat, and pinch
+// (thumb to forefinger); all 0 is the relaxed hand
+export function handShape(hand, grip = 0, open = 0, pinch = 0) {
+  const m = hand.morphTargetInfluences;
+  if (!m) return;
+  m[0] = grip; m[1] = open; m[2] = pinch;
+}
+
 // The stand-in until the sculpt has loaded: each finger jointed in three
 // phalanges, curling toward the palm (`curl` 0 open .. 1 gripping), the
 // little finger most and the index least, the thumb set across the palm.
@@ -4703,7 +4719,8 @@ export function reachingArms(ch, { white = true, gripping = false, gripSide = 0 
     // (where the elbow is, for those who follow it)
     const elbow = new THREE.Group();
     ch.body.add(elbow);
-    const hand = new THREE.Mesh(handGeometry(gripping || gripSide === s ? 0.85 : 0.5, s), gloveHandMaterial(glove));
+    const hand = new THREE.Mesh(handRig(s), gloveHandMaterial(glove));
+    handShape(hand, gripping || gripSide === s ? 1 : 0);
     hand.scale.setScalar(gown ? 0.84 : 0.92);
     ch.body.add(hand);
     return { s, shoulder, upper, fore, hand, elbow, L1, L2, wrist: new THREE.Vector3() };
@@ -5452,7 +5469,7 @@ export function createCharacter(opts = {}) {
       lace.position.set(0, -0.24, 0.027);
       elbow.add(lace);
       // palm to the thigh, the thumb forward
-      const hand = new THREE.Mesh(handGeometry(0.45, s), gloveHandMaterial(glove));
+      const hand = new THREE.Mesh(handRig(s), gloveHandMaterial(glove));
       hand.position.set(0, -0.27, 0.027);
       hand.rotation.y = s * (A.hands ? 1 : -1) * Math.PI / 2;
       elbow.add(hand);
