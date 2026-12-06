@@ -1395,7 +1395,9 @@ function legMaterials(breeches, m) {
     const knit = silkKnit();
     const rep = (t, n) => { const v = t.clone(); v.repeat.set(n, n); v.needsUpdate = true; return v; };
     const stocking = new THREE.MeshPhysicalMaterial({
-      color: 0xb8ae9c,
+      // white silk: in candlelight a warm cream, but always paler and
+      // brighter than the skin, never mistaken for a bare leg
+      color: 0xd2cbbd,
       map: rep(knit.map, 10),
       normalMap: rep(knit.normal, 10),
       normalScale: new THREE.Vector2(0.45, 0.45),
@@ -3626,7 +3628,15 @@ function hairShellMaterial(color) {
 }
 
 function pearlMaterial() {
-  return cached(matCache, 'pearl', () => new THREE.MeshPhysicalMaterial({ color: 0xf2ece0, roughness: 0.2, clearcoat: 1, sheen: 1, sheenColor: new THREE.Color(0xffd8f0) }));
+  // nacre: a soft lustre under a thin glaze, and the faint rose and green
+  // of its orient where the light runs off it (thin-film iridescence), not
+  // the white glow of a bead lit from inside
+  return cached(matCache, 'pearl', () => new THREE.MeshPhysicalMaterial({
+    // (the body kept bright: dimmed, it reads as a steel ball)
+    color: 0xd9d1c6, roughness: 0.3, clearcoat: 0.7, clearcoatRoughness: 0.08,
+    sheen: 0.25, sheenColor: new THREE.Color(0xf0d4dc), sheenRoughness: 0.4,
+    iridescence: 0.6, iridescenceIOR: 1.45, iridescenceThicknessRange: [260, 420], envMapIntensity: 0.8,
+  }));
 }
 
 // Bobbin lace, drawn as coverage (white on black, read as the alpha): a
@@ -4947,6 +4957,8 @@ export function createCharacter(opts = {}) {
       hand.rotation.y = s * (A.hands ? 1 : -1) * Math.PI / 2;
       elbow.add(hand);
       pivot.userData.elbow = elbow;
+      // (kept whole, so the wrist can bend: gait.js)
+      pivot.userData.hand = hand;
       pivot.rotation.z = s * 0.09;
       body.add(pivot);
       arms.push(pivot);
@@ -5506,7 +5518,7 @@ export function createCharacter(opts = {}) {
   for (const limb of [...arms, ...legs]) {
     const { elbow, knee, ankle, sleeve } = limb.userData;
     bake(limb, new Set([elbow || knee, sleeve].filter(Boolean)));
-    if (elbow) bake(elbow, new Set());
+    if (elbow) bake(elbow, new Set([limb.userData.hand].filter(Boolean)));
     if (knee) {
       bake(knee, new Set([ankle]));
       bake(ankle, new Set());

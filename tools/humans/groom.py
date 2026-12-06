@@ -268,8 +268,7 @@ def combed(skull, key, C, G, flow, lift, N=360, M=48, NT=16):
     H = np.zeros((M, N + 1))
     for i in range(N + 1):
         ai = roots[i % N]
-        front = max(0.0, math.cos(ai))
-        H[:, i] = [lift(S[k, i], front) for k in range(M)]
+        H[:, i] = [lift(S[k, i], math.cos(ai)) for k in range(M)]
         H[:, i] += 0.0011 * ridge[i] * smooth(0.0, 0.04, S[:, i]) * (1 - smooth(0.7, 1.0, t))
     P = skull.point(D, H)
     # normals across the sheet, outward
@@ -285,7 +284,12 @@ def combed(skull, key, C, G, flow, lift, N=360, M=48, NT=16):
     # (darker at the roots, where the scalp shows through and the hair over
     # them shades them: the hair grows out of the skin rather than being
     # laid on it as a cap)
-    shade = (0.62 + 0.38 * smooth(0.0, 0.035, S)) * (0.9 + 0.1 * ridge[None, :]) * (1 - 0.3 * smooth(0.85, 1.0, t))[:, None]
+    # (but at the back of a woman's head, where it is drawn up tight from the
+    # nape, the thin hair over the skin is lit like the rest: a dark root
+    # band there reads as the thick edge of a bob)
+    bk = np.maximum(0, -np.cos(roots[np.arange(N + 1) % N]))[None, :] if key == 'f' else 0.0
+    root = 0.62 + 0.25 * bk
+    shade = (root + (1 - root) * smooth(0.0, 0.035, S)) * (0.9 + 0.1 * ridge[None, :]) * (1 - 0.3 * smooth(0.85, 1.0, t))[:, None]
     # the roots thin to single hairs over the scalp (which is tinted the
     # hair's colour under them: assets.js scalp)
     # (over a centimetre or two: longest at the nape, where swept-up hair
@@ -402,7 +406,7 @@ def sheet_locks(skull, key, flow, lift, m, rs, n, nfly):
         e0 = hairline_elev(a, key) - 0.03 + jag(a) + depth
         d0 = from_angles(np.array(a), np.array(e0))
         s0 = depth * 0.09
-        front = max(0.0, math.cos(a))
+        front = math.cos(a)
         smax = (0.1 + 0.22 * rs.random()) if fly else (0.05 + 0.2 * rs.random())
         rise = (0.0015 + 0.004 * rs.random()) if fly else (0.0005 + 0.0011 * rs.random())
         bulge = 0.0015 * rs.random() if rs.random() < 0.25 else 0.0
@@ -448,9 +452,9 @@ def hairline_fuzz(skull, key, flow, lift, m, rs, n):
         # how far below the sheet's roots it starts, in metres of the comb
         below = max(0.0, (e_h - e0)) * 0.1
 
-        def lf(s, d, L=L, front=front, below=below):
+        def lf(s, d, L=L, cs=math.cos(a), below=below):
             t = min(1.0, s / L)
-            return 0.0002 + max(0.0, lift(max(0.0, s - below), front) - 0.0006) * t * t
+            return 0.0002 + max(0.0, lift(max(0.0, s - below), cs) - 0.0006) * t * t
 
         def fl(p, d, s, L=L):
             return None if s > L else flow(p, d, s)
@@ -497,9 +501,18 @@ def groom(key):
         comb = np.array([0.0, 0.25, -1.0])
         return norm(comb * (1 - w) + v / dist * w)
 
-    def lift(s, front):
+    def lift(s, c):
+        # (c: the cosine of the root's azimuth, 1 at the brow, -1 at the nape)
+        front, back = max(0.0, c), max(0.0, -c)
         # hair that has come further lies over hair rooted where it passes
-        base = 0.0015 + (0.011 if female else 0.0075) * float(smooth(0.0, 0.1, s))
+        if female:
+            # (swept up from the nape the hair is drawn tight and lies flat
+            # on the neck and the back of the skull for its first few
+            # centimetres, thickening only as it nears the chignon: not a
+            # thick edge hanging over the neck like a bob)
+            base = 0.0015 + 0.011 * float(smooth(0.045 * back ** 1.5, 0.1 + 0.03 * back ** 1.5, s))
+        else:
+            base = 0.0015 + 0.0075 * float(smooth(0.0, 0.1, s))
         if female:
             # the pompadour: hair from the front rises over a cushion, from
             # the roots up (not standing off the brow at the hairline)

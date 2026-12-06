@@ -148,6 +148,15 @@ export class Gait {
       arm.position.y = this.armBase[i].y + (1 - w) * breath * 0.0035;
       const elbow = arm.userData.elbow;
       if (elbow) elbow.rotation.x = -(0.18 + w * (0.12 + Math.max(0, -swing) * 0.6) + run * 1.25 + cr * 0.7);
+      // the hand trails the swing at a loose wrist, and catches up as it turns
+      const hand = arm.userData.hand;
+      if (hand) {
+        const u = arm.userData;
+        const vel = u.prevSwing === undefined ? 0 : (arm.rotation.x - u.prevSwing) / Math.max(dt, 1e-3);
+        u.prevSwing = arm.rotation.x;
+        u.wrist = damp(u.wrist || 0, clamp(-vel * 0.07, -0.3, 0.3), 9, dt);
+        hand.rotation.x = u.wrist;
+      }
     });
 
     // the coat's body creased by the arms' swing
