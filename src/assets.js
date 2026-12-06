@@ -174,6 +174,15 @@ function legsAsset(buf) {
   g.setAttribute('skinWeight', new THREE.BufferAttribute(take(Float32Array, nv * 4), 4));
   g.setIndex(new THREE.BufferAttribute(take(Uint32Array, head.indices), 1));
   head.ranges.forEach((r, i) => g.addGroup(r.start, r.count, i));
+  // the breeches were cut over the bare body; under a waistcoat and a coat
+  // whose fronts lie close over the belly they are drawn in, so that their
+  // waistband does not show through the coat as a belt
+  const P = g.attributes.position;
+  for (let i = 0; i < nv; i++) {
+    const y = P.getY(i), z = P.getZ(i);
+    const t = Math.min(1, Math.max(0, (y - 0.86) / 0.14));
+    if (t > 0 && z > 0) P.setZ(i, z * (1 - 0.24 * t * t * (3 - 2 * t)));
+  }
   g.computeVertexNormals();
   g.computeTangents();
   g.computeBoundingSphere();
