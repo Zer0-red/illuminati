@@ -786,6 +786,113 @@ function gownFit(H) {
   return g;
 }
 
+// An old face in the flesh: what seventy years do to the sculpt, as a
+// displacement of its vertices, in metres about the midpoint of the eyes (x
+// across, y up, z forward): the cheeks fallen in under the bone and the
+// temples hollowed; the flesh of the lower face sunk to the jaw in jowls
+// that break its line; the cheek hanging over the fold from the nose; the
+// lips thinned and drawn in, the corners of the mouth turned down; the lids
+// hooded under the brow, bags under the eyes; the tip of the nose lower; the
+// throat slack under the chin. The normals and tangents follow the
+// displacement's gradient (the inverse transpose of its Jacobian), so the
+// normal map still lies on the skin.
+function agedFace(H, base, age) {
+  const key = 'aged' + age + (base === H.geometry ? '' : '-' + base.uuid);
+  if (H[key]) return H[key];
+  const e = H.info.eyes;
+  const E = [0, (e[0][1] + e[1][1]) / 2 + 1.64, (e[0][2] + e[1][2]) / 2 + 0.01];
+  const g2 = (u, v) => Math.exp(-(u * u + v * v));
+  // the nasolabial fold (as the age shader draws it): its distance, lateral
+  // positive, and how far along it
+  const F0 = [0.02, -0.03], F1 = [0.033, -0.074];
+  const fl = Math.hypot(F1[0] - F0[0], F1[1] - F0[1]), fu = [(F1[0] - F0[0]) / fl, (F1[1] - F0[1]) / fl];
+  const D = (x, y, z, n, out) => {
+    const ax = Math.abs(x), sx = x < 0 ? -1 : 1;
+    const front = smooth(-0.1, -0.07, z);
+    if (front <= 0) return out.set(0, 0, 0);
+    let dn = 0, dy = 0, dz = 0;
+    // cheeks fallen in under the cheekbone, temples hollowed
+    dn -= 0.0058 * g2((ax - 0.05) / 0.013, (y + 0.052) / 0.018);
+    dn -= 0.004 * g2((ax - 0.068) / 0.011, (y - 0.022) / 0.017);
+    // the cheek's flesh hanging over the fold
+    const t = (ax - F0[0]) * fu[0] + (y - F0[1]) * fu[1];
+    const sd = (ax - F0[0]) * -fu[1] + (y - F0[1]) * fu[0];
+    const along = smooth(-0.006, 0.006, t) * (1 - smooth(fl - 0.004, fl + 0.012, t));
+    dn += 0.0026 * Math.exp(-(((sd - 0.0065) / 0.0055) ** 2)) * along;
+    // jowls: the lower cheek sunk onto the jaw and over its edge, the chin
+    // between them holding its line
+    const jw = g2((ax - 0.049) / 0.012, (y + 0.104) / 0.014);
+    dy -= 0.0065 * jw; dn += 0.0024 * jw;
+    dy -= 0.0028 * g2((ax - 0.042) / 0.014, (y + 0.07) / 0.02);
+    // lips thinned and drawn in, the red of them rolled under
+    const lip = g2(ax / 0.02, (y + 0.074) / 0.0085) * smooth(0.0, 0.022, z);
+    dz -= 0.003 * lip;
+    dy -= (y + 0.074) * 0.42 * lip;
+    // the corners of the mouth turned down
+    dy -= 0.0024 * g2((ax - 0.026) / 0.008, (y + 0.076) / 0.009);
+    // the lids hooded under the brow, toward the outer corner
+    const hw = g2((ax - 0.044) / 0.012, (y - 0.014) / 0.0045);
+    dy -= 0.0016 * hw; dn += 0.0014 * hw;
+    // bags under the eyes
+    dn += 0.0014 * g2((ax - 0.036) / 0.011, (y + 0.0155) / 0.0035);
+    // the nose's tip a little lower and longer
+    const nw = g2(ax / 0.012, (y + 0.038) / 0.011) * smooth(0.022, 0.04, z);
+    dy -= 0.0016 * nw; dz += 0.0006 * nw;
+    // the throat slack under the chin
+    const sw = g2(ax / 0.032, (y + 0.132) / 0.013);
+    dn += 0.0018 * sw; dy -= 0.0012 * sw;
+    const k = front * age;
+    out.set(n.x * dn * k, (n.y * dn + dy) * k, (n.z * dn + dz) * k);
+    // the lids heavier: turned about the ball's centre, so they slide over it
+    // without cutting in, the upper lid down over the iris, the lower one
+    // sagging from the white (more toward the outer corner)
+    const ex = ax - 0.0344, r3 = Math.hypot(ex, y, z);
+    if (r3 < 0.024 && z > -0.004) {
+      const wl = (1 - smooth(0.015, 0.023, r3)) * (0.75 + 0.25 * smooth(-0.01, 0.012, ex)) * age;
+      const phi = 0.2 * wl * smooth(-0.001, 0.005, y) - 0.09 * wl * smooth(-0.001, -0.005, y) * smooth(-0.012, 0.006, ex);
+      if (phi !== 0) {
+        const c = Math.cos(phi), sn = Math.sin(phi);
+        out.y += y * c - z * sn - y;
+        out.z += y * sn + z * c - z;
+      }
+    }
+    return out;
+  };
+  const g = base.clone();
+  const P = g.attributes.position, N = g.attributes.normal, T = g.attributes.tangent;
+  const n = new THREE.Vector3(), d0 = new THREE.Vector3(), d1 = new THREE.Vector3(), t = new THREE.Vector3();
+  const M = new THREE.Matrix3(), J = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+  const h = 0.0004;
+  for (let i = 0; i < P.count; i++) {
+    const x = P.getX(i), y = P.getY(i) - E[1], z = P.getZ(i) - E[2];
+    if (y < -0.2 || y > 0.08 || z < -0.11) continue;
+    n.fromBufferAttribute(N, i).normalize();
+    D(x, y, z, n, d0);
+    if (d0.lengthSq() < 1e-14) continue;
+    // the Jacobian, by central differences (the normal held)
+    for (let a = 0; a < 3; a++) {
+      const o = [0, 0, 0];
+      o[a] = h;
+      D(x + o[0], y + o[1], z + o[2], n, d1);
+      const px = d1.x, py = d1.y, pz = d1.z;
+      D(x - o[0], y - o[1], z - o[2], n, d1);
+      J[a] = (px - d1.x) / (2 * h); J[3 + a] = (py - d1.y) / (2 * h); J[6 + a] = (pz - d1.z) / (2 * h);
+    }
+    M.set(1 + J[0], J[1], J[2], J[3], 1 + J[4], J[5], J[6], J[7], 1 + J[8]);
+    P.setXYZ(i, P.getX(i) + d0.x, P.getY(i) + d0.y, P.getZ(i) + d0.z);
+    if (T) {
+      t.set(T.getX(i), T.getY(i), T.getZ(i)).applyMatrix3(M).normalize();
+      T.setXYZ(i, t.x, t.y, t.z);
+    }
+    M.invert().transpose();
+    n.applyMatrix3(M).normalize();
+    N.setXYZ(i, n.x, n.y, n.z);
+  }
+  g.computeBoundingSphere();
+  H[key] = g;
+  return g;
+}
+
 // The sculpted neck's outline at height y (in the figure): the radius at
 // each angle about its centre, to fit what is worn round the throat.
 function neckRing(H, y, n = 48) {
@@ -1758,9 +1865,9 @@ function hairGeometry(style) {
 // the skin and back down. An old man's: iron-grey, dark hairs among white,
 // a few long wiry ones. In the head's frame (the sculpt's, less the head's
 // pivot), on the sculpt's own skin.
-function browHairs(H, seed = 7) {
-  return geo('brows-' + H.key + seed, () => {
-    const P = H.geometry.attributes.position, N = H.geometry.attributes.normal;
+function browHairs(H, seed = 7, G = H.geometry) {
+  return geo('brows-' + H.key + seed + '-' + G.uuid, () => {
+    const P = G.attributes.position, N = G.attributes.normal;
     const e = H.info.eyes;
     const em = [(e[0][0] + e[1][0]) / 2, (e[0][1] + e[1][1]) / 2, (e[0][2] + e[1][2]) / 2];
     // the skin about the brows
@@ -3260,7 +3367,16 @@ function humanSkin(H, color, hair = null, coif = false, age = 0) {
     normal = normalize( abs( det ) * normal - sign( det ) * ( dH.x * R1 + dH.y * R2 ) );
     // a Roman's skin, darkened and sallowed by seventy summers, mottled
     float aMot = agNoise( aQ * 90.0 + 3.0 ) * 0.7 + agNoise( aQ * 210.0 ) * 0.3;
-    diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.74, 0.62, 0.52 ), uAge ) * ( 1.0 - 0.09 * smoothstep( 0.5, 0.8, aMot ) * uAge );
+    diffuseColor.rgb = mix( diffuseColor.rgb, vec3( dot( diffuseColor.rgb, vec3( 0.3, 0.55, 0.15 ) ) ), 0.3 * uAge );
+    diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.8, 0.74, 0.66 ), uAge ) * ( 1.0 - 0.12 * smoothstep( 0.5, 0.8, aMot ) * uAge );
+    // liver spots on the temples, the brow and the cheekbones
+    float aSpot = smoothstep( 0.8, 0.9, agNoise( aQ * 130.0 + 11.0 ) * 0.8 + agNoise( aQ * 380.0 + 5.0 ) * 0.2 );
+    aSpot *= smoothstep( 0.045, 0.07, abs( aQ.x ) + max( 0.0, aQ.y - 0.03 ) * 0.9 ) * smoothstep( 0.35, 0.6, agNoise( aQ * 30.0 + 2.0 ) );
+    diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.8, 0.7, 0.6 ), aSpot * 0.6 * uAge );
+    // fine broken veins reddening the nose and the cheeks
+    float aRed = exp( - ( aQ.x * aQ.x / 0.0002 + ( aQ.y + 0.03 ) * ( aQ.y + 0.03 ) / 0.0004 ) ) + 0.7 * exp( - ( ( abs( aQ.x ) - 0.042 ) * ( abs( aQ.x ) - 0.042 ) / 0.00015 + ( aQ.y + 0.03 ) * ( aQ.y + 0.03 ) / 0.0003 ) );
+    aRed *= 0.6 + 0.4 * smoothstep( 0.4, 0.7, agNoise( aQ * 600.0 ) );
+    diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 1.04, 0.84, 0.8 ), min( aRed, 1.0 ) * 0.7 * uAge );
     diffuseColor.rgb *= ( 1.0 - 0.42 * aCav * uAge ) * ( 1.0 - 0.55 * aShade * uAge );
     // the lips: paler, nearer the colour of the skin about them
     float aLip = exp( - ( aQ.x * aQ.x / 0.00045 + ( aQ.y + 0.071 ) * ( aQ.y + 0.071 ) / 0.00006 ) );
@@ -3268,7 +3384,7 @@ function humanSkin(H, color, hair = null, coif = false, age = 0) {
     // iron-grey brows: dark hairs and white
     float aTone = agNoise( vec3( aQ.y * 3200.0 + abs( aQ.x ) * 600.0, abs( aQ.x ) * 160.0, 2.0 ) );
     diffuseColor.rgb = mix( diffuseColor.rgb, mix( vec3( 0.05, 0.045, 0.042 ), vec3( 0.26, 0.25, 0.24 ), smoothstep( 0.55, 0.75, aTone ) ), 0.35 * aBrow * uAge );
-    roughnessFactor = min( 1.0, roughnessFactor + 0.08 * uAge + 0.3 * aBrow );
+    roughnessFactor = min( 1.0, roughnessFactor + 0.15 * uAge + 0.3 * aBrow );
   }
   #include <emissivemap_fragment>`);
       }
@@ -4067,6 +4183,7 @@ function gazeEyes(mesh, base, centres, seed, ch, gz) {
   const U = {
     gazeA: { value: new THREE.Matrix3() }, gazeB: { value: new THREE.Matrix3() },
     eyeA: { value: new THREE.Vector3().fromArray(centres[0]) }, eyeB: { value: new THREE.Vector3().fromArray(centres[1]) },
+    eyeAge: { value: (ch.opts && ch.opts.age) || 0 },
   };
   const mat = base.clone();
   mat.onBeforeCompile = (sh) => {
@@ -4092,7 +4209,7 @@ function gazeEyes(mesh, base, centres, seed, ch, gz) {
         vEyeCam = transpose( gzM ) * ( gzCam - gzC ) / gzR;`)
       .replace('#include <common>', '#include <common>\nvarying float vEyeAO;\nvarying vec3 vEyeP, vEyeCam;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vEyeAO;\nvarying vec3 vEyeP, vEyeCam;')
+      .replace('#include <common>', '#include <common>\nvarying float vEyeAO;\nvarying vec3 vEyeP, vEyeCam;\nuniform float eyeAge;')
       .replace('#include <map_fragment>', `
         vec2 eyeUv = vMapUv;
         vec3 eP = normalize( vEyeP );
@@ -4112,6 +4229,13 @@ function gazeEyes(mesh, base, centres, seed, ch, gz) {
         diffuseColor *= sampledDiffuseColor;
         // the iris in the shade of the cornea's rim, the pupil a deep hole
         diffuseColor.rgb *= mix( 1.0, 0.82, eW * smoothstep( 0.95, 0.885, eP.z ) );
+        // an old eye: the white yellowed and bloodshot toward the corners,
+        // a pale ring of age at the rim of the iris
+        float eOld = ( 1.0 - eW ) * eyeAge;
+        diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.95, 0.85, 0.68 ), eOld );
+        diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 1.0, 0.7, 0.64 ), eOld * smoothstep( 0.25, 0.7, abs( eP.x ) ) * 0.7 );
+        float eArc = smoothstep( 0.86, 0.872, eP.z ) * smoothstep( 0.892, 0.878, eP.z ) * eyeAge;
+        diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.5, 0.52, 0.52 ), eArc * 0.45 );
         diffuseColor.rgb *= vEyeAO;`)
       .replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.rgb *= mix( 1.0, vEyeAO, 0.6 );');
   };
@@ -4787,11 +4911,13 @@ export function createCharacter(opts = {}) {
     jaw = new THREE.Object3D();
     jaw.position.fromArray(JAW_PIVOT);
     head.add(jaw);
-    human = new THREE.SkinnedMesh(o.build === 'gown' ? gownFit(H) : H.geometry, humanSkin(H, o.skin, hooded || veiled ? null : o.hair, hooded, o.age || 0));
+    let hg = o.build === 'gown' ? gownFit(H) : H.geometry;
+    if (o.age) hg = agedFace(H, hg, o.age);
+    human = new THREE.SkinnedMesh(hg, humanSkin(H, o.skin, hooded || veiled ? null : o.hair, hooded, o.age || 0));
     human.castShadow = true;
     body.add(human);
     // an old bare face's brows, hair by hair
-    if (o.age && o.face) head.add(new THREE.Mesh(browHairs(H), browMaterial()));
+    if (o.age && o.face) head.add(new THREE.Mesh(browHairs(H, 7, hg), browMaterial()));
     const [dy, dz, k] = H.key === 'f' ? [-0.004, 0.034, 1.0] : [-0.004, 0.032, 1.0];
     dress.position.set(0, dy, dz);
     dress.scale.setScalar(k);
