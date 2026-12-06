@@ -4756,6 +4756,16 @@ function swayMaterial(base, u, band = null) {
           }
           transformed.xz += off;
           transformed.y += lift;
+          // a cape over a walking figure is not carried level: each step
+          // jolts it, so its hem bobs twice to the stride and flares a
+          // little, and it swings from side to side behind the shoulders
+          if (!skirt && uVatInfo.y > 0.0) {
+            float wb = smoothstep(uBand.x, uBand.y, position.y);
+            float ph = fract(uVatInfo.x) * 6.2832, a = min(uVatInfo.y, 1.5);
+            transformed.x += wb * a * 0.016 * sin(ph - 0.6);
+            transformed.y += wb * wb * a * 0.011 * cos(2.0 * ph);
+            transformed.xz += radial * wb * a * 0.007 * (0.5 + 0.5 * cos(2.0 * ph - 1.2));
+          }
           if (uLag.w > 0.0 && transformed.z > uLag.w) {
             float k = smoothstep(0.0, 0.25, w);
             transformed.z = mix(transformed.z, uLag.w + (transformed.z - uLag.w) * 0.25, k);
