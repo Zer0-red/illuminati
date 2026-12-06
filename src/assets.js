@@ -398,7 +398,7 @@ function mouthInside(g, info, face) {
 // skin; y: 1 everywhere a full mask does not cover (a hood's black coif
 // is worn under it), 0 on the face.
 const HAIRLINE = {
-  f: [[0, 0.44], [0.5, 0.39], [0.9, 0.27], [1.08, 0.14], [1.2, 0.04], [1.3, 0.08], [1.45, 0.17], [1.85, 0.1], [2.05, -0.42], [2.3, -0.72], [2.6, -0.83], [2.9, -0.87], [Math.PI, -0.9]],
+  f: [[0, 0.44], [0.25, 0.42], [0.5, 0.36], [0.9, 0.235], [1.08, 0.14], [1.2, 0.04], [1.3, 0.08], [1.45, 0.17], [1.85, 0.1], [2.05, -0.42], [2.3, -0.72], [2.6, -0.83], [2.9, -0.87], [Math.PI, -0.9]],
   m: [[0, 0.42], [0.5, 0.37], [0.9, 0.27], [1.15, 0.2], [1.55, 0.16], [1.85, 0.08], [2.05, -0.45], [2.35, -0.83], [2.8, -0.98], [Math.PI, -1.0]],
 };
 function hairlineElev(az, key) {
@@ -409,7 +409,8 @@ function hairlineElev(az, key) {
   return pts[pts.length - 1][1];
 }
 // (the hairline's small irregularities, as groom.py's jag)
-function hairJag(a) {
+function hairJag(a, key) {
+  if (key === 'f') return 0.012 * Math.exp(-((a / 0.1) ** 2)) + 0.006 * Math.sin(a * 23 + 0.7) + 0.005 * Math.sin(a * 41 + 2.1) + 0.004 * Math.sin(a * 67);
   return 0.035 * Math.exp(-((a / 0.12) ** 2)) - 0.012 * Math.exp(-(((Math.abs(a) - 0.75) / 0.18) ** 2)) + 0.016 * Math.sin(a * 23 + 0.7) + 0.011 * Math.sin(a * 41 + 2.1) + 0.007 * Math.sin(a * 67);
 }
 function scalp(g, key) {
@@ -421,7 +422,7 @@ function scalp(g, key) {
     // about the skull's centre, as groom.py lays the hair
     const qx = x, qy = y - 0.02, qz = z - 0.035, r = Math.hypot(qx, qy, qz);
     const az = Math.atan2(qx, qz), el = Math.asin(Math.max(-1, Math.min(1, qy / r)));
-    const root = hairlineElev(az, key) - 0.03 + hairJag(az);
+    const root = hairlineElev(az, key) - 0.03 + hairJag(az, key);
     const ear = Math.abs(x) > 0.0855 && y > -0.085 && y < 0.055 && z > -0.04 && z < 0.085;
     // (from just above the roots: at the hairline itself the shell's
     // sparse fine hairs lie over bare skin, and the tint grows in under

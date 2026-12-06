@@ -3919,12 +3919,18 @@ function wigMaterial(H, color, tex = H.lock) {
         hh += dot( hh, hh.yzx + 33.33 );
         hh = fract( ( hh.xxy + hh.yzz ) * hh.zyx );
         // (fewer at the very edge, nearly all of them a few millimetres in;
-        // the line they make wanders over a few centimetres)
-        float st = clamp( hh.x * 0.85 + 0.2 * ( 0.6 * sin( vMapUv.y * 2.3 ) + 0.4 * sin( vMapUv.y * 5.7 + 1.3 ) ), 0.0, 0.95 );
+        // the line they make wavers only a little: a hairline is smooth
+        // seen whole, broken only close to; waves a few centimetres long
+        // drew it into an M over the brow)
+        float st = clamp( hh.x * 0.85 + 0.04 * sin( vMapUv.y * 5.7 + 1.3 ) + 0.05 * sin( vMapUv.y * 19.0 + 0.7 ), 0.0, 0.95 );
         float w = 0.5 * smoothstep( st, st + 0.22, e ) * ( 0.55 + 0.45 * hh.y );
-        float c = step( abs( f ), w ) * step( st, e );
+        // each hair fine and faint where it leaves the skin, not cut off
+        float c = step( abs( f ), w ) * smoothstep( st, st + 0.14, e );
         cov = k == 0 ? c : mix( cov, c, fract( lf ) );
       }
+      // and the first few millimetres sparse and fine, so that the skin
+      // shows between them and the edge melts rather than stops
+      cov *= 0.45 + 0.55 * smoothstep( 0.0, 0.55, e );
       float body = diffuseColor.a / max( vColor.a, 0.01 );
       diffuseColor.a = mix( cov, body, smoothstep( 0.7, 0.98, e ) );
     }

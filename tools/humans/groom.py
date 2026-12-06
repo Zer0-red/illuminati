@@ -181,17 +181,24 @@ def hairline_elev(a, style):
     if style == 'f':
         # (an updo's nape: the hairline level with the lobes of the ears,
         # in a shallow curve across the neck, not a point run down it)
-        pts = [(0, 0.44), (0.5, 0.39), (0.9, 0.27), (1.08, 0.14), (1.2, 0.04), (1.3, 0.08), (1.45, 0.17), (1.85, 0.1), (2.05, -0.42), (2.3, -0.72), (2.6, -0.83), (2.9, -0.87), (np.pi, -0.9)]
+        # (over the brow a rounded arch, falling away from the middle from
+        # the first, so that seen from a little above it is still an arch
+        # and not drawn by the perspective into an M)
+        pts = [(0, 0.44), (0.25, 0.42), (0.5, 0.36), (0.9, 0.235), (1.08, 0.14), (1.2, 0.04), (1.3, 0.08), (1.45, 0.17), (1.85, 0.1), (2.05, -0.42), (2.3, -0.72), (2.6, -0.83), (2.9, -0.87), (np.pi, -0.9)]
     else:
         pts = [(0, 0.42), (0.5, 0.37), (0.9, 0.27), (1.15, 0.2), (1.55, 0.16), (1.85, 0.08), (2.05, -0.45), (2.35, -0.83), (2.8, -0.98), (np.pi, -1.0)]
     xs, ys = zip(*pts)
     return np.interp(aa, xs, ys)
 
 
-def jag(a):
+def jag(a, key='m'):
     """The hairline's small irregularities, never a ruled edge (radians):
-    over the brow a soft peak in the middle and a wavering line."""
+    over the brow a soft peak in the middle and a wavering line. (A woman's:
+    the peak slight and the waver fine, her hair dressed up and back from a
+    smooth line; a deep peak with dips beside it read as an M.)"""
     a = np.asarray(a, float)
+    if key == 'f':
+        return 0.012 * np.exp(-(a / 0.1) ** 2) + 0.006 * np.sin(a * 23 + 0.7) + 0.005 * np.sin(a * 41 + 2.1) + 0.004 * np.sin(a * 67)
     peak = 0.035 * np.exp(-(a / 0.12) ** 2) - 0.012 * np.exp(-((np.abs(a) - 0.75) / 0.18) ** 2)
     return peak + 0.016 * np.sin(a * 23 + 0.7) + 0.011 * np.sin(a * 41 + 2.1) + 0.007 * np.sin(a * 67)
 
@@ -237,7 +244,7 @@ def combed(skull, key, C, G, flow, lift, N=360, M=48, NT=16):
     # roots spaced evenly along the hairline itself (it drops steeply behind
     # the ears), not by angle round the head
     af = np.linspace(-np.pi, np.pi, 4001)
-    hp = skull.point(from_angles(af, hairline_elev(af, key) - 0.03 + jag(af)))
+    hp = skull.point(from_angles(af, hairline_elev(af, key) - 0.03 + jag(af, key)))
     al = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(hp, axis=0), axis=1))])
     roots = np.interp((np.arange(N) + 0.5) / N * al[-1], al, af)
     # each column of strands starts a little higher or lower than its
@@ -249,7 +256,7 @@ def combed(skull, key, C, G, flow, lift, N=360, M=48, NT=16):
     lines = []
     for i in range(N):
         ai = roots[i]
-        d0 = from_angles(np.array(ai), np.array(hairline_elev(ai, key) - 0.03 + jag(ai) + 0.02 * (stagger[i] - 0.5)))
+        d0 = from_angles(np.array(ai), np.array(hairline_elev(ai, key) - 0.03 + jag(ai, key) + 0.02 * (stagger[i] - 0.5)))
         pts, dirs, _ = trace(skull, d0, flow, 90, STEP * 0.5, lambda s_, d_: 0.0, 0.0, rs)
         # run the last of the way into the gathering point
         pts = np.vstack([pts, end]); dirs = np.vstack([dirs, G])
@@ -455,7 +462,7 @@ def sheet_locks(skull, key, flow, lift, m, rs, n, nfly, under=None):
         a = (rs.random() * 2 - 1) * np.pi
         # (rooted at the hairline or up to a hand's breadth behind it)
         depth = 0.05 + rs.random() ** 1.2 * 0.5
-        e0 = hairline_elev(a, key) - 0.03 + jag(a) + depth
+        e0 = hairline_elev(a, key) - 0.03 + jag(a, key) + depth
         d0 = from_angles(np.array(a), np.array(e0))
         s0 = depth * 0.09
         front = math.cos(a)
@@ -504,7 +511,7 @@ def hairline_fuzz(skull, key, flow, lift, m, rs, n):
         back = max(0.0, -math.cos(a))
         front = max(0.0, math.cos(a))
         # (the ear: the hair runs above it, nothing grows on it)
-        e_h = hairline_elev(a, key) - 0.03 + jag(a)
+        e_h = hairline_elev(a, key) - 0.03 + jag(a, key)
         e0 = e_h - rs.random() ** 1.5 * (0.035 + 0.02 * back) + 0.01
         d0 = from_angles(np.array(a), np.array(e0))
         L = (0.004 + 0.008 * rs.random()) * (1 + 0.35 * back)
