@@ -988,7 +988,7 @@ function gownGeometry(seed) {
 // shoulder points and falls in a straight line to the collar.
 const COAT = [
   [0.5, 0.33, 0.29], [0.7, 0.27, 0.22], [0.95, 0.19, 0.145], [1.02, 0.182, 0.138], [1.2, 0.196, 0.148],
-  [1.3, 0.206, 0.145], [1.37, 0.206, 0.135], [1.42, 0.182, 0.118], [1.47, 0.132, 0.092], [1.505, 0.084, 0.07], [1.54, 0.062, 0.062],
+  [1.3, 0.206, 0.145], [1.37, 0.208, 0.135], [1.435, 0.192, 0.118], [1.48, 0.138, 0.092], [1.508, 0.093, 0.073], [1.54, 0.062, 0.062],
 ];
 
 // The back of a justaucorps: a centre-back seam down to a vent that opens
@@ -2985,6 +2985,31 @@ function fabric(color, kind = 'velvet') {
             uniform sampler2D uCreaseMap;`)
           .replace('#include <normal_fragment_maps>', CREASE_CHUNK)
           .replace('#include <roughnessmap_fragment>', SPECULAR_AA);
+        if (kind === 'velvet') {
+          // velvet's pile is never all combed one way: crushed in soft
+          // patches a few centimetres across, it catches the light at the
+          // grazing angle in some and swallows it in others, a mottling that
+          // comes and goes as the cloth moves (no plain velvet has one even
+          // sheen); the crushed patches a little paler in the face too
+          sh.fragmentShader = sh.fragmentShader
+            .replace('#include <common>', `#include <common>
+              float vvHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
+              float vvNoise( vec2 p ) {
+                vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f );
+                return mix( mix( vvHash( i ), vvHash( i + vec2( 1.0, 0.0 ) ), f.x ), mix( vvHash( i + vec2( 0.0, 1.0 ) ), vvHash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
+              }`)
+            .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+              {
+                vec2 cu = vNormalMapUv;
+                float crush = vvNoise( cu * 1.5 ) * 0.6 + vvNoise( cu * 3.9 + 7.3 ) * 0.3 + vvNoise( cu * 9.0 + 2.1 ) * 0.1;
+                crush = smoothstep( 0.18, 0.82, crush );
+                #ifdef USE_SHEEN
+                  material.sheenColor *= mix( 0.4, 1.45, crush );
+                  material.sheenRoughness = clamp( material.sheenRoughness + 0.12 * ( 0.5 - crush ), 0.07, 1.0 );
+                #endif
+                material.diffuseColor *= mix( 0.9, 1.08, crush );
+              }`);
+        }
         if (uThread) {
           // the satin of the figure a shade lighter than the ground, the
           // flowers the colour of their silk, shaded as they were woven
@@ -3000,7 +3025,7 @@ function fabric(color, kind = 'velvet') {
               }`);
         }
       };
-      mat.customProgramCacheKey = () => (uThread ? 'crease-brocade' : 'crease');
+      mat.customProgramCacheKey = () => (uThread ? 'crease-brocade' : kind === 'velvet' ? 'crease-velvet' : 'crease');
     }
     mat.name = `${kind}-${c.getHexString()}`;
     return mat;
