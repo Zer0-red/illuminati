@@ -326,22 +326,25 @@ for side, base in ((1, 1), (-1, 4)):
     R, C = np.array(R), np.array(C)
     R = gauss(gauss(R, 1.6, 0), 1.2, 1) + EASE
     C = gauss(C, 2.0, 0)
-    def section(i, scale=1.0, dz=0.0):
-        pts = np.stack([C[i, 0] + np.cos(ang) * R[i] * scale, C[i, 1] + np.sin(ang) * R[i] * scale], 1)
+    def section(i, sx=1.0, sy=1.0, dz=0.0):
+        pts = np.stack([C[i, 0] + np.cos(ang) * R[i] * sx, C[i, 1] + np.sin(ang) * R[i] * sy], 1)
         return pts, zs[i] + dz
     # the heel rounded off behind, the toe in front
+    # (the toe of a gentleman's shoe of the 1760s is rounded but square,
+    # keeping its width almost to the end; the heel is round)
     rings = []
     for k in range(CAP_H, 0, -1):
         th = (k / CAP_H) * (np.pi / 2) * 0.96
-        rings.append((0, np.cos(th), -0.016 * np.sin(th)))
+        rings.append((0, np.cos(th), np.cos(th), -0.016 * np.sin(th)))
     for i in range(NS):
-        rings.append((i, 1.0, 0.0))
+        rings.append((i, 1.0, 1.0, 0.0))
     for k in range(1, CAP_T + 1):
         th = (k / CAP_T) * (np.pi / 2) * 0.96
-        rings.append((NS - 1, np.cos(th), 0.022 * np.sin(th)))
+        rings.append((NS - 1, np.cos(th) ** 0.3, np.cos(th) ** 0.8, 0.017 * np.sin(th)))
     vs = []
-    for i, sc, dz in rings:
-        pts, z = section(i, sc, dz)
+    for i, sx, sy, dz in rings:
+        pts, z = section(i, sx, sy, dz)
+        sc = min(sx, sy)
         # the toe's end lies low, near the floor, not at the middle of the section
         if sc < 1.0:
             pts[:, 1] *= 0.55 + 0.45 * sc
@@ -350,7 +353,7 @@ for side, base in ((1, 1), (-1, 4)):
             ring_v.append(sb.verts.new((x, max(y, 0.0), z)))
         vs.append(ring_v)
     tip_b = sb.verts.new((C[0, 0], C[0, 1] * 0.55, zs[0] - 0.016))
-    tip_f = sb.verts.new((C[-1, 0], C[-1, 1] * 0.55, zs[-1] + 0.022))
+    tip_f = sb.verts.new((C[-1, 0], C[-1, 1] * 0.55, zs[-1] + 0.017))
     for r0, r1 in zip(vs, vs[1:]):
         for a in range(NA):
             b = (a + 1) % NA

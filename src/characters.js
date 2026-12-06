@@ -988,7 +988,7 @@ function gownGeometry(seed) {
 // shoulder points and falls in a straight line to the collar.
 const COAT = [
   [0.5, 0.33, 0.29], [0.7, 0.27, 0.22], [0.95, 0.19, 0.145], [1.02, 0.182, 0.138], [1.2, 0.196, 0.148],
-  [1.3, 0.208, 0.145], [1.38, 0.214, 0.134], [1.43, 0.192, 0.116], [1.48, 0.136, 0.09], [1.515, 0.08, 0.068], [1.54, 0.062, 0.062],
+  [1.3, 0.206, 0.145], [1.37, 0.206, 0.135], [1.42, 0.182, 0.118], [1.47, 0.132, 0.092], [1.505, 0.084, 0.07], [1.54, 0.062, 0.062],
 ];
 
 // The back of a justaucorps: a centre-back seam down to a vent that opens
@@ -1032,7 +1032,7 @@ function coatPleats(ad, y) {
 
 export function coatPoint(theta, y) {
   const { a, b } = profileAt(COAT, y);
-  const sq = smooth(1.12, 1.34, y) * (1 - smooth(1.4, 1.5, y));
+  const sq = smooth(1.12, 1.3, y) * (1 - smooth(1.33, 1.45, y));
   const e = 2 / (2 + sq * 1.4);
   const s = Math.sin(theta), c = Math.cos(theta);
   return [Math.sign(s) * Math.pow(Math.abs(s), e) * a, Math.sign(c) * Math.pow(Math.abs(c), e) * b, s, c];
@@ -1069,7 +1069,18 @@ function coatDisp(d, y) {
   const dragEnv = smooth(1.0, 1.13, y) * (1 - smooth(1.3, 1.4, y)) * smooth(0.12, 0.45, ad) * (1 - smooth(1.15, 1.45, ad));
   const drag = Math.sin((q / 0.052) * Math.PI * 2 + 0.6) * (0.65 + 0.35 * Math.sin((q / 0.11) * Math.PI * 2 + y * 9));
   dr += 0.0026 * drag * dragEnv;
+  // and on the fronts, from under each arm down toward the waist, softer,
+  // fading out before the fronts' turned edges
+  const fd = Math.PI - ad;
+  const qf = fd * 0.17 * 0.8 - (y - 1.22) * 0.55;
+  const frontEnv = smooth(0.98, 1.1, y) * (1 - smooth(1.3, 1.38, y)) * smooth(0.18, 0.4, fd) * (1 - smooth(1.05, 1.35, fd));
+  const fdrag = Math.sin((qf / 0.06) * Math.PI * 2 + 1.7) * (0.6 + 0.4 * Math.sin((qf / 0.13) * Math.PI * 2 + y * 7));
+  dr += 0.0022 * fdrag * frontEnv;
+  // the chest's cloth lying in a soft vertical ripple from the shoulder
+  const rip = Math.sin(fd * 9.0 + 0.8) * smooth(1.05, 1.25, y) * (1 - smooth(1.33, 1.4, y)) * smooth(0.2, 0.35, fd) * (1 - smooth(1.2, 1.4, fd));
+  dr += 0.0016 * rip;
   let ao = pl.ao * (1 - 0.35 * back) * (1 - 0.35 * side) * (1 - 0.45 * ventEdge);
+  ao *= 1 - 0.12 * Math.max(0, -fdrag) * frontEnv;
   // in the fold valleys, under the arms, at the hem and under the collar
   ao *= 1 - 0.18 * skirt * Math.max(0, -fo) * (1 - inPleat);
   ao *= 1 - 0.3 * Math.exp(-(((y - 1.24) / 0.09) ** 2)) * Math.exp(-(((ad - Math.PI / 2) / 0.35) ** 2));
@@ -1740,6 +1751,96 @@ function hairGeometry(style) {
   });
 }
 
+// Brows as hairs, for a bare face: some two hundred short hairs a side, each
+// rooted in the skin of the brow and lying along it as brows grow (the inner
+// ones rising, the rest running out toward the temple, those at the upper
+// and lower edges leaning in onto the line of the brow), lifted a little off
+// the skin and back down. An old man's: iron-grey, dark hairs among white,
+// a few long wiry ones. In the head's frame (the sculpt's, less the head's
+// pivot), on the sculpt's own skin.
+function browHairs(H, seed = 7) {
+  return geo('brows-' + H.key + seed, () => {
+    const P = H.geometry.attributes.position, N = H.geometry.attributes.normal;
+    const e = H.info.eyes;
+    const em = [(e[0][0] + e[1][0]) / 2, (e[0][1] + e[1][1]) / 2, (e[0][2] + e[1][2]) / 2];
+    // the skin about the brows
+    const pts = [];
+    for (let i = 0; i < P.count; i++) {
+      const x = P.getX(i), y = P.getY(i) - 1.64, z = P.getZ(i) - 0.01;
+      if (Math.abs(x - em[0]) < 0.08 && y - em[1] > -0.004 && y - em[1] < 0.05 && z > em[2] - 0.035) pts.push([x, y, z, N.getX(i), N.getY(i), N.getZ(i)]);
+    }
+    // the surface at (x, y): the front-most skin there, its normal
+    const R2 = 0.0032 ** 2;
+    const surf = (x, y) => {
+      let zmax = -1;
+      for (const q of pts) if ((q[0] - x) ** 2 + (q[1] - y) ** 2 < R2) zmax = Math.max(zmax, q[2]);
+      let w = 0, z = 0;
+      const n = new THREE.Vector3();
+      for (const q of pts) {
+        const d2 = (q[0] - x) ** 2 + (q[1] - y) ** 2;
+        if (d2 >= R2 || q[2] < zmax - 0.005) continue;
+        const ww = 1 / (d2 + 2e-7);
+        w += ww; z += q[2] * ww; n.x += q[3] * ww; n.y += q[4] * ww; n.z += q[5] * ww;
+      }
+      return w ? { z: z / w, n: n.normalize() } : { z: zmax, n: new THREE.Vector3(0, 0, 1) };
+    };
+    const rnd = mulberry32(seed * 131 + 9);
+    const pos = [], col = [], idx = [];
+    const SEG = 5;
+    for (const side of [-1, 1]) {
+      for (let k = 0; k < 640; k++) {
+        const bu = rnd();
+        // thick at the inner end, thinning outward
+        if (rnd() > 1 - 0.55 * bu) continue;
+        const bx = 0.012 + bu * 0.046;
+        const by = 0.0175 + 0.0075 * Math.sin(bu * 3.1) - 0.002 * bu;
+        const bw = 0.0055 + (0.0024 - 0.0055) * bu;
+        const off = (rnd() * 2 - 1) * bw * 0.85;
+        const x0 = em[0] + side * bx, y0 = em[1] + by + off;
+        // the lie of the hair across the face: up at the inner end, then out
+        // along the brow, dipping toward its tail; edge hairs lean inward
+        const lat = smooth(0.05, 0.35, bu);
+        let dx = side * (0.25 + 0.75 * lat), dy = 1 - lat * 1.15 - 0.2 * bu - (off / bw) * 0.35 * lat;
+        const dl = Math.hypot(dx, dy);
+        dx /= dl; dy /= dl;
+        let L = (0.0055 + 0.004 * rnd()) * (1 - 0.3 * bu);
+        if (rnd() < 0.04) L *= 1.7;
+        // dark hairs and white
+        const tone = rnd() < 0.3 ? 0.16 + 0.1 * rnd() : 0.03 + 0.03 * rnd();
+        const base = pos.length / 3;
+        const tang = new THREE.Vector3(), sideV = new THREE.Vector3(), pv = new THREE.Vector3();
+        for (let j = 0; j <= SEG; j++) {
+          const t = j / SEG;
+          const x = x0 + dx * L * t, y = y0 + dy * L * t;
+          const S = surf(x, y);
+          const lift = 0.0002 + 0.0005 * Math.sin(Math.PI * Math.min(1, t * 1.1)) * (0.6 + 0.8 * rnd());
+          pv.set(x, y, S.z).addScaledVector(S.n, lift);
+          tang.set(dx, dy, 0);
+          sideV.crossVectors(S.n, tang).normalize();
+          const wdt = 0.00017 * (1 - 0.75 * t);
+          pos.push(pv.x - sideV.x * wdt, pv.y - sideV.y * wdt, pv.z - sideV.z * wdt, pv.x + sideV.x * wdt, pv.y + sideV.y * wdt, pv.z + sideV.z * wdt);
+          const c = tone * (0.75 + 0.25 * t);
+          col.push(c, c * 0.97, c * 0.94, c, c * 0.97, c * 0.94);
+          if (j < SEG) {
+            const a = base + j * 2;
+            idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+          }
+        }
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  });
+}
+
+function browMaterial() {
+  return cached(matCache, 'brows', () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, side: THREE.DoubleSide, envMapIntensity: 0.3 }));
+}
+
 // Rolled side curls over the ears, as worn with a queue.
 // Dressed high, the same rolls ('buckles') lie higher, along the hairline
 // above the ears, and run a little further back.
@@ -2088,7 +2189,7 @@ function maskRibbon(H) {
       let a = 1.0;
       for (let x = 0.088; x < 0.5 && a < Math.PI - 0.01; x += 0.003) {
         let y = hy(a), q;
-        for (let it = 0; it < 2; it++) { q = W.at(sd * x, y + Y, 0.0026, X0); y = hy(q[2]); }
+        for (let it = 0; it < 2; it++) { q = W.at(sd * x, y + Y, 0.0046, X0); y = hy(q[2]); }
         a = q[2];
         pts.push(new THREE.Vector3(q[0], y, q[1]));
       }
@@ -2745,7 +2846,7 @@ function eyeTexture([r0, g0, b0]) {
       else if (th < 30) {
         const t = (th - 8.5) / 21.5; // 0 at the pupil, 1 at the rim
         const f = 0.7 + 0.6 * fib[x] + 0.25 * Math.sin(x * 1.7 + th * 0.4);
-        const collar = 1 + 0.45 * Math.exp(-(((t - 0.28) / 0.1) ** 2));
+        const collar = 1 + 0.3 * Math.exp(-(((t - 0.28) / 0.1) ** 2));
         const rim = 1 - 0.75 * smooth(0.72, 1, t);
         const k = f * collar * rim * (0.85 + 0.3 * t);
         r = r0 * k; g = g0 * k; b = b0 * k;
@@ -3134,7 +3235,7 @@ function humanSkin(H, color, hair = null, coif = false, age = 0) {
     diffuseColor.rgb = mix( diffuseColor.rgb, vec3( dot( diffuseColor.rgb, vec3( 0.3, 0.55, 0.15 ) ) ) * vec3( 0.95, 0.84, 0.78 ), 0.75 * aLip * uAge );
     // iron-grey brows: dark hairs and white
     float aTone = agNoise( vec3( aQ.y * 3200.0 + abs( aQ.x ) * 600.0, abs( aQ.x ) * 160.0, 2.0 ) );
-    diffuseColor.rgb = mix( diffuseColor.rgb, mix( vec3( 0.05, 0.045, 0.042 ), vec3( 0.26, 0.25, 0.24 ), smoothstep( 0.55, 0.75, aTone ) ), 0.9 * aBrow * uAge );
+    diffuseColor.rgb = mix( diffuseColor.rgb, mix( vec3( 0.05, 0.045, 0.042 ), vec3( 0.26, 0.25, 0.24 ), smoothstep( 0.55, 0.75, aTone ) ), 0.35 * aBrow * uAge );
     roughnessFactor = min( 1.0, roughnessFactor + 0.08 * uAge + 0.3 * aBrow );
   }
   #include <emissivemap_fragment>`);
@@ -3158,18 +3259,32 @@ function humanSkin(H, color, hair = null, coif = false, age = 0) {
 // of the hair, light that has passed through the strand.
 const WIG_LIGHT = 'float gLock = 1.0;\n' + THREE.ShaderChunk.lights_physical_pars_fragment.replace(
   'reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F );',
-  `reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F );
+  `reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F ) * 0.75;
   {
     vec3 T = normalize( vStrand );
     vec3 Hh = normalize( directLight.direction + geometryViewDir );
-    vec3 T1 = normalize( T + geometryNormal * 0.12 ), T2 = normalize( T - geometryNormal * 0.18 );
+    // each hair's scales tilt it a little differently: the shift jittered
+    // hair by hair, so the highlight breaks into strands along the lock
+    float jit = gLock - 0.55;
+    vec3 T1 = normalize( T + geometryNormal * ( 0.12 + 0.3 * jit ) ), T2 = normalize( T - geometryNormal * ( 0.18 + 0.36 * jit ) );
     float t1 = dot( T1, Hh ), t2 = dot( T2, Hh );
-    float s1 = pow( max( 0.0, 1.0 - t1 * t1 ), 70.0 );
-    float s2 = pow( max( 0.0, 1.0 - t2 * t2 ), 18.0 );
+    float s1 = pow( max( 0.0, 1.0 - t1 * t1 ), 90.0 );
+    float s2 = pow( max( 0.0, 1.0 - t2 * t2 ), 16.0 );
     float wrap = saturate( dot( geometryNormal, directLight.direction ) * 0.6 + 0.4 );
+    // deep in the hair, under the locks above, the light is half spent
+    #ifdef USE_COLOR_ALPHA
+      float deep = vColor.r * vColor.r;
+    #else
+      float deep = 1.0;
+    #endif
     // the highlight lies on single hairs, not evenly across the lock
     float hairs = gLock * gLock * 2.2;
-    reflectedLight.directSpecular += directLight.color * wrap * ( 0.16 * s1 * hairs + 0.22 * s2 * material.diffuseColor * 2.0 * ( 0.5 + 0.5 * hairs ) ) * uWigShine;
+    reflectedLight.directSpecular += directLight.color * wrap * deep * ( 0.2 * s1 * hairs + 0.24 * s2 * material.diffuseColor * 2.0 * ( 0.5 + 0.5 * hairs ) ) * uWigShine;
+    // light through a strand and round it: the hair's diffuse goes as the
+    // sine of the light's angle to the strand, wrapped
+    float tl = dot( T, directLight.direction );
+    float kd = sqrt( max( 0.0, 1.0 - tl * tl ) ) * saturate( dot( geometryNormal, directLight.direction ) * 0.5 + 0.5 );
+    reflectedLight.directDiffuse += directLight.color * BRDF_Lambert( material.diffuseColor ) * kd * 0.35;
     // and with the light behind the hair, what comes through it: the thin
     // edges of each lock glow in the hair's own colour, a halo round the
     // head against a candle
@@ -3733,30 +3848,25 @@ export function reachingArms(ch, { white = true, gripping = false, gripSide = 0 
   const cloth = fabric(o.robe, gown ? (o.brocade ? 'brocade' : 'satin') : 'velvet');
   const glove = gloveMaterial(gown ? new THREE.Color(o.robe).getHSL({}).l > 0.25 : white);
   return [-1, 1].map((s) => {
-    let upper, fore;
+    const L1 = gown ? 0.27 : 0.3, L2 = gown ? 0.24 : 0.27;
+    const shoulder = gown ? new THREE.Vector3(s * 0.14, 1.36, -0.01) : new THREE.Vector3(s * 0.17, 1.32, 0.07);
+    // two bones, the upper arm at the shoulder and the forearm at the elbow,
+    // set by reachArm; the sleeve is one skinned length of cloth over both,
+    // so it bends at the elbow instead of breaking there
+    const upper = new THREE.Group(), fore = new THREE.Group();
+    upper.position.copy(shoulder);
+    fore.position.copy(shoulder).y -= L1;
+    ch.body.add(upper, fore);
     if (gown) {
-      // a fitted sleeve to the elbow, three tiers of lace, a long glove
-      // (bunched in a few ridges in front, in the crook of the elbow, which
-      // bends forward; drawn taut over its point)
-      upper = new THREE.Mesh(bentSleeveGeometry('reachGownUpper2', [[0, 0.03, 0], [0, -0.13, 0.003], [0, -0.27, 0]], (t, a, rad) => {
-        const crook = Math.pow(Math.max(0, rad.z + 0.05) / 1.05, 1.6) * smooth(0.55, 0.85, t);
-        const ph = t * 55 + 3 * Math.sin(t * 17) + 4.5 * rad.x + 1.2 * rad.x * rad.x;
-        const ridge = (Math.pow(Math.abs(Math.sin(ph)), 0.5) - 0.62) * (0.55 + 0.45 * Math.sin(ph * 0.5 + 1.3));
-        return 0.044 + 0.006 * Math.pow(t, 1.6) + 0.003 * Math.sin(a * 6 + t * 3) * t
-          + crook * (0.003 + 0.0095 * ridge) - 0.002 * Math.max(0, -rad.z) * smooth(0.6, 0.9, t);
-      }, 1, 40, 70), cloth);
-      fore = new THREE.Group();
+      // a long glove under three tiers of lace, gathered at the elbow, each
+      // longer and fuller than the one above, deepest at the back of the arm
       fore.add(new THREE.Mesh(gloveArmGeometry(0.24), glove));
-      // the engageantes: three tiers gathered at the elbow, each longer and
-      // fuller than the one above, deepest at the back of the arm
       for (let k = 0; k < 3; k++) {
         const tier = new THREE.Mesh(ruffleGeometry('engage' + k, { r0: 0.037 + k * 0.002, r1: 0.056 + k * 0.009, h: 0.042 + k * 0.016, folds: 13 + k * 2, amp: 0.13, rep: 5 + k, droop: 0.35, seed: k * 1.9 }), laceMaterial(true));
         tier.position.y = 0.012 - k * 0.012;
         fore.add(tier);
       }
     } else {
-      upper = new THREE.Mesh(sleeveGeometry('reachUpper', [[0, 0.03, 0], [0, -0.15, 0.004], [0, -0.3, 0]], 0.058, 0.06), cloth);
-      fore = new THREE.Mesh(sleeveGeometry('reachFore', [[0, 0.02, 0], [0, -0.13, 0], [0, -0.25, 0]], 0.052, 0.062), cloth);
       // the shirt's lace ruffles falling from the cuff over the glove
       for (let k = 0; k < 2; k++) {
         const ruff = new THREE.Mesh(ruffleGeometry('reachRuffle' + k, { r0: 0.036 + k * 0.004, r1: 0.047 + k * 0.008, h: 0.04 - k * 0.008, folds: 15, amp: 0.1, rep: 4, droop: 0.2, seed: k * 1.3 }), laceMaterial(true));
@@ -3764,14 +3874,70 @@ export function reachingArms(ch, { white = true, gripping = false, gripSide = 0 
         fore.add(ruff);
       }
     }
-    // the bend of the elbow, closing the seam between the two sleeves
-    const elbow = new THREE.Mesh(geo('reachElbow' + (gown ? 'G' : ''), () => new THREE.SphereGeometry(gown ? 0.044 : 0.056, 14, 10)), cloth);
+    const sleeve = new THREE.SkinnedMesh(reachSleeveGeometry(gown, L1), cloth);
+    sleeve.frustumCulled = false;
+    sleeve.receiveShadow = true;
+    upper.add(sleeve);
+    (ch.root || ch.body).updateMatrixWorld(true);
+    sleeve.bind(new THREE.Skeleton([upper, fore]));
+    // (where the elbow is, for those who follow it)
+    const elbow = new THREE.Group();
     ch.body.add(elbow);
     const hand = new THREE.Mesh(handGeometry(gripping || gripSide === s ? 0.85 : 0.5, s), glove);
     hand.scale.setScalar(gown ? 0.84 : 0.92);
-    ch.body.add(upper, fore, hand);
-    const shoulder = gown ? new THREE.Vector3(s * 0.14, 1.36, -0.01) : new THREE.Vector3(s * 0.17, 1.32, 0.07);
-    return { s, shoulder, upper, fore, hand, elbow, L1: gown ? 0.27 : 0.3, L2: gown ? 0.24 : 0.27, wrist: new THREE.Vector3() };
+    ch.body.add(hand);
+    return { s, shoulder, upper, fore, hand, elbow, L1, L2, wrist: new THREE.Vector3() };
+  });
+}
+
+// The sleeve of a reaching arm, in the upper arm's frame (the shoulder at
+// the origin, the arm down -y, the elbow L1 below), skinned to the upper arm
+// and the forearm. A gown's: fitted to the elbow and a little past it, under
+// the lace, bunched in ridges in the crook of the elbow and drawn taut over
+// its point. A robe's: on down the forearm to the cuff, loose and flaring.
+function reachSleeveGeometry(gown, L1) {
+  return geo('reachSleeve' + (gown ? 'G' : 'R'), () => {
+    const NU = 32, NV = gown ? 48 : 64;
+    const y0 = 0.03, y1 = gown ? -(L1 + 0.035) : -(L1 + 0.25);
+    const rad = new THREE.Vector3();
+    const meta = [];
+    const R = (y, a) => {
+      if (gown) {
+        const t = Math.min(1, (y0 - y) / (y0 + L1));
+        const crook = Math.pow(Math.max(0, rad.z + 0.05) / 1.05, 1.6) * smooth(0.55, 0.85, t);
+        const ph = t * 55 + 3 * Math.sin(t * 17) + 4.5 * rad.x + 1.2 * rad.x * rad.x;
+        const ridge = (Math.pow(Math.abs(Math.sin(ph)), 0.5) - 0.62) * (0.55 + 0.45 * Math.sin(ph * 0.5 + 1.3));
+        return 0.044 + 0.006 * Math.pow(t, 1.6) + 0.003 * Math.sin(a * 6 + t * 3) * t
+          + crook * (0.003 + 0.0095 * ridge) - 0.002 * Math.max(0, -rad.z) * smooth(0.6, 0.9, t);
+      }
+      // the upper sleeve full, narrowing a little at the elbow, flaring to the cuff
+      const yu = (y0 - y) / (y0 + L1);
+      const base = y > -L1 ? 0.058 + 0.002 * yu - 0.004 * smooth(0.7, 1, yu)
+        : 0.054 + 0.008 * Math.pow(Math.min(1, (-L1 - y) / 0.25), 1.6);
+      const v = (y0 - y) / (y0 - y1);
+      return base + 0.006 * Math.sin(a * 6 + v * 3) * v;
+    };
+    const g = gridSurface((u, v) => {
+      const a = u * Math.PI * 2;
+      const y = y0 + (y1 - y0) * v;
+      rad.set(Math.cos(a), 0, Math.sin(a));
+      // (the forearm comes a little forward of the upper arm)
+      const z = y < -L1 ? (-L1 - y) * 0.03 : 0;
+      const r = R(y, a);
+      meta.push(y);
+      return new THREE.Vector3(rad.x * r, y, rad.z * r + z);
+    }, NU, NV, { uvScale: [2, 2] });
+    const n = g.attributes.position.count;
+    const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
+    for (let i = 0; i < n; i++) {
+      const w = smooth(-L1 + 0.035, -L1 - 0.025, meta[i]);
+      si.set([0, 1, 0, 0], i * 4);
+      sw.set([1 - w, w, 0, 0], i * 4);
+    }
+    g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
+    g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+    g.computeBoundingSphere();
+    return g;
   });
 }
 
@@ -3885,11 +4051,36 @@ function gazeEyes(mesh, base, centres, seed, ch, gz) {
         // the lids stay put while the ball turns under them: the upper one
         // shades the top of the eye, the corners and the lower rim less so
         vec3 gzN = normalize( transformed - gzC );
-        vEyeAO = ( 1.0 - 0.62 * smoothstep( -0.08, 0.4, gzN.y ) ) * ( 1.0 - 0.4 * smoothstep( 0.3, 0.72, abs( gzN.x ) ) ) * ( 1.0 - 0.25 * smoothstep( 0.12, 0.42, -gzN.y ) );`)
-      .replace('#include <common>', '#include <common>\nvarying float vEyeAO;');
+        vEyeAO = ( 1.0 - 0.62 * smoothstep( -0.08, 0.4, gzN.y ) ) * ( 1.0 - 0.4 * smoothstep( 0.3, 0.72, abs( gzN.x ) ) ) * ( 1.0 - 0.25 * smoothstep( 0.12, 0.42, -gzN.y ) );
+        // the point on the unturned ball, and the camera in the same frame,
+        // in units of the eye's radius
+        float gzR = length( position - gzC );
+        vEyeP = ( position - gzC ) / gzR;
+        vec3 gzCam = ( inverse( modelMatrix ) * vec4( cameraPosition, 1.0 ) ).xyz;
+        vEyeCam = transpose( gzM ) * ( gzCam - gzC ) / gzR;`)
+      .replace('#include <common>', '#include <common>\nvarying float vEyeAO;\nvarying vec3 vEyeP, vEyeCam;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vEyeAO;')
-      .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= vEyeAO;')
+      .replace('#include <common>', '#include <common>\nvarying float vEyeAO;\nvarying vec3 vEyeP, vEyeCam;')
+      .replace('#include <map_fragment>', `
+        vec2 eyeUv = vMapUv;
+        vec3 eP = normalize( vEyeP );
+        float eW = smoothstep( 0.845, 0.885, eP.z );
+        if ( eW > 0.0 ) {
+          vec3 eV = normalize( eP - vEyeCam );
+          vec3 eR = refract( eV, eP, 1.0 / 1.336 );
+          // the iris a plane some 0.6 mm behind the limbus, the cornea's dome over it
+          float eT = ( 0.83 - eP.z ) / min( eR.z, -0.08 );
+          vec3 eQ = eP + eR * eT;
+          float eTh = asin( clamp( length( eQ.xy ), 0.0, 0.999 ) );
+          float ePhi = atan( -eQ.y, -eQ.x ) / 6.2831853;
+          vec2 eQuv = vec2( vMapUv.x + ( fract( ePhi - vMapUv.x + 0.5 ) - 0.5 ), 1.0 - eTh / 3.14159265 );
+          eyeUv = mix( vMapUv, eQuv, eW );
+        }
+        vec4 sampledDiffuseColor = textureGrad( map, eyeUv, dFdx( vMapUv ), dFdy( vMapUv ) );
+        diffuseColor *= sampledDiffuseColor;
+        // the iris in the shade of the cornea's rim, the pupil a deep hole
+        diffuseColor.rgb *= mix( 1.0, 0.82, eW * smoothstep( 0.95, 0.885, eP.z ) );
+        diffuseColor.rgb *= vEyeAO;`)
       .replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.rgb *= mix( 1.0, vEyeAO, 0.6 );');
   };
   mat.customProgramCacheKey = () => 'eyegaze';
@@ -4567,6 +4758,8 @@ export function createCharacter(opts = {}) {
     human = new THREE.SkinnedMesh(o.build === 'gown' ? gownFit(H) : H.geometry, humanSkin(H, o.skin, hooded || veiled ? null : o.hair, hooded, o.age || 0));
     human.castShadow = true;
     body.add(human);
+    // an old bare face's brows, hair by hair
+    if (o.age && o.face) head.add(new THREE.Mesh(browHairs(H), browMaterial()));
     const [dy, dz, k] = H.key === 'f' ? [-0.004, 0.034, 1.0] : [-0.004, 0.032, 1.0];
     dress.position.set(0, dy, dz);
     dress.scale.setScalar(k);
@@ -4728,7 +4921,7 @@ export function createCharacter(opts = {}) {
   if (o.mask !== 'sleeper') {
     const iris = Math.round((seed - 0.4) / 1.7) % IRISES.length;
     eyeMat = cached(matCache, 'eye-' + iris, () => new THREE.MeshPhysicalMaterial({
-      map: eyeTexture(IRISES[iris]), roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 0.8,
+      map: eyeTexture(IRISES[iris]), roughness: 0.4, specularIntensity: 0.3, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 0.6,
     }));
     for (const side of [-1, 1]) {
       // the pole looks forward, so the iris and pupil are caps about it

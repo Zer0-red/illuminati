@@ -378,6 +378,50 @@ def roll_tubes(skull, C, rolls):
     return ms
 
 
+def sheet_locks(skull, key, flow, lift, m, rs, n, nfly):
+    """Locks lying loose over the combed surface. Combed hair is never one
+    smooth sheet: locks of a few dozen hairs ride on it at heights of their
+    own, part from it and sink back into it, and break its outline; here and
+    there a single hair has strayed from its lock. Each starts at the
+    hairline or somewhere behind it and is combed the same way as the hair
+    under it."""
+    for k in range(n + nfly):
+        fly = k >= n
+        a = (rs.random() * 2 - 1) * np.pi
+        # (rooted at the hairline or up to a hand's breadth behind it)
+        depth = 0.05 + rs.random() ** 1.2 * 0.5
+        e0 = hairline_elev(a, key) - 0.03 + jag(a) + depth
+        d0 = from_angles(np.array(a), np.array(e0))
+        s0 = depth * 0.09
+        front = max(0.0, math.cos(a))
+        smax = (0.1 + 0.22 * rs.random()) if fly else (0.05 + 0.2 * rs.random())
+        rise = (0.0015 + 0.004 * rs.random()) if fly else (0.0005 + 0.0011 * rs.random())
+        bulge = 0.0015 * rs.random() if rs.random() < 0.25 else 0.0
+
+        # (both its ends sunk a millimetre into the combed hair: a lock
+        # comes out of the hair and goes back into it, it is not laid on)
+        def lf(s, d, s0=s0, front=front, smax=smax, rise=rise, bulge=bulge):
+            t = min(1.0, s / smax)
+            env = max(0.0, math.sin(math.pi * min(1.0, t * 1.1)))
+            return lift(s0 + s, front) - 0.0012 + (rise + 0.0012) * env ** 0.7 + bulge * env
+
+        def fl(p, d, s, smax=smax):
+            return None if s > smax else flow(p, d, s)
+
+        pts, nrms, _ = trace(skull, d0, fl, 70, STEP * 0.45, lf, 0.5 if fly else 0.3, rs)
+        if len(pts) < 6:
+            continue
+        M = len(pts)
+        tt = np.linspace(0, 1, M)
+        if fly:
+            w = np.full(M, 0.0011 + 0.0005 * rs.random())
+            shade = np.full(M, 1.0)
+        else:
+            w = (0.004 + 0.007 * rs.random()) * (0.15 + 0.85 * np.sin(np.pi * np.clip(tt * 1.1, 0, 1)) ** 0.8)
+            shade = np.full(M, 0.86 + 0.22 * rs.random())
+        m.ribbon(pts, nrms, w, shade, alpha_tip=0.0 if fly else 0.1, seed=rs.random())
+
+
 def groom(key):
     P = load_head(key)
     female = key == 'f'
@@ -427,6 +471,7 @@ def groom(key):
     sheet.append(roll_tubes(skull, C, ROLLS))
     first = len(sheet.I)
     roll_locks(skull, ROLLS, m, rs)
+    sheet_locks(skull, key, flow, lift, m, rs, 340 if female else 260, 44 if female else 30)
 
     if female:
         # the chignon: locks coiled into a bun where they gather
