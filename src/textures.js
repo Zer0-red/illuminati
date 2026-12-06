@@ -997,24 +997,33 @@ export function damaskSet() {
   });
 }
 
-// A damask for a gown, as the silk itself would be: the motif in warp
-// floats, the ground in weft floats, so the grain of the silk turns a
-// quarter round from one to the other. Three maps on one tile: the light
-// and shade of the weave (a pale luminance to multiply the dyed colour),
-// how rough it is (the ground a little rougher), and the direction of the
-// floats (the anisotropy's direction in red and green, its strength in
-// blue), which is where the pattern really shows: one way the motif
-// gleams on a darker ground, from the other the ground lights up instead.
+// A damask for a gown, as the silk itself would be: the same flowered
+// trails as the brocades (a design was woven both ways), but in one colour,
+// the figure in warp floats and the ground in weft floats, so the grain of
+// the silk turns a quarter round from one to the other. Three maps on one
+// tile: the light and shade of the weave (a pale luminance to multiply the
+// dyed colour), how rough it is (the ground a little rougher), and the
+// direction of the floats (the anisotropy's direction in red and green, its
+// strength in blue), which is where the pattern really shows: one way the
+// flowers gleam on a darker ground, from the other the ground lights up.
+// (Not the walls' pomegranate: a guest should not be dressed in the room.)
 export function gownDamask() {
   return cached('gown-damask', () => {
-    const S = DAMASK_S;
-    const { mask, slub } = damaskWeave();
+    const fs = flowerSilk();
+    const src = fs.layers.image;
+    const S = src.width;
+    const ld = src.getContext('2d').getImageData(0, 0, S, S).data;
     const mk = () => { const c = canvas(S), x = c.getContext('2d'); return [c, x, x.createImageData(S, S)]; };
     const [cc, cx, ci] = mk(), [ac, ax, ai] = mk(), [rc, rx, ri] = mk();
     const r = mulberry32(19);
+    const slub = new Float32Array(S);
+    for (let i = 0; i < S; i++) slub[i] = (r() - 0.5) * 0.1;
+    const sm = (a, b, t) => { t = Math.max(0, Math.min(1, (t - a) / (b - a))); return t * t * (3 - 2 * t); };
     for (let i = 0; i < S * S; i++) {
-      const k = mask[i], y = (i / S) | 0, xx = i % S, o = i * 4;
-      const v = (0.9 + 0.1 * k) * (1 + slub[y] * (1 - k) * 0.7 + slub[xx] * k * 0.7 + (r() - 0.5) * 0.03);
+      const o = i * 4, y = (i / S) | 0, xx = i % S;
+      // the figure, and the weaver's shading inside it (lighter at the rim)
+      const fr = ld[o] / 255, k = sm(0.04, 0.22, fr);
+      const v = (0.9 + 0.08 * k + 0.04 * fr) * (1 + slub[y] * (1 - k) * 0.7 + slub[xx] * k * 0.7 + (r() - 0.5) * 0.03);
       ci.data[o] = ci.data[o + 1] = ci.data[o + 2] = Math.max(0, Math.min(255, v * 255));
       ai.data[o] = (0.5 + 0.5 * k) * 255;
       ai.data[o + 1] = (1 - 0.5 * k) * 255;
@@ -1023,8 +1032,7 @@ export function gownDamask() {
       ci.data[o + 3] = ai.data[o + 3] = ri.data[o + 3] = 255;
     }
     cx.putImageData(ci, 0, 0); ax.putImageData(ai, 0, 0); rx.putImageData(ri, 0, 0);
-    const { normal } = damaskSet();
-    return { map: finish(cc, { srgb: false }), aniso: finish(ac, { srgb: false }), rough: finish(rc, { srgb: false }), normal };
+    return { map: finish(cc, { srgb: false }), aniso: finish(ac, { srgb: false }), rough: finish(rc, { srgb: false }), normal: fs.normal };
   });
 }
 

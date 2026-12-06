@@ -3045,9 +3045,9 @@ function maskMaterial(type, H = null) {
 // about three units to the metre: a repeat of some 45 cm, as on the loom)
 const BROCADE_REP = 0.75;
 
-// tiles of the gowns' damask to a unit of the garments' UVs: a repeat of
-// some 55 cm, the motif a hand and a half across
-const DAMASK_REP = 0.6;
+// tiles of the gowns' damask to a unit of the garments' UVs: woven to
+// the same repeat as the brocades
+const DAMASK_REP = BROCADE_REP;
 
 // pale silks for the petticoats under the gowns
 const PETTICOATS = [0xb8a888, 0x9a8292, 0x8a96a2, 0xb09868, 0xa89a8a];
