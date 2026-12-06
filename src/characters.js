@@ -4299,17 +4299,36 @@ function laceMaterial(hang = false) {
       // a ruffle's lace is limp: whichever way the arm points, it falls
       // toward the floor, the lace below the arm hanging away from it and
       // the lace above folding over it rather than sinking in
-      if (hang) sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      //
+      // In the ruffle's own frame (the band round y = 0, the lace hanging
+      // down -y): the lace swings from its band toward where it would hang,
+      // the floor's way drawn back toward the arm by the starch in it, the
+      // hem the whole way and the lace at the band not at all, so that it
+      // curves; turned, not stretched. Lace swung into the forearm lies on
+      // the glove. (A ruffle merged into a figure's body has the body's
+      // frame: there the arm hangs, gravity is down the lace, and only its
+      // length changes.)
+      if (hang) sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
+        vec3 gLaceP;
+        vec3 laceTurn(vec3 v, vec3 k, float c, float s) { return v * c + cross(k, v) * s + k * dot(k, v) * (1.0 - c); }`).replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
         {
-          float t = 1.0 - uv.y;
+          vec3 p = position;
+          float t = clamp(1.0 - uv.y, 0.0, 1.0);
           vec3 dn = normalize(transpose(mat3(modelMatrix)) * vec3(0.0, -1.0, 0.0));
-          vec3 d = dn * 0.04 * t * t;
-          vec2 rad = normalize(transformed.xz + 1e-6);
-          float inward = min(0.0, dot(d.xz, rad));
-          d.xz -= rad * inward * 0.75;
-          d.y *= 0.5;
-          transformed += d;
-        }`);
+          vec3 h = normalize(vec3(0.0, -0.6, 0.0) + dn);
+          vec3 k = vec3(-h.z, 0.0, h.x);
+          float kl = length(k);
+          k = kl > 1e-4 ? k / kl : vec3(1.0, 0.0, 0.0);
+          float th = min(2.0, acos(clamp(-h.y, -1.0, 1.0))) * smoothstep(0.0, 0.7, t);
+          float c = cos(th), s = sin(th);
+          float y = p.y + dn.y * 0.012 * t * t;
+          p = vec3(p.x, 0.0, p.z) + laceTurn(vec3(0.0, y, 0.0), k, c, s);
+          float rm = 0.034, rq = length(p.xz);
+          if (p.y < 0.0 && rq < rm) p.xz *= rm / max(rq, 1e-4);
+          objectNormal = laceTurn(objectNormal, k, c, s);
+          gLaceP = p;
+        }`).replace('#include <begin_vertex>', `#include <begin_vertex>
+        transformed = gLaceP;`);
     };
     m.customProgramCacheKey = () => 'lace-mip' + (hang ? '-hang' : '');
     return m;
