@@ -2986,6 +2986,9 @@ function fabric(color, kind = 'velvet') {
           .replace('#include <normal_fragment_maps>', CREASE_CHUNK)
           .replace('#include <roughnessmap_fragment>', SPECULAR_AA);
         if (kind === 'velvet') {
+          sh.vertexShader = sh.vertexShader
+            .replace('#include <common>', '#include <common>\nvarying vec3 vCrushP;')
+            .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vCrushP = position;');
           // velvet's pile is never all combed one way: crushed in soft
           // patches a few centimetres across, it catches the light at the
           // grazing angle in some and swallows it in others, a mottling that
@@ -2993,15 +2996,19 @@ function fabric(color, kind = 'velvet') {
           // sheen); the crushed patches a little paler in the face too
           sh.fragmentShader = sh.fragmentShader
             .replace('#include <common>', `#include <common>
-              float vvHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
-              float vvNoise( vec2 p ) {
-                vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f );
-                return mix( mix( vvHash( i ), vvHash( i + vec2( 1.0, 0.0 ) ), f.x ), mix( vvHash( i + vec2( 0.0, 1.0 ) ), vvHash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
+              varying vec3 vCrushP;
+              float vvHash( float n ) { return fract( sin( n ) * 43758.5453 ); }
+              float vvNoise( vec3 p ) {
+                vec3 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f );
+                float n = i.x + i.y * 57.0 + i.z * 113.0;
+                return mix( mix( mix( vvHash( n ), vvHash( n + 1.0 ), f.x ), mix( vvHash( n + 57.0 ), vvHash( n + 58.0 ), f.x ), f.y ),
+                            mix( mix( vvHash( n + 113.0 ), vvHash( n + 114.0 ), f.x ), mix( vvHash( n + 170.0 ), vvHash( n + 171.0 ), f.x ), f.y ), f.z );
               }`)
             .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
               {
-                vec2 cu = vNormalMapUv;
-                float crush = vvNoise( cu * 1.5 ) * 0.6 + vvNoise( cu * 3.9 + 7.3 ) * 0.3 + vvNoise( cu * 9.0 + 2.1 ) * 0.1;
+                // (in the cloth's own rest frame: no seam, and it moves with the cloth)
+                vec3 cu = vCrushP * 16.0;
+                float crush = vvNoise( cu ) * 0.6 + vvNoise( cu * 2.6 + 7.3 ) * 0.3 + vvNoise( cu * 6.0 + 2.1 ) * 0.1;
                 crush = smoothstep( 0.18, 0.82, crush );
                 #ifdef USE_SHEEN
                   material.sheenColor *= mix( 0.4, 1.45, crush );
@@ -3245,7 +3252,7 @@ function humanSkin(H, color, hair = null, coif = false, age = 0) {
         shader.fragmentShader = AGE_CHUNK + shader.fragmentShader.replace('#include <emissivemap_fragment>', `{
     float aCav, aBrow, aShade;
     vec3 aQ = vAgePos - uEyeMid;
-    float aH = ageHeight( aQ, aCav, aBrow, aShade ) * uAge;
+    float aH = ageHeight( aQ, aCav, aBrow, aShade ) * uAge * 1.6;
     vec2 dH = vec2( dFdx( aH ), dFdy( aH ) );
     vec3 sp = - vViewPosition, sX = dFdx( sp ), sY = dFdy( sp );
     vec3 R1 = cross( sY, normal ), R2 = cross( normal, sX );
@@ -3254,7 +3261,7 @@ function humanSkin(H, color, hair = null, coif = false, age = 0) {
     // a Roman's skin, darkened and sallowed by seventy summers, mottled
     float aMot = agNoise( aQ * 90.0 + 3.0 ) * 0.7 + agNoise( aQ * 210.0 ) * 0.3;
     diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.74, 0.62, 0.52 ), uAge ) * ( 1.0 - 0.09 * smoothstep( 0.5, 0.8, aMot ) * uAge );
-    diffuseColor.rgb *= ( 1.0 - 0.3 * aCav * uAge ) * ( 1.0 - 0.55 * aShade * uAge );
+    diffuseColor.rgb *= ( 1.0 - 0.42 * aCav * uAge ) * ( 1.0 - 0.55 * aShade * uAge );
     // the lips: paler, nearer the colour of the skin about them
     float aLip = exp( - ( aQ.x * aQ.x / 0.00045 + ( aQ.y + 0.071 ) * ( aQ.y + 0.071 ) / 0.00006 ) );
     diffuseColor.rgb = mix( diffuseColor.rgb, vec3( dot( diffuseColor.rgb, vec3( 0.3, 0.55, 0.15 ) ) ) * vec3( 0.95, 0.84, 0.78 ), 0.75 * aLip * uAge );

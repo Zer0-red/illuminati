@@ -61,7 +61,9 @@ export class Gait {
     const prevP = this.p;
     this._freq = freq;
     if (w > 0.01) this.p = (this.p + dt * freq) % 1;
-    const lift = lerp(0.11, 0.24, run) * (1 - 0.45 * cr);
+    // (the swing knee bends most just after the toe leaves the floor: the
+    // foot rises early and high behind, then reaches forward low for the heel)
+    const lift = lerp(0.15, 0.26, run) * (1 - 0.45 * cr);
 
     // ---- pelvis
     const p = this.p;
@@ -101,7 +103,7 @@ export class Gait {
       } else {
         const u = (q - duty) / (1 - duty);
         z = S * (-0.5 + u - Math.sin(TAU * u) / TAU);
-        y = lift * Math.pow(Math.sin(Math.PI * Math.min(1, u * 1.12)), 1.3);
+        y = lift * Math.pow(Math.sin(Math.PI * Math.min(1, Math.pow(u, 0.75) * 1.1)), 1.3);
         pitch = lerp(lerp(0.6, 0.9, run), -0.3 * (1 - run * 0.7), sm(0, 0.85, u));
       }
       // heel and toe roll lift the ankle
