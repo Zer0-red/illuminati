@@ -179,7 +179,9 @@ def hairline_elev(a, style):
     # (the ear spans about 1.0 to 2.3 radians: the hair runs above it, then
     # drops behind it to the nape)
     if style == 'f':
-        pts = [(0, 0.44), (0.5, 0.39), (0.9, 0.27), (1.08, 0.14), (1.2, 0.04), (1.3, 0.08), (1.45, 0.17), (1.85, 0.1), (2.05, -0.45), (2.35, -0.85), (2.8, -1.0), (np.pi, -1.02)]
+        # (an updo's nape: the hairline level with the lobes of the ears,
+        # in a shallow curve across the neck, not a point run down it)
+        pts = [(0, 0.44), (0.5, 0.39), (0.9, 0.27), (1.08, 0.14), (1.2, 0.04), (1.3, 0.08), (1.45, 0.17), (1.85, 0.1), (2.05, -0.42), (2.3, -0.72), (2.6, -0.83), (2.9, -0.87), (np.pi, -0.9)]
     else:
         pts = [(0, 0.42), (0.5, 0.37), (0.9, 0.27), (1.15, 0.2), (1.55, 0.16), (1.85, 0.08), (2.05, -0.45), (2.35, -0.83), (2.8, -0.98), (np.pi, -1.0)]
     xs, ys = zip(*pts)
@@ -288,7 +290,9 @@ def combed(skull, key, C, G, flow, lift, N=360, M=48, NT=16):
     front = np.maximum(0, np.cos(roots[np.arange(N + 1) % N]))[None, :]
     # (short, so the edge is a fine fuzz of roots over the hair-tinted scalp,
     # not long spikes of whole clumps hanging like cut ends)
-    ramp = (0.005 + 0.005 * (1 - front)) * (0.7 + 0.6 * np.append(stagger, stagger[0])[None, :])
+    # (at the nape too: a long fade there reads as a ragged fringe of cut
+    # ends, not as hair swept up from it)
+    ramp = (0.005 + 0.0035 * (1 - front)) * (0.7 + 0.6 * np.append(stagger, stagger[0])[None, :])
     # (linear: the engine shows strands from about 0.2 and all of them by
     # 0.9, so the thinning is spread over the whole of the ramp)
     alpha = 0.18 + 0.82 * np.clip(S / ramp, 0, 1)
@@ -435,9 +439,9 @@ def hairline_fuzz(skull, key, flow, lift, m, rs, n):
         front = max(0.0, math.cos(a))
         # (the ear: the hair runs above it, nothing grows on it)
         e_h = hairline_elev(a, key) - 0.03 + jag(a)
-        e0 = e_h - rs.random() ** 1.5 * (0.035 + 0.03 * back) + 0.01
+        e0 = e_h - rs.random() ** 1.5 * (0.035 + 0.02 * back) + 0.01
         d0 = from_angles(np.array(a), np.array(e0))
-        L = (0.004 + 0.008 * rs.random()) * (1 + 0.5 * back)
+        L = (0.004 + 0.008 * rs.random()) * (1 + 0.35 * back)
         # how far below the sheet's roots it starts, in metres of the comb
         below = max(0.0, (e_h - e0)) * 0.1
 
