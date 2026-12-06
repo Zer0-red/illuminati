@@ -1067,15 +1067,20 @@ function fireMaterial(lights) {
         vec2 warp = vec2(fbm(vec2(q.x * 3.0, q.y * 2.0 - t * 1.3)), fbm(vec2(q.x * 3.0 + 5.2, q.y * 2.0 - t * 1.1)));
         float lick = fbm(vec2(q.x * 5.0 + warp.x * 1.4, q.y * 3.2 - t * 2.4) + warp * 0.8);
         // tongues: several narrow flames rising from the logs
-        float tongues = pow(0.5 + 0.5 * sin(q.x * 17.0 + vSeed * 3.0 + sin(t * 1.7 + q.y * 4.0) * 1.2), 1.6);
-        float width = mix(0.5, 0.05, pow(vUv.y, 0.75));
-        float body = smoothstep(width, width * 0.25, abs(q.x + (warp.x - 0.5) * 0.35 * vUv.y));
-        float heat = body * (1.25 - vUv.y * 1.35) * mix(0.45, 1.2, tongues) + (lick - 0.5) * 1.1 - vUv.y * 0.15;
+        // (narrow, with dark air between them: five sheets of broad soft
+        // flame laid over one another added up to a white blot filling the
+        // firebox, in which no flame could be made out)
+        float tongues = pow(0.5 + 0.5 * sin(q.x * 17.0 + vSeed * 3.0 + sin(t * 1.7 + q.y * 4.0) * 1.2), 2.2);
+        float width = mix(0.42, 0.04, pow(vUv.y, 0.7));
+        float body = smoothstep(width, width * 0.3, abs(q.x + (warp.x - 0.5) * 0.35 * vUv.y));
+        float heat = body * (1.25 - vUv.y * 1.35) * mix(0.15, 1.25, tongues) + (lick - 0.5) * 1.1 - vUv.y * 0.2;
         heat = clamp(heat * 1.5, 0.0, 1.0) * smoothstep(0.0, 0.06, vUv.y);
-        vec3 col = vec3(1.0, 0.18, 0.02) * smoothstep(0.08, 0.4, heat)
-                 + vec3(1.2, 0.55, 0.12) * smoothstep(0.35, 0.7, heat)
-                 + vec3(1.0, 0.85, 0.55) * smoothstep(0.7, 1.0, heat);
-        gl_FragColor = vec4(col * 1.45, 1.0);
+        // deep orange through most of the flame, yellow in its body, and
+        // only the hottest cores, low over the logs, near white
+        vec3 col = vec3(0.9, 0.13, 0.015) * smoothstep(0.1, 0.45, heat)
+                 + vec3(1.0, 0.42, 0.06) * smoothstep(0.42, 0.78, heat)
+                 + vec3(0.8, 0.62, 0.38) * smoothstep(0.82, 1.0, heat) * (1.0 - smoothstep(0.2, 0.5, vUv.y));
+        gl_FragColor = vec4(col * 0.95, 1.0);
       }`,
     transparent: true,
     depthWrite: false,
