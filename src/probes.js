@@ -21,7 +21,10 @@ const chunk = THREE.ShaderChunk.envmap_physical_pars_fragment.replace(
 // A copy of `material` that reflects `env` (a PMREM texture) projected onto
 // the box [min, max] captured from `at`. With `planar` (a FloorReflection's
 // uniforms), the live mirrored scene takes over wherever it reaches.
-export function boxProjected(material, env, min, max, at, intensity = material.envMapIntensity, planar = null, { gain = 1, blur = 40, grid = 0 } = {}) {
+// `tiles` lays a tiled floor (`grid` squares to a unit of its map's UVs)
+// square by square from two marbles: { white, black } materials whose maps
+// and roughness maps are cut, and the tint each takes.
+export function boxProjected(material, env, min, max, at, intensity = material.envMapIntensity, planar = null, { gain = 1, blur = 40, grid = 0, tiles = null } = {}) {
   const m = material.clone();
   m.envMap = env;
   m.envMapIntensity = intensity;
@@ -31,6 +34,14 @@ export function boxProjected(material, env, min, max, at, intensity = material.e
     uProbePos: { value: at.clone() },
   };
   if (planar) Object.assign(uniforms, planar, { uReflGain: { value: gain }, uReflBlur: { value: blur }, uTileGrid: { value: grid }, uSrcRough: { value: 0.3 } });
+  const tiled = !!(planar && tiles && tiles.white.map && tiles.black.map && tiles.white.roughnessMap && tiles.black.roughnessMap);
+  if (tiled) {
+    Object.assign(uniforms, {
+      tVeinW: { value: tiles.white.map }, tVeinB: { value: tiles.black.map },
+      tRoughW: { value: tiles.white.roughnessMap }, tRoughB: { value: tiles.black.roughnessMap },
+      uTintW: { value: tiles.tintW }, uTintB: { value: tiles.tintB },
+    });
+  }
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = 'varying vec3 vProbeWorld;\n' + (planar ? 'uniform mat4 uReflMatrix;\nvarying vec4 vReflCoord;\n' : '') + shader.vertexShader.replace(
@@ -55,11 +66,11 @@ export function boxProjected(material, env, min, max, at, intensity = material.e
           srcMat.roughness = max( srcMat.roughness, uSrcRough );
           vec3 specularBRDF = BRDF_GGX( directLight.direction, geometryViewDir, geometryNormal, srcMat );`,
         ));
-      f = 'uniform float uSrcRough;\n' + f;
+      f = (tiled ? '#define FLOOR_TILES\n' : '') + 'uniform float uSrcRough;\n' + f;
     }
     shader.fragmentShader = f;
   };
-  m.customProgramCacheKey = () => (planar ? 'boxprobe-planar' : 'boxprobe');
+  m.customProgramCacheKey = () => (planar ? (tiled ? 'boxprobe-planar-tiles' : 'boxprobe-planar') : 'boxprobe');
   m.userData.probeUniforms = uniforms;
   return m;
 }

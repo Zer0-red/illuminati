@@ -126,6 +126,10 @@ export const PLANAR_PARS = /* glsl */ `
   uniform float uReflBlur;
   uniform float uTileGrid;
   varying vec4 vReflCoord;
+  #ifdef FLOOR_TILES
+  uniform sampler2D tVeinW, tVeinB, tRoughW, tRoughB;
+  uniform vec3 uTintW, uTintB;
+  #endif
   float gFloorWear = 0.0, gJoint = 0.0;
   vec2 gTileTilt = vec2( 0.0 );
   float fwHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
@@ -150,6 +154,41 @@ export const PLANAR_PARS = /* glsl */ `
 // joints between the squares, never quite flush, each square a hair out
 // of level with its neighbours.
 export const PLANAR_SURF = /* glsl */ `
+  #if defined( FLOOR_TILES ) && defined( USE_MAP )
+  {
+    // Laid square by square from real blocks, not stamped from one tile:
+    // each square is its own cut of statuary white or Nero (which, the
+    // checker map at its centre says), turned any of four ways, a shade
+    // warmer or cooler, paler or deeper, and polished a little more or
+    // less than its neighbours; now and then a square cut from another
+    // block has gone the yellow of old ivory.
+    vec2 sq = vMapUv * uTileGrid, id = floor( sq );
+    vec4 h = vec4( fwHash( id + 0.37 ), fwHash( id + 5.21 ), fwHash( id + 9.83 ), fwHash( id + 13.9 ) );
+    vec4 h2 = vec4( fwHash( id + 21.4 ), fwHash( id + 27.7 ), fwHash( id + 31.3 ), fwHash( id + 41.9 ) );
+    bool blk = dot( textureLod( map, ( id + 0.5 ) / uTileGrid, 3.0 ).rgb, vec3( 0.333 ) ) < 0.3;
+    float k = floor( h.x * 4.0 );
+    mat2 R = k < 1.0 ? mat2( 1.0, 0.0, 0.0, 1.0 ) : k < 2.0 ? mat2( 0.0, 1.0, -1.0, 0.0 ) : k < 3.0 ? mat2( -1.0, 0.0, 0.0, -1.0 ) : mat2( 0.0, -1.0, 1.0, 0.0 );
+    const float SC = 0.34;
+    vec2 vuv = R * ( fract( sq ) - 0.5 ) * SC + h.yz * 4.0;
+    vec2 gx = R * dFdx( sq ) * SC, gy = R * dFdy( sq ) * SC;
+    vec3 stone; float sr;
+    if ( blk ) {
+      stone = textureGrad( tVeinB, vuv, gx, gy ).rgb * uTintB * ( 0.72 + 0.56 * h.w );
+      sr = textureGrad( tRoughB, vuv, gx, gy ).g;
+    } else {
+      // the statuary scan's grey veins are faint at this distance: deepen them
+      stone = max( mix( vec3( 0.9 ), textureGrad( tVeinW, vuv, gx, gy ).rgb, 2.2 ), 0.0 ) * uTintW * ( 0.86 + 0.18 * h.w ) * mix( vec3( 1.035, 1.0, 0.93 ), vec3( 0.965, 0.985, 1.03 ), h2.x );
+      if ( h2.y > 0.9 ) stone *= vec3( 1.0, 0.95, 0.82 );
+      sr = textureGrad( tRoughW, vuv, gx, gy ).g;
+    }
+    // the square is chosen per pixel, so its edge would step: within a
+    // pixel of the joint keep the checker map's own filtered edge
+    vec2 ed = abs( fract( sq + 0.5 ) - 0.5 );
+    float dj = min( ed.x, ed.y ), inner = smoothstep( 0.5, 1.5, dj / max( fwidth( dj ), 1e-5 ) );
+    diffuseColor.rgb = mix( diffuseColor.rgb, diffuse * stone, inner );
+    roughnessFactor = mix( roughnessFactor, roughness * sr * ( 0.82 + 0.4 * h2.z ), inner );
+  }
+  #endif
   gFloorWear = floorWear( vProbeWorld.xz );
   roughnessFactor = roughnessFactor * ( 0.8 + 0.6 * gFloorWear ) + 0.03 * gFloorWear;
   #ifdef USE_MAP
