@@ -262,7 +262,7 @@ export class LightManager {
       const p = s.phase;
       return 1 + s.flicker * (Math.sin(t * 11 + p) * 0.6 + Math.sin(t * 23.7 + p * 1.7) * 0.3 + Math.sin(t * 5.1 + p * 0.3) * 0.4);
     };
-    const SPLIT = 0.6;
+    const SPLIT = this.split ?? 0.6;
     const sp = this.spot;
     if (sp) {
       if (sp.src !== sp.want) {

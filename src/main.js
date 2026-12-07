@@ -1262,9 +1262,38 @@ class Game {
     // the live floor mirror, wherever the camera stands on polished wood or marble
     const here = ROOMS[roomAt(this.camera.position.x, this.camera.position.z)];
     this.mirror.enabled = this.probe && this.post.quality === 'high' && !!here && (here.floor === 'marble' || here.floor === 'parquet');
+    this.updateOccluders();
     this.mirror.render(this.scene, this.camera);
     this.post.composer.render(dt);
     input.endFrame();
+  }
+
+  // The figures nearest the camera shade the room's baked light about them
+  // (src/gi.js): the floor round a gown's hem, the wall a guest stands by,
+  // the near side of a partner's skirt.
+  updateOccluders() {
+    const cols = (this._occ ||= []);
+    cols.length = 0;
+    if (!this.baking && this.npcs && this.player) {
+      const cam = this.camera.position, v = (this._occV ||= new THREE.Vector3());
+      const add = (ch, pose) => {
+        if (!ch.root.visible) return;
+        ch.root.getWorldPosition(v);
+        if (!this.visibleRooms.has(roomAt(v.x, v.z))) return;
+        const b = ch.opts.build, k = ch.opts.scale || 1;
+        const sit = pose === 'sit', kneel = pose === 'kneel';
+        cols.push({
+          x: v.x, z: v.z,
+          r: (b === 'gown' ? 0.44 : b === 'robe' ? 0.33 : 0.24) * k * (sit ? 1.2 : 1),
+          top: v.y + (sit ? 1.05 : kneel ? 0.95 : 1.42) * k,
+          d: (v.x - cam.x) ** 2 + (v.z - cam.z) ** 2,
+        });
+      };
+      add(this.player.char, null);
+      for (const n of this.npcs.all) add(n.char, n.pose);
+      cols.sort((a, b) => a.d - b.d);
+    }
+    GI.setOccluders(cols);
   }
 
   // Bake the irradiance volumes (src/gi.js). Run from a script; it returns
@@ -1282,6 +1311,8 @@ class Game {
     this.renderer.shadowMap.autoUpdate = false;
     const env = GI.envDiffuse;
     GI.envDiffuse = 0;
+    this.baking = true;
+    GI.setOccluders([]);
     this.hemi.intensity = GI_HEMI;
     const plans = Object.fromEntries(rooms.map((id) => [id, probeGrid(ROOMS[id], spacing)]));
     let data = null;
@@ -1314,6 +1345,7 @@ class Game {
     this.rimLight.intensity = rim;
     this.renderer.shadowMap.autoUpdate = auto;
     GI.envDiffuse = env;
+    this.baking = false;
     this.useGI(data);
     this.lights.timer = 0;
     this.applyVisibility();
