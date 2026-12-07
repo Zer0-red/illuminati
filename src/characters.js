@@ -5279,6 +5279,20 @@ function hangingSleeve(orig) {
         // (and the hem, dragged down below the arm, swings back from the
         // hand there, the cloth's weight drawing it toward the elbow)
         transformed += ( gd * 0.036 * under * under - ax * 0.01 * under ) * aHang * across;
+        // The hanging cloth is not a smooth pouch (from in front, a dark
+        // ball under the raised forearm): it falls in folds from the arm
+        // to the lowest point, rings round the sleeve a few centimetres
+        // apart, deepest at the sides and underneath, wavering as they go
+        // round. Their slope along the sleeve tips the normal, so they
+        // shade as folds.
+        float phi = atan( aRad.z, aRad.x );
+        float fk = 6.2832 / 0.048, fph = position.y * fk + 1.1 * sin( phi * 2.0 + 0.7 ) + 0.5 * sin( phi * 3.0 );
+        float fw = aHang * across * ( 0.3 + 0.7 * under );
+        transformed += rd * 0.0055 * sin( fph ) * fw;
+        #ifndef FLAT_SHADED
+          vec3 axV = normalize( ( modelViewMatrix * vec4( ax, 0.0 ) ).xyz );
+          vNormal = normalize( vNormal + axV * ( 0.0055 * fk * cos( fph ) * fw ) );
+        #endif
       }
       #endif`);
   };
