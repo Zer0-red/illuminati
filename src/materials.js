@@ -85,6 +85,9 @@ export function materials() {
     marbleBlack: pbr('marble016', { color: 0x9c9a9a, roughness: 1.75, envMapIntensity: 0.9, normalScale: 0.4 }, { map: T.marbleVeins([16, 14, 15], [120, 104, 90], 'veins-black', 5), roughness: 0.2, envMapIntensity: 0.9 }),
     // honed, for tall architecture lit at grazing angles by nearby candles
     marbleHoned: pbr('marble016', { color: 0x9c9a9a, roughness: 4.4, envMapIntensity: 0.6, normalScale: 0.4 }, { map: T.marbleVeins([16, 14, 15], [120, 104, 90], 'veins-black', 5), roughness: 0.5, envMapIntensity: 0.6 }),
+    // satin: a chimneypiece's faces and returns, close to a wall of lit
+    // damask, mirrored it at a slant as bars of white paint
+    marbleSatin: pbr('marble016', { color: 0x9c9a9a, roughness: 3.0, envMapIntensity: 0.55, normalScale: 0.4 }, { map: T.marbleVeins([16, 14, 15], [120, 104, 90], 'veins-black', 5), roughness: 0.34, envMapIntensity: 0.55 }),
     plaster: std({ color: 0x2a2220, roughness: 0.9 }),
     books: std({ map: T.bookSpines(), roughness: 0.8 }),
     fringe: std({ map: T.fringe(), alphaTest: 0.5, roughness: 0.95, side: THREE.DoubleSide }),

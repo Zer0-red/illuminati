@@ -746,23 +746,26 @@ function chimneypiece(W, h) {
       }
     }
     // the firebox: canted brick cheeks, a brick back and hearth, a sooty throat
-    const bw = OW / 2 - 0.13, fz = D - 0.01;
+    // (its back stands clear of the room's wainscot, skirting and chair rail,
+    // which run along the wall behind the chimneypiece and would otherwise
+    // show through as panelled wood at the back of the fire)
+    const bw = OW / 2 - 0.13, fz = D - 0.01, BZ = 0.075;
     for (const sx of [-1, 1]) {
       const g = new THREE.PlaneGeometry(1, OH + 0.12);
-      const len = Math.hypot(OW / 2 - bw, fz - 0.02);
+      const len = Math.hypot(OW / 2 - bw, fz - BZ);
       g.scale(len, 1, 1);
-      g.rotateY(-sx * Math.atan2(fz - 0.02, OW / 2 - bw));
-      g.translate(sx * (OW / 2 + bw) / 2 - sx * 0.004, (OH + 0.12) / 2, (fz + 0.02) / 2);
+      g.rotateY(-sx * Math.atan2(fz - BZ, OW / 2 - bw));
+      g.translate(sx * (OW / 2 + bw) / 2 - sx * 0.004, (OH + 0.12) / 2, (fz + BZ) / 2);
       out.brick.push(g);
     }
     const back = new THREE.PlaneGeometry(bw * 2, OH + 0.12);
-    back.translate(0, (OH + 0.12) / 2, 0.02);
+    back.translate(0, (OH + 0.12) / 2, BZ);
     out.brick.push(back);
-    const floorB = new THREE.PlaneGeometry(OW, fz).rotateX(-Math.PI / 2);
-    floorB.translate(0, 0.008, fz / 2);
+    const floorB = new THREE.PlaneGeometry(OW, fz - BZ).rotateX(-Math.PI / 2);
+    floorB.translate(0, 0.008, (fz + BZ) / 2);
     out.brick.push(floorB);
-    const throat = new THREE.PlaneGeometry(OW, fz).rotateX(Math.PI / 2);
-    throat.translate(0, OH - 0.03, fz / 2);
+    const throat = new THREE.PlaneGeometry(OW, fz - BZ).rotateX(Math.PI / 2);
+    throat.translate(0, OH - 0.03, (fz + BZ) / 2);
     out.soot.push(throat);
     // the fireback: an arched iron plate with a raised border
     const FB = new THREE.Shape();
@@ -770,16 +773,16 @@ function chimneypiece(W, h) {
     FB.moveTo(-fw, 0); FB.lineTo(fw, 0); FB.lineTo(fw, fh * 0.7);
     FB.quadraticCurveTo(fw, fh, 0, fh); FB.quadraticCurveTo(-fw, fh, -fw, fh * 0.7); FB.closePath();
     const fb = ext(FB, 0.015, 0.012, 2);
-    fb.translate(0, 0.01, 0.026);
+    fb.translate(0, 0.01, BZ + 0.006);
     out.iron.push(fb);
     const ring = new THREE.TorusGeometry(0.12, 0.012, 6, 32);
-    ring.translate(0, fh * 0.55, 0.06);
+    ring.translate(0, fh * 0.55, BZ + 0.04);
     out.iron.push(ring);
     // firedogs: an iron billet running back from a brass-capped upright
     for (const sx of [-1, 1]) {
       const x = sx * OW * 0.3;
-      const bar = new THREE.BoxGeometry(0.035, 0.035, fz - 0.06);
-      bar.translate(x, 0.1, (fz - 0.06) / 2 + 0.03);
+      const bar = new THREE.BoxGeometry(0.035, 0.035, fz - BZ - 0.04);
+      bar.translate(x, 0.1, (fz + BZ) / 2);
       out.iron.push(bar);
       const post = new THREE.LatheGeometry([[0, 0], [0.05, 0], [0.05, 0.02], [0.025, 0.05], [0.02, 0.2], [0.035, 0.24], [0.02, 0.27], [0, 0.27]].map(([r, y]) => new THREE.Vector2(r, y)), 14);
       post.translate(x, 0, fz + 0.02);
@@ -828,7 +831,7 @@ export function fireplace(ctx, x, z, ry, { w = 2.6, h = 2.0 } = {}) {
   const loc = (lx, lz) => [x + lx * c + lz * s, z - lx * s + lz * c];
   const cp = chimneypiece(w, h);
   const M = mtx(x, 0, z, 0, ry, 0);
-  b.add(cp.marble, m.marbleBlack, M); // black Belgian marble, the ormolu bright against it
+  b.add(cp.marble, m.marbleSatin, M); // black Belgian marble, the ormolu bright against it
   b.add(cp.gilt, m.gold, M);
   b.add(cp.brick, sootBrick(), M);
   b.add(cp.iron, m.iron, M);
@@ -869,7 +872,10 @@ export function fireplace(ctx, x, z, ry, { w = 2.6, h = 2.0 } = {}) {
   // hearth slab
   const [hx, hz] = loc(0, 0.84);
   b.add(worldBox(w + 0.3, 0.04, 0.9, 1), m.marbleBlack, mtx(hx, 0.02, hz, 0, ry, 0));
-  ctx.lights.addSource(ctx.room, V(x + fx * 1.25, 1.2, z + fz * 1.25), { color: 0xff6a20, intensity: 10, range: 9, flicker: 0.22, bias: 2, shadow: V(fx * 4, -0.5, fz * 4), haloAt: V(x + fx * 0.35, 0.55, z + fz * 0.35), halo: 0.45 });
+  // the fire's light comes from the mouth of the firebox, low: hung out in
+  // the room at head height it mirrored in the polished black marble as a
+  // bulb floating over the grate, a light the fire could never have cast
+  ctx.lights.addSource(ctx.room, V(x + fx * 0.72, 0.78, z + fz * 0.72), { color: 0xff6a20, intensity: 10, range: 9, flicker: 0.22, bias: 2, shadow: V(fx * 4, -0.35, fz * 4), haloAt: V(x + fx * 0.35, 0.55, z + fz * 0.35), halo: 0.45 });
   const hw = Math.abs(c) * w / 2 + Math.abs(s) * 0.55;
   const hd = Math.abs(s) * w / 2 + Math.abs(c) * 0.55;
   const [ccx, ccz] = loc(0, 0.25);
@@ -1077,10 +1083,13 @@ function fireMaterial(lights) {
         heat = clamp(heat * 1.5, 0.0, 1.0) * smoothstep(0.0, 0.06, vUv.y);
         // deep orange through most of the flame, yellow in its body, and
         // only the hottest cores, low over the logs, near white
+        // (the sheets add, so a core of white in each stacked to a row of
+        // white-hot shards seen from across the room: the yellow is kept
+        // yellow, and only the base of the middle flame goes pale)
         vec3 col = vec3(0.9, 0.13, 0.015) * smoothstep(0.1, 0.45, heat)
-                 + vec3(1.0, 0.42, 0.06) * smoothstep(0.42, 0.78, heat)
-                 + vec3(0.8, 0.62, 0.38) * smoothstep(0.82, 1.0, heat) * (1.0 - smoothstep(0.2, 0.5, vUv.y));
-        gl_FragColor = vec4(col * 0.95, 1.0);
+                 + vec3(1.0, 0.4, 0.05) * smoothstep(0.42, 0.8, heat)
+                 + vec3(0.55, 0.36, 0.16) * smoothstep(0.86, 1.0, heat) * (1.0 - smoothstep(0.12, 0.35, vUv.y));
+        gl_FragColor = vec4(col * 0.72, 1.0);
       }`,
     transparent: true,
     depthWrite: false,
@@ -1935,7 +1944,7 @@ export function deskLamp(ctx, x, y, z) {
   const obj = place(ctx, 'brass_candleholders', x, y, z, 0, { height: 0.3 }, { node: 'brass_candleholder_01' });
   if (obj) {
     lightCandles(ctx, obj, 0.04);
-    ctx.lights.addSource(ctx.room, V(x, y + 0.42, z), { color: 0xffb060, intensity: 2.2, range: 4.2, flicker: 0.08 });
+    ctx.lights.addSource(ctx.room, V(x, y + 0.42, z), { color: 0xffb060, intensity: 2.2, range: 4.2, flicker: 0.08, halo: 0.5 });
     return;
   }
   ctx.b.put(G.cyl(), m.brass, x, y + 0.02, z, 0, 0, 0, 0.09, 0.04, 0.09);
