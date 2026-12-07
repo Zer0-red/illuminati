@@ -4189,7 +4189,7 @@ function humanSkin(H, color, hair = null, coif = false, age = 0) {
   }
   {
     float lUp, lBorder, lLineH;
-    gLip = lipMask( vLipQ, lUp, lBorder, lLineH ) * ( 1.0 - vMouth );
+    gLip = lipMask( vLipQ, lUp, lBorder, lLineH ) * ( 1.0 - vMouth.x );
     if ( gLip > 0.001 ) {
       vec2 dH = vec2( dFdx( lLineH ), dFdy( lLineH ) ) * 0.000042 * gLip;
       vec3 sp = - vViewPosition, sX = dFdx( sp ), sY = dFdy( sp );
@@ -4204,6 +4204,12 @@ function humanSkin(H, color, hair = null, coif = false, age = 0) {
     // moist: smoother, most of all along the full of the lower lip
     roughnessFactor = mix( roughnessFactor, mix( 0.38, 0.48, lUp ) - 0.08 * lLineH, gLip );
     gSkinThin = max( gSkinThin, 0.55 * gLip );
+    // where the lips meet, the faces bared as the jaw drops: a deep wet
+    // crimson, in the shade of the lips themselves (assets.js)
+    gLipIn = vMouth.y;
+    diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.24, 0.045, 0.05 ), gLipIn * 0.85 );
+    roughnessFactor = mix( roughnessFactor, 0.3, gLipIn );
+    gSkinThin = max( gSkinThin, 0.7 * gLipIn );
   }
   #include <emissivemap_fragment>`)
         .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
@@ -4212,11 +4218,13 @@ function humanSkin(H, color, hair = null, coif = false, age = 0) {
     // modern gloss on a rouged mouth)
     material.clearcoat = mix( material.clearcoat, 0.32, gLip );
     material.clearcoatRoughness = mix( material.clearcoatRoughness, 0.27, gLip );
+    // (where the lips meet, the gleam is the upper lip's shadow's)
+    material.clearcoat *= 1.0 - gLipIn;
   #endif`)
         // the inside of the mouth, in shadow behind the lips (assets.js)
-        .replace('#include <opaque_fragment>', 'outgoingLight *= 1.0 - vMouth;\n#include <opaque_fragment>');
-      shader.fragmentShader = 'varying float vMouth;\n' + LIP_CHUNK + shader.fragmentShader;
-      shader.vertexShader = 'attribute float mouth;\nvarying float vMouth;\nattribute vec2 scalp;\nvarying vec2 vScalp;\nvarying vec3 vLipQ;\n' + shader.vertexShader
+        .replace('#include <opaque_fragment>', 'outgoingLight *= ( 1.0 - vMouth.x ) * ( 1.0 - 0.7 * gLipIn );\n#include <opaque_fragment>');
+      shader.fragmentShader = 'varying vec2 vMouth;\nfloat gLipIn = 0.0;\n' + LIP_CHUNK + shader.fragmentShader;
+      shader.vertexShader = 'attribute vec2 mouth;\nvarying vec2 vMouth;\nattribute vec2 scalp;\nvarying vec2 vScalp;\nvarying vec3 vLipQ;\n' + shader.vertexShader
         .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vMouth = mouth;\n  vScalp = scalp;\n  vLipQ = position - vec3( 0.0, 1.64, 0.01 );');
       if (age) {
         // (the eyes in the mesh's frame: the head's, raised to the neck)

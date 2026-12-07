@@ -387,13 +387,25 @@ function mouthInside(g, info, face) {
     const i = Math.floor(fx), j = Math.floor(fy), tx = fx - i, ty = fy - j, at = (a, b) => face[b * d.nx + a];
     return (at(i, j) * (1 - tx) + at(i + 1, j) * tx) * (1 - ty) + (at(i, j + 1) * (1 - tx) + at(i + 1, j + 1) * tx) * ty;
   };
-  const out = new Float32Array(P.count);
+  // (and in y, the lips' own inner faces, where they meet: the wet red
+  // that rolls in from the vermilion at the parting, facing up and down
+  // rather than out. The scan's was a pale pink that, bared as the jaw
+  // dropped, read as the tip of a tongue.)
+  const N = g.attributes.normal;
+  const out = new Float32Array(P.count * 2);
   for (let i = 0; i < P.count; i++) {
     const x = P.getX(i), y = P.getY(i) - 1.64, z = P.getZ(i) - 0.01;
-    if (Math.abs(x) > 0.035 || Math.abs(y - m) > 0.025 || z < 0.08) continue;
-    out[i] = 0.92 * sm(0.003, 0.007, grid(x, y) - z) * (1 - sm(0.022, 0.034, Math.abs(x)));
+    // (all the way back: the cavity runs ten centimetres into the head,
+    // and its back wall, lit as skin, showed as a pale band between the
+    // parted lips)
+    // (the cavity's walls lie within 3.5cm of the parting every way; any
+    // wider, and the jaw's underside, under the mask's relief, went dark)
+    if (Math.abs(x) > 0.036 || Math.abs(y - m) > 0.036 || z < 0.03 || (Math.abs(y - m) > 0.025 && z > 0.125)) continue;
+    const dd = grid(x, y) - z, side = Math.max(1 - sm(0.022, 0.034, Math.abs(x)), sm(0.008, 0.015, dd));
+    out[i * 2] = (0.92 + 0.07 * sm(0.02, 0.05, dd)) * sm(0.003, 0.007, dd) * side;
+    out[i * 2 + 1] = sm(0.45, 0.85, Math.abs(N.getY(i))) * (1 - sm(0.0012, 0.0028, Math.abs(y - m))) * (1 - sm(0.017, 0.027, Math.abs(x)));
   }
-  g.setAttribute('mouth', new THREE.BufferAttribute(out, 1));
+  g.setAttribute('mouth', new THREE.BufferAttribute(out, 2));
   return g;
 }
 
