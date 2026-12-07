@@ -58,7 +58,17 @@ class Skull:
                 Rn = np.roll(np.roll(R, dj, 0), di, 1)
                 s += Rn; c += Rn > 0
             R = np.where(z & (c > 0), s / np.maximum(c, 1), R)
+        # each bin raised to the highest skin among its neighbours: radius()
+        # blends four bins, and over a hollow (the temple) a bin's own peak
+        # averaged with lower ones fell a tenth of a millimetre inside the
+        # skin, where the skin drew over the hair and the temples showed
+        # bare, as if shaved
+        Rp = np.pad(R, ((1, 1), (0, 0)), mode='edge')
         raw = R.copy()
+        for dj in (-1, 0, 1):
+            for di in (-1, 0, 1):
+                raw = np.maximum(raw, np.roll(Rp[1 + dj:1 + dj + self.NE], di, 1))
+        R = raw.copy()
         for _ in range(3):
             R = 0.5 * R + 0.125 * (np.roll(R, 1, 0) + np.roll(R, -1, 0) + np.roll(R, 1, 1) + np.roll(R, -1, 1))
         # softened, but never inside the skin
@@ -177,8 +187,12 @@ def hairline_elev(a, style):
     front)."""
     aa = np.abs(a)
     # forehead, temples, over the ears, behind them, the nape
-    # (the ear spans about 1.0 to 2.3 radians: the hair runs above it, then
-    # drops behind it to the nape)
+    # (about the skull's centre, a centimetre and a half above the eyes, the
+    # ear's top is level with the eye, at -0.18, and its front edge at 1.43
+    # radians: a woman's hair comes down before it to a short soft sideburn,
+    # runs over it a few millimetres clear, then drops behind it to the
+    # nape. Held two or three centimetres above it, the hair left a band of
+    # bare scalp over the ear, as if the sides were shaved.)
     if style == 'f':
         # (an updo's nape: the hairline level with the lobes of the ears,
         # in a shallow curve across the neck, not a point run down it; any
@@ -187,7 +201,7 @@ def hairline_elev(a, style):
         # (over the brow a rounded arch, falling away from the middle from
         # the first, so that seen from a little above it is still an arch
         # and not drawn by the perspective into an M)
-        pts = [(0, 0.44), (0.25, 0.412), (0.5, 0.335), (0.9, 0.215), (1.08, 0.135), (1.2, 0.04), (1.3, 0.08), (1.45, 0.17), (1.85, 0.1), (2.05, -0.42), (2.3, -0.67), (2.6, -0.75), (2.9, -0.78), (np.pi, -0.79)]
+        pts = [(0, 0.44), (0.25, 0.412), (0.5, 0.335), (0.9, 0.215), (1.08, 0.12), (1.2, 0.02), (1.3, -0.12), (1.37, -0.26), (1.43, -0.2), (1.5, -0.1), (1.65, -0.08), (1.8, -0.1), (1.95, -0.22), (2.05, -0.42), (2.3, -0.67), (2.6, -0.75), (2.9, -0.78), (np.pi, -0.79)]
     else:
         pts = [(0, 0.42), (0.5, 0.37), (0.9, 0.27), (1.15, 0.2), (1.55, 0.16), (1.85, 0.08), (2.05, -0.45), (2.35, -0.83), (2.8, -0.98), (np.pi, -1.0)]
     xs, ys = zip(*pts)
