@@ -829,108 +829,88 @@ function damaskMask() {
       x.bezierCurveTo(L * 0.3, -W, L * 0.75, -W * 0.8, L, 0);
       x.bezierCurveTo(L * 0.75, W * 0.8, L * 0.3, W, 0, 0);
     };
+    // The figure is all broad masses of satin, as a damask's is: the fruit
+    // sits in a cup of two acanthus leaves that sweep up beside it and curl
+    // out at their tips, crowned by sepals and a bud. (Drawn in thin lines,
+    // a ring of crescents round a pineapple, it read as a printed paper.)
     const motif = () => {
       x.fillStyle = '#fff';
       x.strokeStyle = '#fff';
       x.lineCap = 'round';
-      // the pomegranate, its crown and its seeds
-      ellipse(0, 20, 64, 80);
+      x.lineJoin = 'round';
+      // the pomegranate, its seeds showing where the rind has split
+      ellipse(0, 6, 74, 90);
       x.fill();
-      mirror(() => {
-        x.beginPath();
-        x.moveTo(0, -52); x.quadraticCurveTo(8, -100, 0, -128); x.quadraticCurveTo(-8, -100, 0, -52);
-        x.moveTo(10, -56); x.quadraticCurveTo(30, -92, 32, -114); x.quadraticCurveTo(16, -96, 2, -60);
-        x.moveTo(24, -50); x.quadraticCurveTo(52, -70, 62, -94); x.quadraticCurveTo(40, -82, 18, -56);
-        x.fill();
-      });
       cut(() => {
-        x.lineWidth = 6;
-        ellipse(0, 22, 47, 61);
-        x.stroke();
-        for (let gy = -24; gy <= 70; gy += 15) {
-          for (let gx = -40; gx <= 40; gx += 15) {
-            const ox = gx + ((Math.round((gy + 24) / 15) % 2) * 7.5);
-            if ((ox / 36) ** 2 + ((gy - 22) / 48) ** 2 < 1) { ellipse(ox, gy, 4.2, 5.2); x.fill(); }
+        for (let gy = -58; gy <= 34; gy += 13) {
+          for (let gx = -44; gx <= 44; gx += 13) {
+            const ox = gx + ((Math.round((gy + 58) / 13) % 2) * 6.5);
+            if ((ox / 40) ** 2 + ((gy + 14) / 46) ** 2 < 1) { ellipse(ox, gy, 3.6, 4.6); x.fill(); }
           }
         }
       });
-      ellipse(0, 22, 15, 21);
-      x.fill();
-      // acanthus sweeping round it from the stem, curling out at the top
+      // sepals, and a bud on a short stalk above them
       mirror(() => {
+        for (const [px, py, a, L, w] of [[0, -76, -Math.PI / 2, 60, 15], [16, -74, -1.05, 54, 14], [32, -66, -0.62, 44, 12]]) {
+          x.save(); x.translate(px, py); x.rotate(a); leafShape(L, w); x.fill(); x.restore();
+        }
+        x.save(); x.translate(2, -176); x.rotate(-Math.PI / 2 + 0.5); leafShape(44, 13); x.fill(); x.restore();
+        x.save(); x.translate(3, -146); x.rotate(-0.4); leafShape(42, 12); x.fill(); x.restore();
+      });
+      x.lineWidth = 7;
+      x.beginPath(); x.moveTo(0, -120); x.lineTo(0, -180); x.stroke();
+      ellipse(0, -198, 16, 26);
+      x.fill();
+      mirror(() => {
+        // the cup: a broad leaf from the stem, up beside the fruit
         x.beginPath();
-        x.moveTo(16, 132);
-        x.bezierCurveTo(70, 140, 150, 110, 172, -10);
-        x.bezierCurveTo(186, -100, 150, -190, 82, -228);
-        x.bezierCurveTo(52, -244, 22, -244, 6, -236);
-        x.bezierCurveTo(44, -220, 128, -170, 130, -100);
-        x.bezierCurveTo(134, -30, 128, 76, 24, 116);
+        x.moveTo(6, 152);
+        x.bezierCurveTo(96, 154, 178, 102, 190, 4);
+        x.bezierCurveTo(198, -56, 216, -104, 256, -124);
+        x.bezierCurveTo(226, -138, 188, -120, 168, -86);
+        x.bezierCurveTo(132, -44, 104, 36, 70, 82);
+        x.bezierCurveTo(52, 104, 30, 116, 6, 118);
         x.closePath();
         x.fill();
-        // scalloped outer edge and the lobes between the fingers
-        cut(() => {
-          const pts = [[150, 96], [174, 40], [182, -24], [178, -84], [160, -146], [126, -196], [84, -226]];
-          for (const [px, py] of pts) { ellipse(px + 7, py, 11, 9, Math.atan2(py, px)); x.fill(); }
-          // the midrib, and veins off it
-          x.lineWidth = 3.2;
-          x.beginPath();
-          x.moveTo(30, 124); x.bezierCurveTo(130, 110, 158, 0, 152, -80); x.bezierCurveTo(140, -150, 100, -204, 40, -234);
-          x.stroke();
-          x.lineWidth = 2.2;
-          for (const [a, b2, c2, d2] of [[128, 60, 158, 30], [140, -10, 168, -40], [136, -80, 160, -120], [112, -150, 132, -186], [100, 92, 130, 112]]) {
-            x.beginPath(); x.moveTo(a, b2); x.lineTo(c2, d2); x.stroke();
-          }
-        });
-        // pointed lobes standing off the outer edge, curling upward
-        for (const [px, py, ang, L] of [[168, 70, -0.2, 52], [186, -8, -0.55, 58], [182, -96, -0.9, 52], [150, -170, -1.25, 44]]) {
-          x.save(); x.translate(px - 12, py); x.rotate(ang); leafShape(L, 13); x.fill(); x.restore();
+        // lobes standing off its outer edge, curling upward
+        for (const [px, py, a, L, w] of [[146, 108, -0.2, 52, 16], [182, 34, -0.68, 50, 15], [196, -48, -0.98, 42, 12]]) {
+          x.save(); x.translate(px, py); x.rotate(a); leafShape(L, w); x.fill(); x.restore();
         }
-        // the curl: a volute coming off the leaf tip
-        x.lineWidth = 9;
+        // the midrib, woven as a parting in the satin
+        cut(() => {
+          x.lineWidth = 2.6;
+          x.beginPath();
+          x.moveTo(26, 138); x.bezierCurveTo(120, 118, 170, 40, 186, -30); x.bezierCurveTo(196, -76, 214, -104, 244, -122);
+          x.stroke();
+        });
+        // the tip rolls over into a volute
+        x.lineWidth = 8;
         x.beginPath();
-        for (let k = 0; k <= 40; k++) {
-          const t = k / 40, ang = -Math.PI * 0.2 + t * Math.PI * 2.1, r = 34 * (1 - t * 0.78);
-          const px = 112 + Math.cos(ang) * r, py = -236 + Math.sin(ang) * r;
+        for (let k = 0; k <= 32; k++) {
+          const t = k / 32, ang = -Math.PI * 0.55 + t * Math.PI * 1.9, r = 24 * (1 - t * 0.7);
+          const px = 250 + Math.cos(ang) * r, py = -100 + Math.sin(ang) * r;
           if (k) x.lineTo(px, py); else x.moveTo(px, py);
         }
         x.stroke();
-        ellipse(112, -236, 7, 7);
-        x.fill();
-        // tendrils and small leaves along the stem
-        x.lineWidth = 7;
-        x.beginPath(); x.moveTo(0, 120); x.bezierCurveTo(4, 170, 0, 210, 0, 244); x.stroke();
-        x.save(); x.translate(4, 196); x.rotate(0.5); leafShape(64, 18); x.fill(); x.restore();
-        x.save(); x.translate(2, 236); x.rotate(-0.35); leafShape(48, 14); x.fill(); x.restore();
-        x.lineWidth = 4;
-        x.beginPath(); x.moveTo(150, 110); x.bezierCurveTo(196, 140, 214, 100, 196, 82); x.stroke();
-        ellipse(192, 86, 6, 6);
-        x.fill();
+        // the stem below, with two broad leaves spreading from it
+        x.lineWidth = 10;
+        x.beginPath(); x.moveTo(0, 140); x.bezierCurveTo(4, 180, 0, 214, 0, 240); x.stroke();
+        x.save(); x.translate(4, 172); x.rotate(0.42); leafShape(88, 25); x.fill(); x.restore();
+        x.save(); x.translate(2, 218); x.rotate(0.16); leafShape(58, 17); x.fill(); x.restore();
       });
     };
+    // where the stems cross, a broad flower on a filled heart
     const rosette = () => {
       x.fillStyle = '#fff';
       x.strokeStyle = '#fff';
-      for (let k = 0; k < 8; k++) {
-        x.save(); x.rotate((k / 8) * Math.PI * 2); leafShape(56, 15); x.fill(); x.restore();
-        x.save(); x.rotate(((k + 0.5) / 8) * Math.PI * 2); x.translate(40, 0); leafShape(30, 8); x.fill(); x.restore();
+      x.lineCap = 'round';
+      for (let k = 0; k < 6; k++) {
+        x.save(); x.rotate((k / 6) * Math.PI * 2 - Math.PI / 2); leafShape(62, 26); x.fill(); x.restore();
+        x.save(); x.rotate(((k + 0.5) / 6) * Math.PI * 2 - Math.PI / 2); leafShape(42, 15); x.fill(); x.restore();
       }
-      cut(() => { ellipse(0, 0, 20, 20); x.fill(); });
-      ellipse(0, 0, 11, 11);
+      ellipse(0, 0, 24, 24);
       x.fill();
-      cut(() => {
-        x.lineWidth = 2;
-        for (let k = 0; k < 8; k++) { x.save(); x.rotate((k / 8) * Math.PI * 2); x.beginPath(); x.moveTo(24, 0); x.lineTo(50, 0); x.stroke(); x.restore(); }
-      });
-      // sprays to either side, on a curving stem
-      for (const sd of [-1, 1]) {
-        x.save(); x.scale(sd, 1);
-        x.lineWidth = 4;
-        x.beginPath(); x.moveTo(60, 0); x.bezierCurveTo(90, -20, 110, 10, 132, -6); x.stroke();
-        for (const [px, py, a, L] of [[78, -8, -0.9, 36], [96, -2, 0.8, 34], [112, -6, -0.7, 30], [128, -6, 0.1, 30]]) {
-          x.save(); x.translate(px, py); x.rotate(a); leafShape(L, 9); x.fill(); x.restore();
-        }
-        x.restore();
-      }
+      cut(() => { for (let k = 0; k < 7; k++) { const a = (k / 7) * Math.PI * 2; ellipse(Math.cos(a) * 12, Math.sin(a) * 12, 3, 3); x.fill(); } });
     };
     const at = (cx, cy, fn) => {
       for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) {
@@ -938,10 +918,40 @@ function damaskMask() {
       }
     };
     const scaled = (k, fn) => () => { x.scale(k, k); fn(); };
-    at(S * 0.25, S * 0.25, scaled(1.12, motif));
-    at(S * 0.75, S * 0.75, scaled(1.12, motif));
-    at(S * 0.75, S * 0.25, scaled(1.7, rosette));
-    at(S * 0.25, S * 0.75, scaled(1.7, rosette));
+    // The lattice: in each column two leafy stems wave in opposition and
+    // cross at the flowers, framing each fruit in an ogival lens; the
+    // columns interlock without touching. (Fruits and flowers alone, set
+    // out on a bare ground, read as sprigs on a paper.)
+    const A = 0.3 * S;
+    x.fillStyle = '#fff';
+    x.strokeStyle = '#fff';
+    x.lineCap = 'round';
+    for (const [cx, y0] of [[S * 0.25, S * 0.75], [S * 0.75, S * 0.25]]) {
+      for (const sg of [-1, 1]) {
+        const px = (y) => cx + sg * A * Math.sin((Math.PI * (y - y0)) / S);
+        for (const ox of [-S, 0, S]) {
+          x.lineWidth = 18;
+          x.beginPath();
+          for (let y = -S; y <= 2 * S; y += 4) { if (y > -S) x.lineTo(px(y) + ox, y); else x.moveTo(px(y) + ox, y); }
+          x.stroke();
+          // leaves off the stem on its outer side, pointing up the growth,
+          // clear of the flowers at the crossings
+          for (let y = -S + 50; y <= 2 * S; y += 100) {
+            const ph = (((y - y0) / S) % 1 + 1) % 1;
+            if (ph < 0.15 || ph > 0.85) continue;
+            const out = Math.sign(Math.sin((Math.PI * (y - y0)) / S)) * sg;
+            const dx = (sg * A * Math.PI / S) * Math.cos((Math.PI * (y - y0)) / S);
+            const up = Math.atan2(-1, -dx);
+            const big = Math.round((y + S) / 100) % 2;
+            x.save(); x.translate(px(y) + ox, y); x.rotate(up + out * (big ? 0.75 : 0.6)); leafShape(big ? 66 : 50, big ? 19 : 15); x.fill(); x.restore();
+          }
+        }
+      }
+    }
+    at(S * 0.25, S * 0.25, scaled(0.98, motif));
+    at(S * 0.75, S * 0.75, scaled(0.98, motif));
+    at(S * 0.75, S * 0.25, scaled(1.6, rosette));
+    at(S * 0.25, S * 0.75, scaled(1.6, rosette));
     return c;
   });
 }
@@ -976,24 +986,40 @@ export function damaskSet() {
     const hi = hx.createImageData(S, S);
     const rc = canvas(S), rx = rc.getContext('2d');
     const ri = rx.createImageData(S, S);
+    const ac = canvas(S), ax = ac.getContext('2d');
+    const ai = ax.createImageData(S, S);
     for (let y = 0; y < S; y++) for (let xx = 0; xx < S; xx++) {
       const i = y * S + xx, k = mask[i];
       // twill on the diagonal in the ground, long satin floats across the motif
       const twill = 0.5 + 0.5 * Math.sin(((xx + y) % 6) / 6 * Math.PI * 2);
       const satin = 0.5 + 0.5 * Math.sin((y % 4) / 4 * Math.PI * 2);
-      const h = 0.35 + 0.35 * k + 0.1 * (twill * (1 - k) + satin * k) + slub[y] * (1 - k) + slub[xx] * k;
+      // (the figure and the ground are one cloth, one thickness: raised by
+      // a third of the height, the motif's edges caught the candlelight as
+      // embossed outlines and the wall read as a stencilled paper)
+      const h = 0.35 + 0.03 * k + 0.1 * (twill * (1 - k) + satin * k) + slub[y] * (1 - k) + slub[xx] * k;
       const o = i * 4;
       hi.data[o] = hi.data[o + 1] = hi.data[o + 2] = Math.max(0, Math.min(255, h * 255));
       hi.data[o + 3] = 255;
-      const rough = 0.86 - 0.44 * k + 0.05 * (twill - 0.5) * (1 - k) + slub[y] * 0.3;
+      // (the satin no glossier than a silk can be: at 0.42 every candle
+      // lit the figure as a gold print on a black ground)
+      const rough = 0.8 - 0.3 * k + 0.05 * (twill - 0.5) * (1 - k) + slub[y] * 0.3;
       ri.data[o] = ri.data[o + 1] = ri.data[o + 2] = Math.max(0, Math.min(255, rough * 255));
       ri.data[o + 3] = 255;
+      // the floats' direction: the figure's warp runs up the wall, the
+      // ground's weft across it, so a light catches the one or the other
+      // as it moves round (strength in blue: the satin's floats the longer)
+      ai.data[o] = (1 - 0.5 * k) * 255;
+      ai.data[o + 1] = (0.5 + 0.5 * k) * 255;
+      ai.data[o + 2] = (0.55 + 0.45 * k) * 255;
+      ai.data[o + 3] = 255;
     }
     hx.putImageData(hi, 0, 0);
     rx.putImageData(ri, 0, 0);
+    ax.putImageData(ai, 0, 0);
     const normal = heightToNormal(hc, 3);
     const rough = finish(rc, { srgb: false });
-    return { normal, rough };
+    const aniso = finish(ac, { srgb: false });
+    return { normal, rough, aniso };
   });
 }
 

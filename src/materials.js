@@ -35,12 +35,22 @@ export function materials() {
     });
   };
 
-  // silk damask on the walls: one weave, three colourways, ~1.2 m repeat
+  // silk damask on the walls: one weave, three colourways, ~1.6 m repeat
   const dam = T.damaskSet();
+  // The figure is in the weave, not the dye: the satin floats run up the
+  // wall and the ground's across, so the light finds the one or the other,
+  // and the gloss of a dyed silk is coloured by the silk.
   const damask = (ground, motif, key) => {
-    const mat = std({ map: T.damaskColor(ground, motif, key), normalMap: dam.normal, roughnessMap: dam.rough, roughness: 1, envMapIntensity: 0.6 });
+    const silk = new THREE.Color(motif).getHSL({});
+    const mat = new THREE.MeshPhysicalMaterial({
+      map: T.damaskColor(ground, motif, key), normalMap: dam.normal, roughnessMap: dam.rough, roughness: 1,
+      anisotropyMap: dam.aniso, anisotropy: 0.75,
+      specularColor: new THREE.Color().setHSL(silk.h, Math.min(1, silk.s * 0.6), 0.7), specularIntensity: 0.85,
+      envMapIntensity: 0.6,
+    });
     mat.normalScale.setScalar(0.6);
-    for (const t of [mat.map, mat.normalMap, mat.roughnessMap]) t.repeat.set(2.5, 2.5);
+    // (a repeat of 1.6 m: the figure as broad as a damask's for a great room)
+    for (const t of [mat.map, mat.normalMap, mat.roughnessMap, mat.anisotropyMap]) t.repeat.set(1.9, 1.9);
     return mat;
   };
 
