@@ -125,7 +125,7 @@ export class NPCManager {
     const gown = r() < 0.35;
     const mask = MASKS[Math.floor(r() * MASKS.length)];
     const headwear = gown ? (r() < 0.5 ? 'bun' : 'hood') : r() < 0.62 ? 'hood' : 'tricorn';
-    return {
+    const o = {
       build: gown ? 'gown' : 'robe',
       robe: gown ? GOWNS[Math.floor(r() * GOWNS.length)] : ROBES[Math.floor(r() * ROBES.length)],
       mask: gown && r() < 0.5 ? (r() < 0.5 ? 'colombina' : 'feather') : mask,
@@ -137,6 +137,10 @@ export class NPCManager {
       brocade: r() < 0.5,
       ...extra,
     };
+    // the plumes of a feather mask stand out of a hood, or into a hat's
+    // brim, like a wing: only a dressed head wears one
+    if (o.mask === 'feather' && o.headwear !== 'bun') o.mask = 'colombina';
+    return o;
   }
 
   populate() {

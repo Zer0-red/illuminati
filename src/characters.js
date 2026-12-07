@@ -3789,9 +3789,15 @@ const HSKIN_LIGHT = 'float gSkinThin = 0.2;\nvec3 gSkinGeo = vec3( 0.0, 0.0, 1.0
   .replace('void RE_IndirectDiffuse_Physical(', `vec3 skinAmbient( vec3 c ) {
   // (only the cool excess: candlelit warmth is left as it is, and so is the
   // brightness)
+  // (the probes' harmonics ring a little below zero on the far side of a
+  // head from the light: taken as they come, the luminance ratio below ran
+  // away there and lit the back of the head like a lamp)
+  c = max( c, vec3( 0.0 ) );
   vec3 w = vec3( c.r, min( c.g, c.r * 0.97 ), min( c.b, c.r * 0.88 ) );
   const vec3 lw = vec3( 0.2126, 0.7152, 0.0722 );
-  w *= dot( c, lw ) / max( dot( w, lw ), 1e-6 );
+  float lc = dot( c, lw ), lv = dot( w, lw );
+  // where there is next to no red to warm it, the light is left as it was
+  w = lv > 0.25 * lc ? w * ( lc / lv ) : c;
   return mix( c, w, SKIN_WARM );
 }
 void RE_IndirectDiffuse_Physical(`);
@@ -4681,25 +4687,35 @@ function laceMaterial(hang = false) {
 // deepen toward the hem, the hem itself rising and dipping with them and
 // hanging lower on one side (`droop`, toward -z). The lace's hem (v = 0)
 // along the bottom, `rep` repeats of it round.
-function ruffleGeometry(key, { r0, r1, h, folds = 16, amp = 0.12, rep = 4, droop = 0, seed = 0 }) {
+//
+// `irr` gathers it unevenly, as a hand gathers lace: flutes crowded in one
+// place and spread in another, some deep and some shallow, and the hem
+// rising and dipping by `hemv` of its length; `flare` turns the hem out
+// where the starch has gone out of it; `hollow` is how dark the deep of
+// a flute is.
+function ruffleGeometry(key, { r0, r1, h, folds = 16, amp = 0.12, rep = 4, droop = 0, seed = 0, irr = 0, hemv = 0, flare = 0, hollow = 0.4 }) {
   return geo('ruffle-' + key, () => {
-    const NA = folds * 6, NT = 8;
+    const NA = folds * (irr ? 10 : 6), NT = irr ? 12 : 8;
     const pos = [], uv = [], idx = [], col = [];
     for (let j = 0; j <= NT; j++) {
       const t = j / NT;
       for (let i = 0; i <= NA; i++) {
         const a = (i / NA) * Math.PI * 2;
+        // (whole harmonics of the round, so the gathering closes on itself)
+        const ph = a * folds + seed + irr * (1.1 * Math.sin(a * 2 + seed * 2.1) + 0.6 * Math.sin(a * 5 + seed * 3.7));
+        const depth = 1 + irr * (0.4 * Math.sin(a * 3 + seed * 1.3) + 0.25 * Math.sin(a * 7 + seed * 0.7));
         // (round crests: a strong second harmonic drew each flute to a point,
         // the hem a crown of spikes)
-        const f = Math.sin(a * folds + seed) + 0.16 * Math.sin(a * folds * 2 + seed * 1.7);
-        const r = (r0 + (r1 - r0) * Math.pow(t, 0.75)) * (1 + amp * Math.pow(t, 0.8) * f);
+        const f = (Math.sin(ph) + 0.16 * Math.sin(ph * 2 + seed * 1.7)) * depth;
+        const r = (r0 + (r1 - r0) * Math.pow(t, 0.75)) * (1 + amp * Math.pow(t, 0.8) * f + flare * t * t * t);
         const back = Math.max(0, -Math.sin(a));
-        const y = -t * h * (1 + droop * back) - 0.005 * t * Math.cos(a * folds + seed) - 0.003 * t * Math.sin(a * 3 + seed * 2.3);
+        const len = 1 + hemv * (0.6 * Math.sin(a * 2 + seed * 2.9) + 0.4 * Math.sin(a * 5 + seed * 1.1));
+        const y = -t * h * len * (1 + droop * back) - 0.005 * t * Math.cos(ph) * depth - 0.003 * t * Math.sin(a * 3 + seed * 2.3);
         pos.push(Math.cos(a) * r, y, Math.sin(a) * r);
         uv.push((i / NA) * rep, 1 - t);
         // in shadow in the hollow of each flute, and up under the cuff
         // where it is gathered onto its band
-        const k = (0.6 + 0.4 * Math.pow(0.5 + 0.5 * Math.max(-1, Math.min(1, f)), 0.7)) * (0.5 + 0.5 * smooth(0, 0.45, t));
+        const k = (1 - hollow + hollow * Math.pow(0.5 + 0.5 * Math.max(-1, Math.min(1, f)), 0.7)) * (0.5 + 0.5 * smooth(0, 0.45, t));
         col.push(k, k, k);
       }
     }
@@ -5882,9 +5898,16 @@ export function createCharacter(opts = {}) {
         elbow.add(b);
       }
       // the shirt's ruffle falling from under the cuff over the glove
-      const lace = new THREE.Mesh(ruffleGeometry('cuffLace', { r0: 0.04, r1: 0.054, h: 0.048, folds: 15, amp: 0.11, rep: 4, droop: 0.25, seed: 0.7 }), laceMaterial(true));
-      lace.position.set(0, -0.24, 0.027);
-      elbow.add(lace);
+      // in two tiers, gathered full and unevenly, the lower longer and
+      // falling open over the back of the hand
+      for (let k = 0; k < 2; k++) {
+        const lace = new THREE.Mesh(ruffleGeometry('cuffLace3-' + k + s, {
+          r0: 0.04 + k * 0.002, r1: 0.056 + k * 0.006, h: 0.036 + k * 0.016, folds: 17 + k * 3, amp: 0.2, rep: 4 + k, droop: 0.3,
+          seed: 0.7 + k * 2.3 + (s > 0 ? 1.4 : 0), irr: 0.55, hemv: 0.18, flare: 0.1, hollow: 0.55,
+        }), laceMaterial(true));
+        lace.position.set(0, -0.236 - k * 0.006, 0.027);
+        elbow.add(lace);
+      }
       // palm to the thigh, the thumb forward
       const hand = new THREE.Mesh(handRig(s), gloveHandMaterial(glove));
       hand.position.set(0, -0.27, 0.027);
