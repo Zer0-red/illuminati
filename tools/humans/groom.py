@@ -391,7 +391,7 @@ def roll_locks(skull, rolls, m, rs):
                 ca, sa = np.cos(ang)[:, None], np.sin(ang)[:, None]
                 rad = ca * n0[idx] + sa * b0[idx]
                 # never down between the roll and the head
-                lift = r[idx] * (1.02 + 0.04 * rs.random() + 0.035 * np.sin(np.pi * tt))
+                lift = r[idx] * (1.04 + 0.04 * rs.random() + 0.035 * np.sin(np.pi * tt))
                 pts = axis[idx] + rad * lift[:, None]
                 keep = np.cos(ang) > -0.55
                 if keep.sum() < 8:
@@ -411,34 +411,66 @@ def roll_tubes(skull, C, rolls):
     ms = Mesh()
     for side in (-1, 1):
         for (e0, a0, a1, R) in rolls:
-            NA, NZ = 44, 48
+            NA, NZ = 40, 100
             ang = np.linspace(0, 2 * np.pi, NA)
-            tz = np.linspace(0, 1, NZ)
+            # (closer together toward the front, where the spiral is)
+            tz = np.linspace(0, 1, NZ) ** 1.5
             axis, T, n0, b0, r = roll_axis(skull, side, e0, a0, a1, R, tz)
             # the front end is not closed: the hair was wound on a paper, and
             # the roll is open down its middle, the hairs spiralling into a
             # shadowed hole (closed, it reads as a sawn log)
-            HOLE = 0.36
+            HOLE = 0.28
             r = np.where(tz < 0.07, R * (HOLE + (1 - HOLE) * np.clip(tz / 0.07, 0, 1) ** 0.45), r)
             ca, sa = np.cos(ang)[:, None, None], np.sin(ang)[:, None, None]
             ring = ca * n0[None] + sa * b0[None]                                   # (NA,NZ,3)
+            sl = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(axis, axis=0), axis=1))])
             # pressed a little flat against the head, and not quite even
             lump = 1 + 0.05 * np.sin(3 * ang[:, None] + 11 * tz[None, :] + side) + 0.03 * np.sin(7 * ang[:, None] - 5 * tz[None, :])
             flat = 1 - 0.18 * np.clip(-np.cos(ang), 0, 1)[:, None]
-            rr = r[None, :] * lump * flat
+            # A roll is not a smooth tube: it was wound from locks laid side
+            # by side along it, each a band of hair a few millimetres wide
+            # going round it with the hairs, rounded across and parted from
+            # the next by a shadowed groove (smooth, it reads as putty).
+            # The bands follow the hairs' own helix (Tw: 0.15 along for each
+            # unit round), two to the turn so the phase meets itself
+            # round the back; uneven in width and fullness.
+            BW = 0.15 * R * 2 * np.pi / 2
+            ph = sl[None, :] / BW - 2 * ang[:, None] / (2 * np.pi)
+            ph = ph + 0.16 * np.sin(np.pi * ph + 1.0 + side) + 0.08 * np.sin(3 * np.pi * ph + 2.0)
+            band = np.abs(np.sin(np.pi * ph)) ** 0.55
+            full = (0.7 + 0.3 * np.sin(sl[None, :] / 0.011 + 2.0 * side + 1.3)) * (0.7 + 0.3 * np.sin(2 * ang[:, None] + sl[None, :] / 0.007 + side))
+            # the open front end: the hair spiralling in, three turns from
+            # the rim down to the hole, a groove between each
+            endw = 1 - smooth(0.05, 0.075, tz)[None, :]
+            rn = np.clip((r / R - HOLE) / (1 - HOLE), 0, 1)[None, :]
+            sp = np.abs(np.sin(np.pi * (3.0 * rn + side * ang[:, None] / (2 * np.pi)))) ** 0.6
+            rr = r[None, :] * lump * flat * (1 + (1 - endw) * 0.055 * full * (band - 0.62))
             P = axis[None] + ring * rr[..., None]
-            # normals: round the roll, tilted toward its ends where it narrows
+            # (the spiral's grooves sunk a little into the end)
+            P = P + T[None] * (endw * 0.0006 * (1 - sp))[..., None]
+            # normals from the surface itself, round the seam where the first
+            # and last columns meet
+            def wrapd(X):
+                nx = np.concatenate([X[1:2], X[2:], X[1:2]], 0)
+                pv = np.concatenate([X[-2:-1], X[:-2], X[-2:-1]], 0)
+                return nx - pv
+            dA = wrapd(P)
+            dZ = np.gradient(P, axis=1)
+            Nn = norm(np.cross(dZ, dA))
+            # (out of the roll, as the analytic ones were)
             dr = np.gradient(r) / np.maximum(np.linalg.norm(np.gradient(axis, axis=0), axis=-1), 1e-6)
-            Nn = norm(ring - T[None] * dr[None, :, None])
+            N0 = norm(ring - T[None] * dr[None, :, None])
+            Nn = np.where(np.sum(Nn * N0, -1, keepdims=True) < 0, -Nn, Nn)
+            Nn = norm(Nn + 0.25 * N0)
             # the hairs run round the roll, wound a little along it
             Tw = norm(-sa * n0[None] + ca * b0[None] + 0.15 * T[None])
-            sl = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(axis, axis=0), axis=1))])
             UV = np.stack([np.broadcast_to(ang[:, None] / (2 * np.pi) + sl[None, :] / 0.05, (NA, NZ)),
                            np.broadcast_to(sl[None, :] / 0.03, (NA, NZ))], -1)
             # in shadow where it lies against the head and down its underside,
-            # and deep in the spiral of its front end
+            # in the grooves, and deep in the spiral of its front end
             under = np.clip(-np.cos(ang), 0, 1)[:, None]
-            shade = (0.92 - 0.42 * under) * (0.55 + 0.45 * smooth(0.0, 0.08, tz))[None, :] * (1 - 0.25 * smooth(0.75, 1.0, tz))[None, :]
+            groove = (1 - endw) * (1 - 0.26 * full * (1 - band)) + endw * (0.6 + 0.4 * sp)
+            shade = (0.92 - 0.42 * under) * (0.55 + 0.45 * smooth(0.0, 0.08, tz))[None, :] * (1 - 0.25 * smooth(0.75, 1.0, tz))[None, :] * groove
             ms.grid(P, Nn, UV, shade, np.ones((NA, NZ)), T=Tw)
             # the hole: from the lip of the front end down into the roll, its
             # walls the innermost turns of hair, darkening as they go in, and
