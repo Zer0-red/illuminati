@@ -5916,7 +5916,10 @@ export function createCharacter(opts = {}) {
       pivot.userData.elbow = elbow;
       // (kept whole, so the wrist can bend: gait.js)
       pivot.userData.hand = hand;
-      pivot.rotation.z = s * 0.09;
+      // (out far enough that the hand hangs beside the coat's flared skirt:
+      // nearer the body, the skirt swallowed it to the knuckles and what
+      // showed of it read as a white mitten)
+      pivot.rotation.z = s * 0.16;
       body.add(pivot);
       arms.push(pivot);
     }

@@ -244,7 +244,7 @@ export class Gait {
       const elM = lerp(ELBOW0 + (cyc(WALK.armE, qa) - ELBOW0) * gA, cyc(RUN.armE, qa), run);
       swing = lerp(swing, swM * w, mw);
       arm.rotation.x = swing - cr * 0.42 + (1 - w) * Math.sin(t * 1.35 + i) * 0.015;
-      arm.rotation.z = side * (0.09 + run * 0.12 + cr * 0.14 + w * mw * cap('armA', qa, g, 1));
+      arm.rotation.z = side * (0.16 + run * 0.08 + cr * 0.1 + w * mw * cap('armA', qa, g, 1));
       arm.position.y = this.armBase[i].y + (1 - w) * breath * 0.0035;
       const elbow = arm.userData.elbow;
       const elP = 0.18 + w * (0.12 + Math.max(0, -swing) * 0.6) + run * 1.25 + cr * 0.7;
