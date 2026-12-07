@@ -4,6 +4,25 @@
 import * as THREE from 'three';
 import { lightDecay } from './arealight.js';
 
+// Soft shadows without the per-pixel noise. three's PCF turns a five-tap
+// disc by an interleaved-gradient noise for a temporal AA to average away;
+// with none here, every penumbra (and a far pillar's whole shadow, its
+// penumbra widened by the distance) read as a dot screen. A fixed
+// twelve-tap disc, each tap a hardware 2x2 comparison, is smooth alone.
+{
+  const C = THREE.ShaderChunk;
+  const s0 = C.shadowmap_pars_fragment;
+  let s = s0.replace(/float phi = interleavedGradientNoise\( gl_FragCoord\.xy \) \* PI2;\s*shadow = \(([\s\S]*?)\) \* 0\.2;/,
+    `shadow = 0.0;
+				for ( int i = 0; i < 12; i ++ ) shadow += texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( i, 12, 0.0 ) * radius, shadowCoord.z ) );
+				shadow /= 12.0;`);
+  if (s === s0) console.warn('shadow filter: PCF chunk not patched');
+  s = s.replace(/float phi = interleavedGradientNoise\( gl_FragCoord\.xy \) \* PI2;/g, 'float phi = 0.0;')
+    .replace(/for \( int i = 0; i < 5; i \+\+ \) \{(\s*)vec2 offset = vogelDiskSample\( i, 5, phi \);/, 'for ( int i = 0; i < 12; i ++ ) {$1vec2 offset = vogelDiskSample( i, 12, phi );')
+    .replace(/shadow \*= 0\.2;/, 'shadow /= 12.0;');
+  C.shadowmap_pars_fragment = s;
+}
+
 const flameVert = /* glsl */ `
   attribute float size;
   attribute float phase;
