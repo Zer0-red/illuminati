@@ -889,7 +889,7 @@ function furnishSanctum(ctx) {
     const r = 4.6 + (i % 2) * 0.15;
     F.candle(ctx, Math.cos(a) * r, 0, cz + Math.sin(a) * r, { tall: 0.25 + (i % 3) * 0.12, red: i % 2 === 0 });
   }
-  ctx.lights.addSource(ctx.room, V(0, 2.72, cz), { color: 0xff3a2a, intensity: 18, range: 12, flicker: 0.12, bias: 6, shadow: true, halo: 0.45 });
+  ctx.lights.addSource(ctx.room, V(0, 2.72, cz), { color: 0xff3a2a, intensity: 18, range: 12, flicker: 0.12, bias: 6, shadow: true, halo: 0.45, size: 0.5 });
   // its source: a ruby sanctuary lamp hung over the circle
   F.sanctuaryLamp(ctx, 0, 3.15, cz, R.h - 0.15);
   // altar

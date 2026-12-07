@@ -875,7 +875,7 @@ export function fireplace(ctx, x, z, ry, { w = 2.6, h = 2.0 } = {}) {
   // the fire's light comes from the mouth of the firebox, low: hung out in
   // the room at head height it mirrored in the polished black marble as a
   // bulb floating over the grate, a light the fire could never have cast
-  ctx.lights.addSource(ctx.room, V(x + fx * 0.72, 0.78, z + fz * 0.72), { color: 0xff6a20, intensity: 10, range: 9, flicker: 0.22, bias: 2, shadow: V(fx * 4, -0.35, fz * 4), haloAt: V(x + fx * 0.35, 0.55, z + fz * 0.35), halo: 0.45 });
+  ctx.lights.addSource(ctx.room, V(x + fx * 0.72, 0.78, z + fz * 0.72), { color: 0xff6a20, intensity: 10, range: 9, flicker: 0.22, bias: 2, shadow: V(fx * 4, -0.35, fz * 4), haloAt: V(x + fx * 0.35, 0.55, z + fz * 0.35), halo: 0.45, size: 0.4 });
   const hw = Math.abs(c) * w / 2 + Math.abs(s) * 0.55;
   const hd = Math.abs(s) * w / 2 + Math.abs(c) * 0.55;
   const [ccx, ccz] = loc(0, 0.25);

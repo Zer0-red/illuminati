@@ -2,6 +2,7 @@
 // light sources nearest the player, and every flame in the castle is drawn as
 // a single flickering point sprite batch per room.
 import * as THREE from 'three';
+import { lightDecay } from './arealight.js';
 
 const flameVert = /* glsl */ `
   attribute float size;
@@ -131,7 +132,10 @@ export class LightManager {
   // `glowR`: a source spread wide, as a chandelier's crown of candles is,
   // glows in the air over that radius rather than in one hot point at its
   // middle, where there is only the brass stem.
-  addSource(room, pos, { color = 0xffa04a, intensity = 6, range = 10, flicker = 0.08, bias = 0, shadow = null, haloAt = null, halo = 1, glowR = 0 } = {}) {
+  //
+  // `size`: the radius of the flame or cluster of flames, which softens the
+  // highlight it lights on polish close by (src/arealight.js).
+  addSource(room, pos, { color = 0xffa04a, intensity = 6, range = 10, flicker = 0.08, bias = 0, shadow = null, haloAt = null, halo = 1, glowR = 0, size = glowR || 0.1 } = {}) {
     const s = {
       shadow,
       room,
@@ -141,6 +145,7 @@ export class LightManager {
       haloPos: (haloAt || pos).clone(),
       halo,
       glowR,
+      decay: lightDecay(size),
       color: new THREE.Color(color),
       intensity: intensity * LIGHT_GAIN,
       range: range * 1.35,
@@ -237,6 +242,7 @@ export class LightManager {
         slot.light.position.copy(slot.src.pos);
         slot.light.color.copy(slot.src.color);
         slot.light.distance = slot.src.range;
+        slot.light.decay = slot.src.decay;
       }
     }
     const flick = (s) => {
@@ -256,6 +262,7 @@ export class LightManager {
             l.position.copy(s.pos);
             l.color.copy(s.color);
             l.distance = s.range * 1.2;
+            l.decay = s.decay;
             l.shadow.camera.far = s.range * 1.2;
             if (s.shadow === true) {
               l.target.position.set(s.pos.x, 0, s.pos.z);

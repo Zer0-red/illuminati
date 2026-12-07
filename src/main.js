@@ -5,6 +5,8 @@ import '@fontsource/cinzel/400.css';
 import './style.css';
 
 import * as THREE from 'three';
+// first: it patches the lighting chunks the skin and hair shaders copy
+import './arealight.js';
 import { buildWorld, ROOMS, neighbours, roomAt } from './world.js';
 import { paintNext } from './portraits.js';
 import { captureProbe, boxProjected } from './probes.js';
