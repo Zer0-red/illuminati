@@ -10,7 +10,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
-import { VOL_LIGHTS, VOL_SHAFTS } from './lights.js';
+import { VOL_LIGHTS, VOL_SHAFTS, RELIGHT } from './lights.js';
 
 // Participating media, from the scene's depth: the glow of air around every
 // candle and chandelier (the closed-form integral of an inverse-square light
@@ -20,6 +20,7 @@ import { VOL_LIGHTS, VOL_SHAFTS } from './lights.js';
 const VolumeShader = /* glsl */ `
   #define NL ${VOL_LIGHTS}
   #define NS ${VOL_SHAFTS}
+  #define NR ${RELIGHT}
   uniform sampler2D tDiffuse;
   uniform sampler2D tDepth;
   uniform mat4 projInv;
@@ -34,6 +35,12 @@ const VolumeShader = /* glsl */ `
   uniform int sCount;
   uniform mat4 sInv[NS];
   uniform vec4 sCol[NS];
+  uniform int rCount;
+  uniform vec4 rPos[NR];
+  uniform vec3 rCol[NR];
+  uniform vec4 rBox[NR];
+  uniform vec2 rPar[NR];
+  uniform float relightGain;
   uniform vec4 media;   // halo density, mist density, mist height, mist ambient
   uniform vec3 mistTint;
   uniform float shaftGain;
@@ -74,6 +81,11 @@ const VolumeShader = /* glsl */ `
     return edge * (1.0 - 0.85 * bars * (1.0 - u.z)) * smoothstep(0.0, 0.2, u.z);
   }
 
+  vec3 viewAt(vec2 uv) {
+    vec4 q = projInv * vec4(uv * 2.0 - 1.0, texture2D(tDepth, uv).x * 2.0 - 1.0, 1.0);
+    return q.xyz / q.w;
+  }
+
   void main() {
     vec3 col = texture2D(tDiffuse, vUv).rgb;
     // a candle's glint off a lacquered mask or an eye, caught exactly, can
@@ -90,6 +102,41 @@ const VolumeShader = /* glsl */ `
     rd /= L;
     L = min(L, 60.0);
     vec3 inv = safeInv(rd);
+
+    // The far sources, those with no light of their own: each lights the
+    // surfaces about it as a lightmap would, from the surface's position and
+    // its normal (rebuilt from the depth, from whichever neighbour lies on
+    // the same surface), within the source's own room. Without its albedo
+    // the light is laid on as a gain to what the surface already shows, so
+    // it keeps the damask's figure and the marble's veins. Not on a flame or
+    // its glow (the brightest pixels), nor within a hand's breadth of the
+    // source, where its own candles and brass are.
+    if (rCount > 0 && depth < 1.0) {
+      vec2 px = 1.0 / vec2(textureSize(tDepth, 0));
+      vec3 p0 = v.xyz;
+      vec3 pr = viewAt(vUv + vec2(px.x, 0.0)), pl = viewAt(vUv - vec2(px.x, 0.0));
+      vec3 pu = viewAt(vUv + vec2(0.0, px.y)), pd = viewAt(vUv - vec2(0.0, px.y));
+      vec3 dx = abs(pr.z - p0.z) < abs(p0.z - pl.z) ? pr - p0 : p0 - pl;
+      vec3 dy = abs(pu.z - p0.z) < abs(p0.z - pd.z) ? pu - p0 : p0 - pd;
+      vec3 nv = normalize(cross(dx, dy));
+      if (dot(nv, p0) > 0.0) nv = -nv;
+      vec3 nw = normalize((camWorld * vec4(nv, 0.0)).xyz);
+      vec3 E = vec3(0.0);
+      for (int i = 0; i < NR; i++) {
+        if (i >= rCount) break;
+        vec4 bx = rBox[i];
+        if (wp.x < bx.x - 0.2 || wp.x > bx.z + 0.2 || wp.z < bx.y - 0.2 || wp.z > bx.w + 0.2 || wp.y > rPar[i].y + 0.3) continue;
+        vec3 dl = rPos[i].xyz - wp;
+        float d = length(dl);
+        if (d > rPos[i].w) continue;
+        float ndl = max(dot(nw, dl / d), 0.0);
+        float cut = clamp(1.0 - pow(d / rPos[i].w, 4.0), 0.0, 1.0);
+        E += rCol[i] * ndl * cut * cut / max(pow(d, rPar[i].x), 0.01) * smoothstep(0.12, 0.4, d);
+      }
+      float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      col *= 1.0 + min(E * relightGain, vec3(3.0)) * (1.0 - smoothstep(1.5, 4.0, lum));
+    }
+
     float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + time * 0.618);
     vec3 scat = vec3(0.0);
 
@@ -196,6 +243,7 @@ class VolumePass extends Pass {
         mistTint: { value: new THREE.Color(0x8090a8) },
         shaftGain: { value: 0.09 },
         glowGain: { value: 0.0011 },
+        relightGain: { value: 0.35 },
       },
       vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
       fragmentShader: VolumeShader,

@@ -56,6 +56,9 @@ const LIGHT_GAIN = 2.6;
 // How many sources and moonlit windows the participating-media shaders see.
 export const VOL_LIGHTS = 16;
 export const VOL_SHAFTS = 4;
+// How many of the sources without a light of their own still throw their
+// pool on the walls and floor (src/postfx.js).
+export const RELIGHT = 24;
 
 export class LightManager {
   constructor(scene, count = 8) {
@@ -88,9 +91,18 @@ export class LightManager {
       sCount: { value: 0 },
       sInv: { value: arr(VOL_SHAFTS, () => new THREE.Matrix4()) },
       sCol: { value: arr(VOL_SHAFTS, () => new THREE.Vector4()) },
+      // the far sources' light on the surfaces about them: position and
+      // range, colour x intensity x the share of it no light carries, the
+      // room box, and the decay and the room's ceiling
+      rCount: { value: 0 },
+      rPos: { value: arr(RELIGHT, () => new THREE.Vector4()) },
+      rCol: { value: arr(RELIGHT, () => new THREE.Vector3()) },
+      rBox: { value: arr(RELIGHT, () => new THREE.Vector4()) },
+      rPar: { value: arr(RELIGHT, () => new THREE.Vector2()) },
     };
     this.volSrc = [];
     this.volShafts = [];
+    this.relSrc = [];
   }
 
   // A shaft of moonlight: the window rectangle (corner, edge across, edge up)
@@ -224,6 +236,7 @@ export class LightManager {
         this.spot.want = sc.length && sc[0][0] < sc[0][1].range ? sc[0][1] : null;
       }
       this.volSrc = cands.slice(0, VOL_LIGHTS).map((c) => c[1]);
+      this.relSrc = cands.slice(0, this.pool.length + RELIGHT).map((c) => c[1]);
       this.volShafts = this.shafts.filter((sh) => visibleRooms.has(sh.room))
         .sort((a, b) => a.center.distanceTo(focus) - b.center.distanceTo(focus)).slice(0, VOL_SHAFTS);
       const chosen = new Set(cands.slice(0, this.pool.length).map((c) => c[1]));
@@ -305,5 +318,30 @@ export class LightManager {
       const share = sp && sp.src === s ? 1 - SPLIT * sp.level : 1;
       slot.light.intensity = s.intensity * flick(s) * slot.level * share;
     }
+    // Every source a light does not (or not yet, or no longer wholly)
+    // carry is still lit on the surfaces round it, in the volume pass: the
+    // sconces and candelabra down a long room each throw their warm pool on
+    // the damask and the floor, as they would in a baked lightmap, where
+    // otherwise only the eight nearest did and the rest were bare flames.
+    const real = (this._real ||= new Map());
+    real.clear();
+    for (const slot of this.pool) {
+      if (slot.src) real.set(slot.src, (real.get(slot.src) || 0) + slot.level * (sp && sp.src === slot.src ? 1 - SPLIT * sp.level : 1));
+    }
+    if (sp && sp.src) real.set(sp.src, (real.get(sp.src) || 0) + SPLIT * sp.level);
+    let n = 0;
+    for (const s of this.relSrc) {
+      const w = 1 - Math.min(1, real.get(s) || 0);
+      if (w < 0.01 || n >= RELIGHT) continue;
+      const R = this.rooms[s.room];
+      const k = s.intensity * flick(s) * w;
+      v.rPos.value[n].set(s.pos.x, s.pos.y, s.pos.z, s.range);
+      v.rCol.value[n].set(s.color.r * k, s.color.g * k, s.color.b * k);
+      if (R) v.rBox.value[n].set(R.x0, R.z0, R.x1, R.z1);
+      else v.rBox.value[n].set(-1e4, -1e4, 1e4, 1e4);
+      v.rPar.value[n].set(s.decay, R ? R.h : 50);
+      n++;
+    }
+    v.rCount.value = n;
   }
 }
