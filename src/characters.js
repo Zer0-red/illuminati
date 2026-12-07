@@ -5089,7 +5089,7 @@ export function reachingArms(ch, { white = true, gripping = false, gripSide = 0 
         fore.add(ruff);
       }
     }
-    const sleeve = new THREE.SkinnedMesh(reachSleeveGeometry(gown, L1, s), cloth);
+    const sleeve = new THREE.SkinnedMesh(reachSleeveGeometry(gown, L1, s), gown ? cloth : hangingSleeve(cloth));
     sleeve.frustumCulled = false;
     sleeve.receiveShadow = true;
     upper.add(sleeve);
@@ -5150,12 +5150,14 @@ function reachSleeveGeometry(gown, L1, side = 1) {
           + pit * 0.0075 * drag
           + crook * (0.003 + 0.0095 * ridge) - 0.002 * Math.max(0, -rad.z) * smooth(0.6, 0.9, t);
       }
-      // the upper sleeve full, narrowing a little at the elbow, flaring to the cuff
+      // the upper sleeve full, narrowing a little at the elbow, flaring to the
+      // cuff in broad soft folds (a loose sleeve's mouth, not a stovepipe's)
       const yu = (y0 - y) / (y0 + L1);
+      const wf = Math.min(1, Math.max(0, (-L1 - y) / 0.25));
       const base = y > -L1 ? 0.058 + 0.002 * yu - 0.004 * smooth(0.7, 1, yu)
-        : 0.054 + 0.008 * Math.pow(Math.min(1, (-L1 - y) / 0.25), 1.6);
+        : 0.054 + 0.017 * Math.pow(wf, 1.5);
       const v = (y0 - y) / (y0 - y1);
-      return base + 0.006 * Math.sin(a * 6 + v * 3) * v;
+      return base + 0.006 * Math.sin(a * 6 + v * 3) * v + 0.006 * Math.sin(a * 4 + 1.3 + v * 2) * wf * wf;
     };
     // A robe's sleeve ends in a hem, not a cut: the cloth turned under at
     // the mouth (its thickness rolled round the lip and a few centimetres
@@ -5185,10 +5187,17 @@ function reachSleeveGeometry(gown, L1, side = 1) {
     }, NU, NV, { uvScale: [2, 2] });
     const n = g.attributes.position.count;
     const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
+    // (for a robe: how free the cloth hangs, nothing at the elbow, where the
+    // sleeve lies on the arm, to all of it at the hem; and which way round
+    // the arm each point lies)
+    const hang = new Float32Array(n), rads = new Float32Array(n * 3), P = g.attributes.position;
     for (let i = 0; i < n; i++) {
       // upper arm to the half-turned elbow over the last few centimetres
       // above the joint, and on from it to the forearm below
       const y = meta[i];
+      hang[i] = gown ? 0 : Math.pow(Math.min(1, Math.max(0, (-L1 + 0.02 - y) / 0.27)), 1.4);
+      const rx = P.getX(i), rz = P.getZ(i) - (y < -L1 ? (-L1 - y) * 0.03 : 0), rl = Math.hypot(rx, rz) || 1;
+      rads.set([rx / rl, 0, rz / rl], i * 3);
       const wm = smooth(-L1 + 0.1, -L1 + 0.005, y) * (1 - smooth(-L1 - 0.005, -L1 - 0.1, y));
       const wf = smooth(-L1 - 0.005, -L1 - 0.1, y);
       // (the head, from a little below the shoulder up, partly the body's)
@@ -5198,9 +5207,49 @@ function reachSleeveGeometry(gown, L1, side = 1) {
     }
     g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
     g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+    if (!gown) {
+      g.setAttribute('aHang', new THREE.Float32BufferAttribute(hang, 1));
+      g.setAttribute('aRad', new THREE.Float32BufferAttribute(rads, 3));
+    }
     g.computeBoundingSphere();
     return g;
   });
+}
+
+// A robe's loose sleeve under gravity. Posed, the forearm is a skinned tube
+// that keeps its round mouth whichever way the arm points, so a forearm held
+// level read as a stiff pipe ending in a flat cut. Here the cloth below the
+// arm, free of it toward the hem, sags along the world's down by as much as
+// the arm lies across it: a bag under a level forearm, nothing when the arm
+// hangs. (The cloth on top of the arm lies on it and stays.)
+const hangMats = new WeakMap();
+function hangingSleeve(orig) {
+  let m = hangMats.get(orig);
+  if (m) return m;
+  m = orig.clone();
+  const hook = orig.onBeforeCompile, key = orig.customProgramCacheKey();
+  m.onBeforeCompile = (sh, r) => {
+    hook.call(orig, sh, r);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aHang;\nattribute vec3 aRad;')
+      .replace('#include <skinning_vertex>', `#include <skinning_vertex>
+      #ifdef USE_SKINNING
+      {
+        vec3 rd = normalize( ( skinMatrix * vec4( aRad, 0.0 ) ).xyz );
+        vec3 ax = normalize( ( skinMatrix * vec4( 0.0, -1.0, 0.0, 0.0 ) ).xyz );
+        vec3 gd = normalize( ( vec4( 0.0, -1.0, 0.0, 0.0 ) * modelMatrix ).xyz );
+        vec3 gp = gd - ax * dot( gd, ax );
+        float across = length( gp );
+        float under = 0.5 + 0.5 * dot( rd, gp / max( across, 1e-4 ) );
+        // (and the hem, dragged down below the arm, swings back from the
+        // hand there, the cloth's weight drawing it toward the elbow)
+        transformed += ( gd * 0.036 * under * under - ax * 0.01 * under ) * aHang * across;
+      }
+      #endif`);
+  };
+  m.customProgramCacheKey = () => key + '|hang';
+  hangMats.set(orig, m);
+  return m;
 }
 
 const _ra = new THREE.Vector3(), _rb = new THREE.Vector3(), _rp = new THREE.Vector3(), _re = new THREE.Vector3();
