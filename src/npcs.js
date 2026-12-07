@@ -124,7 +124,10 @@ export class NPCManager {
   randomGuest(r, extra = {}) {
     const gown = r() < 0.35;
     const mask = MASKS[Math.floor(r() * MASKS.length)];
-    const headwear = gown ? (r() < 0.5 ? 'bun' : 'hood') : r() < 0.62 ? 'hood' : 'tricorn';
+    // a lady's hair is dressed and powdered: a cowl alone over a gown, with
+    // no cloak under it, read from behind as a sack on a dressmaker's dummy
+    // (the draw is kept, so every guest after keeps their looks)
+    const headwear = gown ? (r(), 'bun') : r() < 0.62 ? 'hood' : 'tricorn';
     const o = {
       build: gown ? 'gown' : 'robe',
       robe: gown ? GOWNS[Math.floor(r() * GOWNS.length)] : ROBES[Math.floor(r() * ROBES.length)],
@@ -218,7 +221,7 @@ export class NPCManager {
     const s2 = this.add(this.randomGuest(r, { spine: true }), { x: 2, z: -14, facing: 0, room: 'ballroom' });
     s2.stroll = { room: 'ballroom', wait: 5 };
     this.strollers.push(s2);
-    const s3 = this.add(this.randomGuest(r, { build: 'gown', headwear: 'hood', spine: true }), { x: -2, z: -22, facing: 0, room: 'ballroom' });
+    const s3 = this.add(this.randomGuest(r, { build: 'gown', headwear: 'bun', spine: true }), { x: -2, z: -22, facing: 0, room: 'ballroom' });
     s3.stroll = { room: 'ballroom', wait: 4 };
     this.strollers.push(s3);
 
