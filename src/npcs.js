@@ -13,6 +13,7 @@ import { damp, dampAngle, wrapAngle, mulberry32 } from './util.js';
 import { clothStep, clothWalk } from './cloth.js';
 
 const clampAbs = (x, m) => Math.max(-m, Math.min(m, x));
+const ease = (a, b, x) => { const u = Math.max(0, Math.min(1, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
 const ROBES = [0x1a1820, 0x3a1018, 0x141c30, 0x261a30, 0x2a2219, 0x4a0a10, 0x1e1e1e, 0x16261c];
 // gowns are where the colour of the ball is: jewel tones under the candles
 const GOWNS = [0x7a1020, 0x1a2c66, 0x144a2c, 0x6a4a16, 0x4a1c54, 0x121216, 0x7a2410, 0x24384a];
@@ -493,10 +494,19 @@ export class NPCManager {
     const b = n.char.body;
     const k = n.phase, tp = n.tempo || 1;
     const breath = Math.sin(t * 1.3 * tp + k);
-    const shift = Math.sin(t * 0.29 * tp + k) * 0.8 + Math.sin(t * 0.71 * tp + k * 2.3) * 0.2;
+    // the weight is held on one leg a good while, then passed to the other
+    // in a second or so (not rocked to and fro): the hips over the standing
+    // foot, the free knee easing the cloth in front of it forward
+    const st = (n.stance ||= { on: this.rand() < 0.5 ? 1 : -1, u: 1, wait: 2 + this.rand() * 14 });
+    st.from ??= st.on;
+    st.wait -= dt;
+    if (st.wait <= 0 && st.u >= 1) { st.from = st.on; st.on = -st.on; st.u = 0; st.wait = 7 + this.rand() * 13; }
+    st.u = Math.min(1, st.u + dt / (1.3 / tp));
+    const hold = st.from + (st.on - st.from) * ease(0.15, 0.8, st.u);
+    const shift = hold * 0.85 + Math.sin(t * 0.71 * tp + k * 2.3) * 0.15;
     b.rotation.z = shift * 0.016;
     b.rotation.y *= Math.exp(-dt * 4); // settling from the last stride
-    b.position.x = shift * 0.012;
+    b.position.x = shift * 0.018;
     b.position.y = (n.baseBodyY || 0) + breath * 0.0035;
     let lean = 0;
     n.nod = 0;
@@ -526,13 +536,16 @@ export class NPCManager {
     b.rotation.x = (n.baseLean || 0) + lean + breath * 0.006;
     const chest = n.char.chest;
     if (chest) {
+      // (the shoulders tilting a little against the hips)
       const f = Math.exp(-dt * 4);
-      chest.rotation.set(chest.rotation.x * f, chest.rotation.y * f, chest.rotation.z * f, 'YXZ');
+      chest.rotation.set(chest.rotation.x * f, chest.rotation.y * f, chest.rotation.z * f - (1 - f) * shift * 0.035, 'YXZ');
       n.chestNet = b.rotation.y + chest.rotation.y;
     }
     speakJaw(n, t, n.speakUntil > t || (cl && cl.members[cl.speaker] === n), dt);
     const sw = n.char.sway;
-    sw.legs.value.x = sw.legs.value.y = 0;
+    // (legs.x is the knee on the -x side)
+    sw.legs.value.x = Math.max(0, hold) * 0.05;
+    sw.legs.value.y = Math.max(0, -hold) * 0.05;
     sw.lag.value.set(-shift * 0.02, 0, 0, 0);
     sw.ripple.value.set(0.004, t * 0.7 * tp + k, 0.002, 0);
     // the stride's swing dies out of the skirt, the springs carrying on
