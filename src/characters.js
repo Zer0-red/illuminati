@@ -4893,24 +4893,34 @@ function laceMaterial(hang = false) {
 // rising and dipping by `hemv` of its length; `flare` turns the hem out
 // where the starch has gone out of it; `hollow` is how dark the deep of
 // a flute is.
-function ruffleGeometry(key, { r0, r1, h, folds = 16, amp = 0.12, rep = 4, droop = 0, seed = 0, irr = 0, hemv = 0, flare = 0, hollow = 0.4 }) {
+//
+// `twist` lets the flutes wander as they fall, so that they run aslant and
+// lean on one another instead of hanging as straight organ pipes; `curl`
+// rolls the hem outward in a soft lip, as fine lace turns at its edge;
+// `gather` keeps that share of the flutes' depth right up to the band, where
+// the lace is drawn in tight (without it the head of a ruffle is a smooth,
+// glassy ring); `wave` is how far the hem rises and dips with each flute.
+function ruffleGeometry(key, { r0, r1, h, folds = 16, amp = 0.12, rep = 4, droop = 0, seed = 0, irr = 0, hemv = 0, flare = 0, hollow = 0.4, twist = 0, curl = 0, gather = 0, wave = 0.005 }) {
   return geo('ruffle-' + key, () => {
-    const NA = folds * (irr ? 10 : 6), NT = irr ? 12 : 8;
+    const NA = folds * (irr ? 10 : 6), NT = irr ? (twist ? 18 : 12) : 8;
     const pos = [], uv = [], idx = [], col = [];
     for (let j = 0; j <= NT; j++) {
       const t = j / NT;
       for (let i = 0; i <= NA; i++) {
         const a = (i / NA) * Math.PI * 2;
         // (whole harmonics of the round, so the gathering closes on itself)
-        const ph = a * folds + seed + irr * (1.1 * Math.sin(a * 2 + seed * 2.1) + 0.6 * Math.sin(a * 5 + seed * 3.7));
+        const ph = a * folds + seed + irr * (1.1 * Math.sin(a * 2 + seed * 2.1) + 0.6 * Math.sin(a * 5 + seed * 3.7))
+          + twist * t * (1.3 * Math.sin(a * 3 + seed * 1.7) + 0.7 * Math.sin(a * 7 + seed * 0.9));
         const depth = 1 + irr * (0.4 * Math.sin(a * 3 + seed * 1.3) + 0.25 * Math.sin(a * 7 + seed * 0.7));
         // (round crests: a strong second harmonic drew each flute to a point,
         // the hem a crown of spikes)
         const f = (Math.sin(ph) + 0.16 * Math.sin(ph * 2 + seed * 1.7)) * depth;
-        const r = (r0 + (r1 - r0) * Math.pow(t, 0.75)) * (1 + amp * Math.pow(t, 0.8) * f + flare * t * t * t);
+        const lip = curl * smooth(0.72, 1, t);
+        const r = (r0 + (r1 - r0) * Math.pow(t, 0.75)) * (1 + amp * (gather + (1 - gather) * Math.pow(t, 0.8)) * f + flare * t * t * t + lip * (0.5 + 0.5 * f));
         const back = Math.max(0, -Math.sin(a));
         const len = 1 + hemv * (0.6 * Math.sin(a * 2 + seed * 2.9) + 0.4 * Math.sin(a * 5 + seed * 1.1));
-        const y = -t * h * len * (1 + droop * back) - 0.005 * t * Math.cos(ph) * depth - 0.003 * t * Math.sin(a * 3 + seed * 2.3);
+        const y = -t * h * len * (1 + droop * back) - wave * t * Math.cos(ph) * depth - 0.003 * t * Math.sin(a * 3 + seed * 2.3)
+          + lip * lip * h * 0.25;
         pos.push(Math.cos(a) * r, y, Math.sin(a) * r);
         uv.push((i / NA) * rep, 1 - t);
         // in shadow in the hollow of each flute, and up under the cuff
@@ -4934,6 +4944,12 @@ function ruffleGeometry(key, { r0, r1, h, folds = 16, amp = 0.12, rep = 4, droop
     return g;
   });
 }
+
+// an engageante's tiers: gathered full and unevenly onto the band, the
+// flutes running aslant as the lace falls and opening toward a hem that
+// turns out a little and hangs lower behind (tier k of three, the lowest
+// the fullest). Gathered evenly, the three read as a pleated lampshade.
+const ENGAGE = (k) => ({ folds: 12 + k * 3, amp: 0.2, rep: 5 + k, droop: 0.8, irr: 0.6, hemv: 0.16, flare: 0.15, hollow: 0.6, twist: 0.45, curl: 0.05, gather: 0.35, wave: 0.0025 });
 
 // A lady's forearm in a long kid glove, elbow (y = 0) to wrist (y = -L): the
 // swell of the muscles below the elbow, the taper to a narrow wrist a little
@@ -5287,7 +5303,7 @@ export function reachingArms(ch, { white = true, gripping = false, gripSide = 0 
       // longer and fuller than the one above, deepest at the back of the arm
       fore.add(new THREE.Mesh(gloveArmGeometry(0.24), glove));
       for (let k = 0; k < 3; k++) {
-        const tier = new THREE.Mesh(ruffleGeometry('engage2' + k, { r0: 0.037 + k * 0.002, r1: 0.052 + k * 0.008, h: 0.042 + k * 0.016, folds: 11 + k * 2, amp: 0.1, rep: 5 + k, droop: 0.65, seed: k * 1.9 }), laceMaterial(true));
+        const tier = new THREE.Mesh(ruffleGeometry('engage3' + k, { r0: 0.037 + k * 0.002, r1: 0.056 + k * 0.011, h: 0.044 + k * 0.016, ...ENGAGE(k), seed: k * 1.9 }), laceMaterial(true));
         tier.position.y = 0.012 - k * 0.012;
         fore.add(tier);
       }
@@ -6295,9 +6311,12 @@ export function createCharacter(opts = {}) {
       body.add(fore);
       // three tiers of lace falling from the elbow, longer behind
       for (let k = 0; k < 3; k++) {
-        const ruffle = new THREE.Mesh(ruffleGeometry('engageF2' + k, { r0: 0.047 + k * 0.003, r1: 0.058 + k * 0.009, h: 0.045 + k * 0.016,
-          folds: 11 + k * 2, amp: 0.1, rep: 5 + k, droop: 0.65, seed: k * 1.9 + 0.4 }), laceMaterial(true));
-        ruffle.position.copy(at).addScaledVector(dir, 0.008 + k * 0.014);
+        const ruffle = new THREE.Mesh(ruffleGeometry('engageF3' + k, { r0: 0.041 + k * 0.0015, r1: 0.064 + k * 0.012, h: 0.06 + k * 0.022,
+          ...ENGAGE(k), seed: k * 1.9 + 0.4 }), laceMaterial(true));
+        // (all three sewn to one band just inside the sleeve's mouth, so
+        // that the lace comes from under the silk; stepped down the arm,
+        // each tier's band showed through the one above as a glassy ring)
+        ruffle.position.copy(at).addScaledVector(dir, -0.006 + k * 0.003);
         ruffle.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir.clone().add(new THREE.Vector3(0, -0.6, -0.25)).normalize());
         body.add(ruffle);
       }
