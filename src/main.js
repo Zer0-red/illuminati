@@ -932,6 +932,12 @@ class Game {
     this.ui.bark('', text, Math.max(4, text.length / 22));
   }
 
+  // a line called out by an NPC (a Sentinel's challenge as he gives chase)
+  bark(n, text) {
+    const who = n.kind === 'sentinel' || n.kind === 'escort' ? 'A Sentinel' : (n.name || 'A masked guest');
+    this.ui.bark(who, text, 2.5);
+  }
+
   canSearchFrame() {
     return this.flag('founder_seen') && (this.flag('hint_notebook') || this.flag('frame_noticed')) && !this.hasItem('notebook');
   }
