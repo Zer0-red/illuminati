@@ -2977,8 +2977,35 @@ function maskGeometry(type, H = null) {
     const p = g.attributes.position;
     // a half mask's wings wrap back round the temples, over the hair
     const W = kind === 'half' && H ? headWrap(H) : null, X0 = 0.042;
+    // An old painted mask is antiqued: the grime of hands and candle smoke
+    // works into its hollows (the eye sockets, beside the nose, under the
+    // brow and the bauta's jaw) and is rubbed off its ridges, so even in a
+    // flat light its form reads, where a clean one read as moulded plastic.
+    // How far each point lies below the relief about it, a centimetre or
+    // so round, umber in the vertex colours.
+    const col = new Float32Array(p.count * 3);
+    const RINGS = [[0.007, 0.5], [0.015, 0.5]];
+    const cavity = (x, y) => {
+      const z0 = faceRelief(x, y, type, H);
+      let c = 0;
+      for (const [r, w] of RINGS) {
+        let m = 0;
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * Math.PI * 2;
+          m += faceRelief(x + r * Math.cos(a), y + r * Math.sin(a), type, H);
+        }
+        c += w * (m / 8 - z0);
+      }
+      return c;
+    };
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+      {
+        const cav = smooth(0.0004, 0.0034, cavity(x, y)) * 0.8;
+        col[i * 3] = 1 - cav * 0.5;
+        col[i * 3 + 1] = 1 - cav * 0.6;
+        col[i * 3 + 2] = 1 - cav * 0.7;
+      }
       // the flared corners of a half mask wrap back round the temples into the hair
       const wrap = kind === 'half' && !H ? 25 * Math.max(0, Math.abs(x) - 0.06) ** 2 : 0;
       const zf = faceRelief(x, y, type, H) + 0.004 + (z - depth) - wrap;
@@ -2996,6 +3023,7 @@ function maskGeometry(type, H = null) {
       }
       p.setXYZ(i, x, y, zf);
     }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     g = mergeVertices(g, 1e-5);
     g.computeVertexNormals();
     const uv = new Float32Array(g.attributes.position.count * 2);
@@ -3615,6 +3643,8 @@ function maskMaterial(type, H = null) {
       clearcoatRoughness: lacquer ? 0.1 : 0.22,
       clearcoatNormalMap: normal,
       envMapIntensity: metallic ? 1.25 : 1.0,
+      // (the antique patina in its hollows: maskGeometry's colours)
+      vertexColors: true,
     });
     mat.normalScale.setScalar(type === 'plague' ? 1.0 : 0.8);
     mat.clearcoatNormalScale.setScalar(0.9);
