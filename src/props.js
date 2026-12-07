@@ -9,7 +9,7 @@ import { place, cloneModel, blobs, localTips, hideMaterial, bounds } from './mod
 import { owlGeometry, gildedMaterial, effigyGeometry, effigyMaterial } from './sculpt.js';
 import { sweep, sideToward, PROFILES } from './archi.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { paintedSky } from './textures.js';
+import { paintedSky, gownDamask } from './textures.js';
 import { mulberry32 } from './util.js';
 import { createCharacter } from './characters.js';
 import { wheelGeometry } from './crest.js';
@@ -407,18 +407,22 @@ function clothGeometry(w, d, h) {
       const g = (v) => Math.exp(-((v / 0.007) ** 2));
       return 0.0011 * (g(px) - g(px - w / 4) - g(px + w / 4) - g(pz) * 0.8);
     };
-    const pos = [], uv = [], idx = [];
+    // (and, in the vertex colours, the light the folds keep from each
+    // other: lit from the front by the candles on the table, the hanging
+    // cloth's folds otherwise showed no shade at all, and the cloth read
+    // as a white box)
+    const pos = [], uv = [], idx = [], col = [];
     for (let j = 0; j <= NV; j++) for (let i = 0; i <= NU; i++) {
       const px = -W + (2 * W * i) / NU, pz = -D + (2 * D * j) / NV;
       const qx = Math.max(-w / 2, Math.min(w / 2, px)), qz = Math.max(-d / 2, Math.min(d / 2, pz));
       const ox = px - qx, oz = pz - qz;
       const e = Math.hypot(ox, oz);
-      if (e < 1e-6) { pos.push(px, h + 0.004 + crease(px, pz), pz); uv.push(px * 1.5, pz * 1.5); continue; }
+      if (e < 1e-6) { pos.push(px, h + 0.004 + crease(px, pz), pz); uv.push(px * 1.5, pz * 1.5); col.push(1, 1, 1); continue; }
       const nx = ox / e, nz = oz / e;
       // the cloth rolls over the table's edge, then falls in folds that
       // deepen toward the hem and die away along the corner cones
       const r = 0.02, arc = (r * Math.PI) / 2;
-      let out, y;
+      let out, y, ao = 1;
       if (e < arc) {
         out = r * Math.sin(e / r);
         y = h + 0.004 - r * (1 - Math.cos(e / r));
@@ -438,9 +442,16 @@ function clothGeometry(w, d, h) {
         const pressed = Math.abs(nx) > Math.abs(nz) ? crease(0, pz) : crease(px, 0);
         out = r + ramp * (0.03 + fold + 0.02 * t) + pressed * (1 - t * 0.6);
         y = h + 0.004 - r - hang;
+        // deep in each fold the cloth either side shades it, the more as
+        // the folds deepen toward the hem; low down, the floor and the
+        // table's own shadow under its top darken it all a little; and
+        // where the corners pile on the floor, most of all
+        const valley = Math.max(0, -shaped) * k * Math.min(1, t * 1.4);
+        ao = (1 - 0.5 * valley) * (1 - 0.12 * t * t) * (y < 0.06 ? 0.7 : 1);
       }
       pos.push(qx + nx * out, Math.max(0.05, y), qz + nz * out);
       uv.push(px * 1.5, pz * 1.5);
+      col.push(ao, ao, ao);
     }
     const row = NU + 1;
     for (let j = 0; j < NV; j++) for (let i = 0; i < NU; i++) {
@@ -450,6 +461,7 @@ function clothGeometry(w, d, h) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     g.setIndex(idx);
     g.computeVertexNormals();
     return g;
@@ -516,12 +528,44 @@ export function wineBottles(ctx, x, y, z, ry = 0) {
   });
 }
 
+// Table linen: a white linen damask, as a great house laid its tables
+// with. The figure is woven in satin floats that take the candlelight, the
+// ground in a matte twill, so the flowers come and go across the cloth as
+// the eye moves (a plain linen read as a white box). Shaded in its folds by
+// clothGeometry's vertex colours.
+function tableLinen(m) {
+  return m.linenDamask ||= (() => {
+    const dm = gownDamask();
+    const rep = (t) => { const v = t.clone(); v.repeat.set(1.6, 1.6); v.needsUpdate = true; return v; };
+    return new THREE.MeshPhysicalMaterial({
+      // (an albedo no higher than the marble's: a metre from the candles a
+      // true white burns out to a blank, and the figure with it)
+      color: 0xa69f94,
+      map: rep(dm.map),
+      // (linen is duller than silk: the figure a soft gleam, not a mirror,
+      // and faint where the cloth hangs, or it reads as stains)
+      roughnessMap: rep(dm.rough),
+      roughness: 1.3,
+      anisotropyMap: rep(dm.aniso),
+      anisotropy: 0.3,
+      normalMap: m.linen.normalMap || null,
+      normalScale: new THREE.Vector2(0.35, 0.35),
+      // bleached linen's whiteness is in its sheen, seen across the table
+      sheen: 1,
+      sheenColor: new THREE.Color(0xfff8ee),
+      sheenRoughness: 0.45,
+      envMapIntensity: 0.5,
+      vertexColors: true,
+    });
+  })();
+}
+
 export function table(ctx, x, z, ry, { w = 2, d = 1, h = 0.78, mat, cloth = false } = {}) {
   const m = materials();
   const b = ctx.b;
   const M = mtx(x, 0, z, 0, ry, 0);
   if (cloth) {
-    b.add(clothGeometry(w, d, h), m.linen, M);
+    b.add(clothGeometry(w, d, h), tableLinen(m), M);
   } else {
     const tg = tableGeometry(w, d, h);
     b.add(tg.wood, mat || m.darkWood, M);

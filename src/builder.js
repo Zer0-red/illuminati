@@ -17,10 +17,15 @@ export function mtx(x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx
   return new THREE.Matrix4().compose(_p, _q, _s);
 }
 
-function normalise(geo) {
+// (a material that reads vertex colours keeps them, and a piece without any
+// is given white, or the merged mesh would have none and shade black)
+function normalise(geo, colour) {
   let g = geo.index ? geo.toNonIndexed() : geo.clone();
   for (const name of Object.keys(g.attributes)) {
-    if (name !== 'position' && name !== 'normal' && name !== 'uv') g.deleteAttribute(name);
+    if (name !== 'position' && name !== 'normal' && name !== 'uv' && !(colour && name === 'color')) g.deleteAttribute(name);
+  }
+  if (colour && !g.attributes.color) {
+    g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(1), 3));
   }
   if (!g.attributes.normal) g.computeVertexNormals();
   if (!g.attributes.uv) {
@@ -36,7 +41,7 @@ export class Batcher {
   }
 
   add(geo, mat, matrix) {
-    const g = normalise(geo);
+    const g = normalise(geo, mat.vertexColors);
     if (matrix) g.applyMatrix4(matrix);
     if (!this.buckets.has(mat)) this.buckets.set(mat, []);
     this.buckets.get(mat).push(g);
