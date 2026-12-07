@@ -4783,7 +4783,10 @@ function gloveMaterial(white) {
   return cached(matCache, 'glove-' + white, () => new THREE.MeshPhysicalMaterial({
     // (kid: a soft satin lustre, not a polish; the grain's roughness map
     // averages a half, so these come to about 0.55 and 0.68)
-    color: white ? 0xe8e4da : 0x141116, roughness: white ? 1.35 : 1.1, sheen: 0.6, sheenColor: new THREE.Color(white ? 0xffffff : 0x56505a),
+    // (white kid is ivory, not paper: at a paper white, under a candle held
+    // close or the dialogue's key, a raised hand burned out to a white
+    // mitten with no fingers in it)
+    color: white ? 0xd8d1c3 : 0x141116, roughness: white ? 1.35 : 1.1, sheen: white ? 0.45 : 0.6, sheenColor: new THREE.Color(white ? 0xf1ebdf : 0x56505a),
     sheenRoughness: 0.6, normalMap: texView('leather_red_02', 'nor', 9), normalScale: new THREE.Vector2(0.7, 0.7),
     roughnessMap: texView('leather_red_02', 'rough', 9), envMapIntensity: 0.3, specularIntensity: 0.6,
   }));
@@ -4809,7 +4812,7 @@ function gloveHandMaterial(glove) {
           // the points' silk: smoother than the kid, catching the light
           roughnessFactor = mix( roughnessFactor, roughnessFactor * 0.55, gPts );
           diffuseColor.rgb = mix( diffuseColor.rgb, diffuseColor.rgb * 0.8 + 0.035, gPts );
-          diffuseColor.rgb *= 1.0 - 0.4 * gCav;`)
+          diffuseColor.rgb *= 1.0 - 0.5 * gCav;`)
         .replace('#include <clearcoat_normal_fragment_begin>', `{
           vec3 gq0 = dFdx( -vViewPosition ), gq1 = dFdy( -vViewPosition );
           vec2 gs0 = dFdx( vGloveUv ), gs1 = dFdy( vGloveUv );
@@ -5304,6 +5307,65 @@ function normaliseForMerge(g, colors) {
   return out;
 }
 
+// What is worn close round the throat (a lady's velvet choker, its cameo)
+// takes the neck's own skin weights, the body's, the head's and the jaw's
+// from the nearest points of the sculpted skin under it: held to the
+// shoulders, the ribbon stayed put as she turned her head toward her
+// partner, and the throat rolled through it at the front.
+const neckSkinCache = new Map();
+function neckSkinned(mesh, body, H) {
+  body.updateMatrixWorld(true);
+  _rel.copy(body.matrixWorld).invert().multiply(mesh.matrixWorld);
+  const key = mesh.geometry.uuid + '|' + H.key + '|' + _rel.elements.map((e) => e.toFixed(4)).join(',');
+  let g = neckSkinCache.get(key);
+  if (!g) {
+    const HP = H.geometry.attributes.position, HW = H.geometry.attributes.skinWeight;
+    const near = [];
+    for (let i = 0; i < HP.count; i++) {
+      const y = HP.getY(i);
+      if (y > 1.43 && y < 1.55 && Math.abs(HP.getX(i)) < 0.1) near.push(i);
+    }
+    g = mesh.geometry.clone();
+    const P = g.attributes.position, v = new THREE.Vector3();
+    const si = new Uint16Array(P.count * 4), sw = new Float32Array(P.count * 4);
+    const bd = new Float64Array(4), bj = new Int32Array(4);
+    for (let i = 0; i < P.count; i++) {
+      v.fromBufferAttribute(P, i).applyMatrix4(_rel);
+      // the four nearest points of the skin, by inverse distance
+      bd.fill(Infinity); bj.fill(-1);
+      for (const j of near) {
+        const d = (HP.getX(j) - v.x) ** 2 + (HP.getY(j) - v.y) ** 2 + (HP.getZ(j) - v.z) ** 2;
+        if (d >= bd[3]) continue;
+        let k = 3;
+        while (k > 0 && bd[k - 1] > d) { bd[k] = bd[k - 1]; bj[k] = bj[k - 1]; k--; }
+        bd[k] = d; bj[k] = j;
+      }
+      let t = 0, w0 = 0, w1 = 0, w2 = 0;
+      for (let k = 0; k < 4; k++) {
+        if (bj[k] < 0) continue;
+        const f = 1 / (Math.sqrt(bd[k]) + 1e-4);
+        t += f;
+        w0 += f * HW.getComponent(bj[k], 0); w1 += f * HW.getComponent(bj[k], 1); w2 += f * HW.getComponent(bj[k], 2);
+      }
+      si[i * 4 + 1] = 1; si[i * 4 + 2] = 2;
+      if (t > 0) { sw[i * 4] = w0 / t; sw[i * 4 + 1] = w1 / t; sw[i * 4 + 2] = w2 / t; } else sw[i * 4] = 1;
+    }
+    g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
+    g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+    neckSkinCache.set(key, g);
+  }
+  const sk = new THREE.SkinnedMesh(g, mesh.material);
+  sk.name = mesh.name;
+  sk.position.copy(mesh.position); sk.quaternion.copy(mesh.quaternion); sk.scale.copy(mesh.scale);
+  const parent = mesh.parent, at = parent.children.indexOf(mesh);
+  parent.remove(mesh);
+  parent.add(sk);
+  // (in the same place among its siblings)
+  parent.children.splice(parent.children.indexOf(sk), 1);
+  parent.children.splice(at, 0, sk);
+  return sk;
+}
+
 function bake(group, keep) {
   group.updateMatrixWorld(true);
   _inv.copy(group.matrixWorld).invert();
@@ -5491,6 +5553,8 @@ export function createCharacter(opts = {}) {
   const cloth = fabric(o.robe, o.build === 'gown' ? (o.brocade ? 'brocade' : 'damask') : 'velvet');
   let garment = cloth;
   let petticoat = null, robing = null, coatTrim = null, capeMat = null, robeTrim = null, capeTrim = null;
+  // worn round the throat, skinned to the neck with the head (neckSkinned)
+  const neckWorn = [];
   const white = o.gloves === 'white' || (o.mask === 'bauta' && o.headwear === 'tricorn');
   const glove = gloveMaterial(white || (o.build === 'gown' && new THREE.Color(o.robe).getHSL({}).l > 0.25));
   const skin = skinMaterial(o.skin);
@@ -5614,11 +5678,13 @@ export function createCharacter(opts = {}) {
       choker.position.set(0, 1.485, 0);
     }
     body.add(choker);
+    if (H) neckWorn.push(choker);
     const cameo = cameoBrooch(m.gold);
     cameo.position.set(0, 1.518, 0.052);
     if (H) {
       const ring = neckRing(H, 1.485);
       cameo.position.set(ring.cx, 1.485, ring.cz + ring.r[0] + 0.0045);
+      neckWorn.push(cameo);
     }
     body.add(cameo);
   } else if (o.build === 'coat') {
@@ -6512,7 +6578,13 @@ export function createCharacter(opts = {}) {
 
   // Collapse each rigid part (body, head) into one mesh per material: a
   // figure costs about a dozen draw calls instead of a hundred.
-  bake(body, new Set([head, ...arms, ...legs, human, legMesh].filter(Boolean)));
+  bake(body, new Set([head, ...arms, ...legs, human, legMesh, ...neckWorn].filter(Boolean)));
+  const neckSkins = [];
+  for (const w of neckWorn) {
+    const meshes = [];
+    w.traverse((c) => { if (c.isMesh) meshes.push(c); });
+    for (const c of meshes) neckSkins.push(neckSkinned(c, body, H));
+  }
   // the garment's skirts get a material of their own that bends with the
   // figure's motion (see swayMaterial)
   const sway = {
@@ -6676,6 +6748,7 @@ export function createCharacter(opts = {}) {
     // two "bones", the body and the head: the neck bends between them
     root.updateMatrixWorld(true);
     human.bind(new THREE.Skeleton([trunk, head, jaw]));
+    for (const sk of neckSkins) sk.bind(human.skeleton);
     human.castShadow = true;
   }
   const speaks = !!jaw && (HALF_MASKS.has(o.mask) || o.mask === 'none');
