@@ -161,6 +161,13 @@ class Game {
     ks.normalBias = 0.012;
     ks.radius = 4;
     scene.add(this.playerLight, this.playerLight.target);
+    // and in conversation a rim from behind the speaker, on the side away
+    // from the key: a line of warm light along the hair, the shoulder and
+    // the cheek's edge that lifts the figure off the dark room behind (dark
+    // until then, and always in the scene, so no shader changes its count
+    // of lights when it comes up)
+    this.rimLight = new THREE.SpotLight(0xffc48a, 0, 2.6, 0.5, 0.9, 2);
+    scene.add(this.rimLight, this.rimLight.target);
 
     this.buildEnvironment();
     this.lights = new LightManager(scene, 8);
@@ -1267,8 +1274,8 @@ class Game {
     for (const o of hidden) o.visible = false;
     const fog = this.scene.fog;
     this.scene.fog = null;
-    const key = this.playerLight.intensity;
-    this.playerLight.intensity = 0;
+    const key = this.playerLight.intensity, rim = this.rimLight.intensity;
+    this.playerLight.intensity = this.rimLight.intensity = 0;
     const auto = this.renderer.shadowMap.autoUpdate;
     this.renderer.shadowMap.autoUpdate = false;
     const env = GI.envDiffuse;
@@ -1302,6 +1309,7 @@ class Game {
     hidden.forEach((o, i) => { o.visible = was[i]; });
     this.scene.fog = fog;
     this.playerLight.intensity = key;
+    this.rimLight.intensity = rim;
     this.renderer.shadowMap.autoUpdate = auto;
     GI.envDiffuse = env;
     this.useGI(data);
@@ -1637,19 +1645,33 @@ class Game {
       to.normalize();
       // swung off the lens axis, on the side away from the player, whose
       // head would otherwise sit in front of the lamp and flare the frame
+      // (well round to the side and above, as a painter sets his sitter
+      // by the window: the far cheek, the nose's side and the jaw fall into
+      // shade and the face has a form; nearer the lens it lit the face
+      // full on, flat and white as a doll's)
       const pp = this.player.pos;
-      let kx = 0, kz = 0, far = -1;
-      for (const a of [0.85, -0.85]) {
+      let kx = 0, kz = 0, far = -1, ka = 0;
+      for (const a of [1.1, -1.1]) {
         const c = Math.cos(a), s = Math.sin(a);
-        const x = kf.x + (to.x * c + to.z * s) * 1.2, z = kf.z + (-to.x * s + to.z * c) * 1.2;
+        const x = kf.x + (to.x * c + to.z * s) * 1.25, z = kf.z + (-to.x * s + to.z * c) * 1.25;
         const d = Math.hypot(x - pp.x, z - pp.z);
-        if (d > far) { far = d; kx = x; kz = z; }
+        if (d > far) { far = d; kx = x; kz = z; ka = a; }
       }
-      this.playerLight.position.lerp(to.set(kx, kf.y + 0.45, kz), kb);
+      const tx = to.x, tz = to.z;
+      this.playerLight.position.lerp(to.set(kx, kf.y + 0.55, kz), kb);
       this.playerLight.target.position.lerp(to.copy(kf).setY(kf.y - 0.3), kb);
       this.playerLight.target.updateMatrixWorld();
+      // the rim: behind the speaker, across from the key, above the head
+      const ra = -Math.sign(ka) * (Math.PI - 0.6), rc = Math.cos(ra), rs = Math.sin(ra);
+      this.rimLight.position.set(kf.x + (tx * rc + tz * rs) * 1.1, kf.y + 0.5, kf.z + (-tx * rs + tz * rc) * 1.1);
+      this.rimLight.target.position.copy(kf).setY(kf.y - 0.2);
+      this.rimLight.target.updateMatrixWorld();
     }
-    this.playerLight.intensity = 6 - 3.8 * kb;
+    this.rimLight.intensity = kf && kb > 0.001 ? 7 * kb : 0;
+    this.playerLight.intensity = 6 - 3.6 * kb;
+    // and the room's own soft fill eased off behind the speaker, so the
+    // face's shade side stays a shade
+    this.scene.environmentIntensity = 0.45 * (1 - 0.3 * kb);
     WIG_KEY.value.copy(this.playerLight.position);
     // guests standing where the conversation camera sits, or between it and
     // the speaker, step out of shot; while walking, one the camera has
@@ -1789,7 +1811,7 @@ class Game {
     this.fogColor.set(R.fogColor || 0x050304);
     fog.color.lerp(this.fogColor, 1 - Math.exp(-1.5 * dt));
     this.scene.background.copy(fog.color);
-    this.hemi.intensity = damp(this.hemi.intensity, 0.6 * (R.ambient ?? 1), 1.5, dt);
+    this.hemi.intensity = damp(this.hemi.intensity, 0.6 * (R.ambient ?? 1) * (1 - 0.35 * (this.rig ? this.rig.blend : 0)), 1.5, dt);
     // the air itself: haze around the lights, and mist lying in the vaults
     const media = this.post.vol.material.uniforms.media.value;
     const k = 1 - Math.exp(-1.5 * dt);
