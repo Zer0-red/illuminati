@@ -3211,7 +3211,7 @@ export function clerkDesk(ctx, x, z, ry, { w = 2.0 } = {}) {
 // bundles and rolled papers, a few boxes drawn out, a few holes empty.
 function cartonnierGeometry(W, H, cols, rows, seed) {
   return P(`cartonnier-${W}-${H}-${cols}-${rows}-${seed}`, () => {
-    const wood = [], boxA = [], boxB = [], brass = [], paper = [], ribbon = [], dark = [];
+    const wood = [], boxA = [], boxB = [], brass = [], paper = [], ribbon = [], dark = [], rolls = [];
     const D = 0.46, t = 0.022;
     const r = mulberry32(seed);
     // base cupboard
@@ -3252,11 +3252,12 @@ function cartonnierGeometry(W, H, cols, rows, seed) {
       if (k < 0.3) {
         // rolled papers lying in the hole
         for (let n = 0; n < 3; n++) {
-          const rr = 0.022 + r() * 0.012;
-          const roll = new THREE.CylinderGeometry(rr, rr, D * (0.85 + r() * 0.3), 12, 1, false);
-          roll.rotateX(Math.PI / 2);
-          at(paper, roll, cx + (n - 1) * (iw / 3.2), cy + rr, 0.04 + r() * 0.06);
-          at(ribbon, new THREE.CylinderGeometry(rr + 0.002, rr + 0.002, 0.02, 12).rotateX(Math.PI / 2), cx + (n - 1) * (iw / 3.2), cy + rr, 0.1);
+          const rr = 0.022 + r() * 0.012, px = cx + (n - 1) * (iw / 3.2), pz = 0.04 + r() * 0.06;
+          const roll = at(rolls, rolledSheet(rr, D * (0.85 + r() * 0.3), seed * 13 + i * 31 + j * 7 + n, { turns: 5, seg: 16, rings: 2 }), px, cy, pz, Math.PI / 2);
+          const f = roll.userData.flat, band = new THREE.CylinderGeometry(rr + 0.0012, rr + 0.0012, 0.02, 14);
+          band.rotateX(Math.PI / 2);
+          band.scale(1, f, 1);
+          at(ribbon, band, px, cy + rr * f, 0.1);
         }
         continue;
       }
@@ -3270,7 +3271,7 @@ function cartonnierGeometry(W, H, cols, rows, seed) {
       const ring = new THREE.TorusGeometry(0.014, 0.0025, 4, 12);
       at(brass, ring, cx, cy + bh * 0.3, fz + 0.004);
     }
-    return { wood: merged(wood), boxA: merged(boxA), boxB: merged(boxB), brass: merged(brass), paper: merged(paper), ribbon: merged(ribbon), dark: merged(dark), D };
+    return { wood: merged(wood), boxA: merged(boxA), boxB: merged(boxB), brass: merged(brass), paper: merged(paper), ribbon: merged(ribbon), dark: merged(dark), rolls: merged(rolls), D };
   });
 }
 
@@ -3278,17 +3279,85 @@ export function cartonnier(ctx, x, z, ry, { w = 1.7, h = 2.7, cols = 5, rows = 6
   const m = materials();
   const g = cartonnierGeometry(w, h, cols, rows, seed);
   const M = mtx(x, 0, z, 0, ry, 0);
-  addAll(ctx.b, M, [[g.wood, m.darkWood], [g.boxA, m.leather], [g.boxB, m.blackWood], [g.brass, m.brass], [g.paper, m.paper], [g.ribbon, m.redWax], [g.dark, m.void]]);
+  addAll(ctx.b, M, [[g.wood, m.darkWood], [g.boxA, m.leather], [g.boxB, m.blackWood], [g.brass, m.brass], [g.paper, m.paper], [g.ribbon, m.redWax], [g.dark, m.void], [g.rolls, m.paperRoll]]);
   const c = Math.cos(ry), s = Math.sin(ry);
   const hw = Math.abs(c) * w / 2 + Math.abs(s) * g.D / 2, hd = Math.abs(s) * w / 2 + Math.abs(c) * g.D / 2;
   addCollider(x - hw, z - hd, x + hw, z + hd);
+}
+
+// A sheet rolled on itself, lying along x: an Archimedean spiral of paper
+// from a hollow core out to the free edge, which lifts a little off the turn
+// beneath; the inner turns telescope out of one end, the roll settles a
+// little flat under its own weight, and the cut edge of the paper shows as
+// a pale spiral across each open end. Sits on y = 0. UVs for paperRoll().
+function rolledSheet(rOut, len, seed, { turns = 4, seg = 22, rings = 6 } = {}) {
+  const r = mulberry32(seed);
+  const ri = rOut * (0.45 + r() * 0.15), pitch = (rOut - ri) / turns, th = Math.min(0.0012, pitch * 0.35);
+  const n = Math.ceil(turns * seg) + 1, tele = (0.004 + r() * 0.012) * (r() < 0.5 ? -1 : 1);
+  // the free edge lies along the top, where the eye finds the seam
+  const a0 = Math.PI / 2 + (r() - 0.5) * 1.4 - turns * Math.PI * 2;
+  const ph = r() * 6.28, flat = 0.9 + r() * 0.05, sOut = 1 - 1 / turns;
+  const loose = pitch * (0.5 + r() * 0.6), wob = r() * 6.28;
+  const pos = [], nor = [], uv = [], idx = [];
+  const ring = [];
+  for (let i = 0; i < n; i++) {
+    const s = i / (n - 1), a = a0 + s * turns * Math.PI * 2;
+    const lift = Math.pow(Math.max(0, (s - 0.96) / 0.04), 2) * pitch * 0.6;
+    const rad = ri + (rOut - ri) * s + lift + 0.12 * pitch * Math.sin(a * 2 + ph);
+    const u = s < sOut ? 0.24 * s / sOut : 0.25 + 0.75 * (s - sOut) / (1 - sOut);
+    ring.push({ c: Math.cos(a), sn: Math.sin(a), rad, dx: tele * (1 - s), u });
+  }
+  const P3 = (p, rad, x) => [x, rOut * flat + rad * p.sn * flat, rad * p.c];
+  // the outer turn has loosened towards the ends and swells a little here
+  // and there along the roll; the turns inside stay tight
+  const swell = (p, v) => {
+    const o = Math.max(0, (p.u - 0.25) / 0.75), end = Math.pow(Math.abs(2 * v - 1), 6);
+    return o * (loose * end + 0.25 * pitch * Math.sin(v * 9 + wob) * Math.sin(v * Math.PI));
+  };
+  // the sheet: one surface, both faces shaded
+  const R = rings + 1;
+  for (const p of ring) {
+    for (let k = 0; k < R; k++) {
+      const v = k / rings;
+      pos.push(...P3(p, p.rad + swell(p, v), (v - 0.5) * len + p.dx));
+      nor.push(0, p.sn, p.c);
+      uv.push(p.u, v);
+    }
+  }
+  for (let i = 0; i < n - 1; i++) {
+    for (let k = 0; k < rings; k++) {
+      const a = i * R + k, b = a + 1, c = a + R, d = c + 1;
+      idx.push(a, c, b, b, c, d);
+    }
+  }
+  // the cut edge across each open end: a spiral band one paper thick
+  for (const e of [-1, 1]) {
+    const o = pos.length / 3;
+    for (const p of ring) {
+      const x = e * len / 2 + p.dx, rad = p.rad + swell(p, e < 0 ? 0 : 1);
+      pos.push(...P3(p, rad, x), ...P3(p, rad - th, x));
+      nor.push(e, 0, 0, e, 0, 0);
+      uv.push(0.6, e < 0 ? 0.004 : 0.996, 0.6, e < 0 ? 0.004 : 0.996);
+    }
+    for (let i = 0; i < n - 1; i++) {
+      const a = o + i * 2, b = a + 1, c = a + 2, d = a + 3;
+      if (e > 0) idx.push(a, c, b, b, c, d); else idx.push(a, b, c, b, d, c);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.userData.flat = flat;
+  return g;
 }
 
 // A plan chest of six shallow drawers with bail pulls and label frames; on
 // top, rolled maps and one spread out under brass weights.
 function planChestGeometry(W, D, H) {
   return P(`planChest-${W}-${D}-${H}`, () => {
-    const wood = [], top = [], brass = [], paper = [], ribbon = [], map = [];
+    const wood = [], top = [], brass = [], paper = [], ribbon = [], map = [], rolls = [];
     at(wood, rbox(W + 0.02, 0.09, D + 0.02), 0, 0.045, 0);
     at(wood, rbox(W, H - 0.13, D, 0.01), 0, 0.09 + (H - 0.13) / 2, 0);
     at(top, rbox(W + 0.06, 0.04, D + 0.06, 0.012), 0, H - 0.02, 0);
@@ -3305,8 +3374,24 @@ function planChestGeometry(W, D, H) {
       at(paper, new THREE.PlaneGeometry(0.085, 0.032), 0, yc, D / 2 + 0.0235);
     }
     // a map spread on the top, held by four brass weights
-    const sheet = new THREE.PlaneGeometry(0.9, 0.5);
+    // it was rolled along its length and wants to roll up again: the long
+    // edges lift between the weights at the corners, the short ones less
+    const sheet = new THREE.PlaneGeometry(0.9, 0.5, 36, 20);
     sheet.rotateX(-Math.PI / 2);
+    {
+      const p = sheet.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const sx = p.getX(i), sz = p.getZ(i);
+        const free = Math.pow(Math.sin(Math.PI * (sx + 0.45) / 0.9), 1.4);
+        const e = 0.25 - Math.abs(sz), lip = Math.max(0, 0.11 - e);
+        const ends = Math.max(0, 0.05 - (0.45 - Math.abs(sx))) * Math.pow(Math.sin(Math.PI * (sz + 0.25) / 0.5), 1.4);
+        const y = 2.6 * lip * lip * free * (sz < 0 ? 0.8 : 1) + 3 * ends * ends + 0.0015 * Math.sin(sx * 17 + sz * 9) * free;
+        p.setY(i, y);
+        // what lifts is drawn in a little from the edge
+        p.setZ(i, sz - Math.sign(sz) * 1.6 * lip * lip * lip * free * 4);
+      }
+      sheet.computeVertexNormals();
+    }
     at(map, sheet, -0.12, H + 0.002, 0.08, 0.06);
     for (const [wx, wz] of [[-0.52, -0.13], [0.3, -0.14], [-0.55, 0.3], [0.28, 0.32]]) {
       at(brass, new THREE.LatheGeometry([[0, 0], [0.028, 0], [0.03, 0.01], [0.022, 0.03], [0.01, 0.05], [0.014, 0.058], [0, 0.062]].map(([r, h]) => new THREE.Vector2(r, h)), 12), wx, H, wz);
@@ -3315,15 +3400,17 @@ function planChestGeometry(W, D, H) {
     const r = mulberry32(5);
     for (let i = 0; i < 4; i++) {
       const rr = 0.03 + r() * 0.015, len = 0.8 + r() * 0.35;
-      const roll = new THREE.CylinderGeometry(rr, rr, len, 14);
-      roll.rotateZ(Math.PI / 2);
-      const y = H + rr + (i === 3 ? 0.07 : 0), z = -D / 2 + 0.08 + (i % 3) * 0.075;
-      at(paper, roll, 0.05 + (r() - 0.5) * 0.2, y, z, (r() - 0.5) * 0.15);
-      const band = new THREE.CylinderGeometry(rr + 0.002, rr + 0.002, 0.025, 14);
+      // the fourth lies in the saddle between two of the others
+      const y = H + (i === 3 ? 0.055 : 0), z = -D / 2 + 0.08 + (i % 3) * 0.075 + (i === 3 ? 0.037 : 0);
+      const rx = 0.05 + (r() - 0.5) * 0.2, ry = (r() - 0.5) * 0.15;
+      const roll = at(rolls, rolledSheet(rr, len, 11 + i * 7, { turns: 7 + i % 2 }), rx, y, z, ry);
+      // a tape tied round it, off-centre
+      const f = roll.userData.flat, band = new THREE.CylinderGeometry(rr + 0.0012, rr + 0.0012, 0.022, 18);
       band.rotateZ(Math.PI / 2);
-      at(ribbon, band, 0.05 + len * 0.18, y, z);
+      band.scale(1, f, 1);
+      at(ribbon, band, rx + Math.cos(ry) * len * 0.18, y + rr * f, z - Math.sin(ry) * len * 0.18, ry);
     }
-    return { wood: stripAttrs(wood), top: stripAttrs(top), brass: stripAttrs(brass), paper: stripAttrs(paper), ribbon: stripAttrs(ribbon), map: stripAttrs(map) };
+    return { wood: stripAttrs(wood), top: stripAttrs(top), brass: stripAttrs(brass), paper: stripAttrs(paper), ribbon: stripAttrs(ribbon), map: stripAttrs(map), rolls: stripAttrs(rolls) };
   });
 }
 
@@ -3337,6 +3424,7 @@ export function planChest(ctx, x, z, ry, { w = 1.5, d = 0.95, h = 0.9 } = {}) {
   ctx.b.add(g.paper, m.paper, M);
   ctx.b.add(g.ribbon, m.redWax, M);
   ctx.b.add(g.map, m.mapSheet, M);
+  ctx.b.add(g.rolls, m.paperRoll, M);
   const c = Math.cos(ry), s = Math.sin(ry);
   const hw = Math.abs(c) * w / 2 + Math.abs(s) * d / 2, hd = Math.abs(s) * w / 2 + Math.abs(c) * d / 2;
   addCollider(x - hw, z - hd, x + hw, z + hd, { tall: false });

@@ -112,6 +112,7 @@ export function materials() {
     crestRed: new THREE.MeshPhysicalMaterial({ color: 0x5e0a0e, roughness: 0.5, clearcoat: 0.7, clearcoatRoughness: 0.16, envMapIntensity: 0.7 }),
     inscriptionOrdo: std({ map: T.inscription('ORDO \u00b7 AB \u00b7 CHAO'), alphaTest: 0.45, metalness: 0.85, roughness: 0.32, color: 0xffe2a8, envMapIntensity: 1.3 }),
     inkGlass: std({ color: 0x0b0d12, roughness: 0.06, envMapIntensity: 1.4 }),
+    paperRoll: std({ map: T.paperRoll(), roughness: 0.82, envMapIntensity: 0.2, side: THREE.DoubleSide }),
     mapSheet: std({ map: T.globeMap(), roughness: 0.8, envMapIntensity: 0.2, side: THREE.DoubleSide }),
     vaultSteel: pbr('metal_plate_02', { color: 0x8a847c, metalness: 0.85, envMapIntensity: 1.0 }, { color: 0x3a3632, roughness: 0.35, metalness: 0.9, envMapIntensity: 1.0 }),
     cofferField: pbr('white_plaster_02', { color: 0x3a2224, envMapIntensity: 0.25 }, { color: 0x24161a, roughness: 0.9 }),

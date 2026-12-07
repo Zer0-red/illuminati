@@ -1477,6 +1477,71 @@ export function ageCanvas(ctx, W, H, seed) {
   grain(ctx, W, H, 10, seed + 3);
 }
 
+// A rolled sheet, unrolled: u runs from the core (0) to the free edge (1),
+// v along the roll. The first quarter (u < 0.25) is the inner turns, seen
+// only down the open ends, lit a finger's depth in and dark beyond; the rest
+// is the outer turn: rag paper gone to ivory and tea, mottled, foxed, the
+// ink of the map on its face ghosting through, grimed where hands hold the
+// ends, and a shade darker where the free edge lies over the turn beneath.
+export function paperRoll() {
+  return cached('paper-roll', () => {
+    const W = 256, H = 512, c = canvas(W, H), x = c.getContext('2d');
+    const img = x.createImageData(W, H), d = img.data;
+    const mot = wrapNoise(41, 6, 12), fine = wrapNoise(43, 24, 48), r = mulberry32(47);
+    const base = [205, 188, 150];
+    for (let j = 0; j < H; j++) {
+      const v = (j + 0.5) / H, e = Math.min(v, 1 - v) * 0.9; // metres-ish from the nearer end
+      for (let i = 0; i < W; i++) {
+        const u = (i + 0.5) / W;
+        let k;
+        if (u < 0.25) {
+          k = 0.16 + 0.62 * Math.exp(-e / 0.025);
+        } else {
+          const w = (u - 0.25) / 0.75;
+          k = 0.86 + 0.16 * (mot(w * 6, v * 12) - 0.5) + 0.06 * (fine(w * 24, v * 48) - 0.5);
+          k *= 1 - 0.22 * Math.exp(-e / 0.018) - 0.1 * Math.exp(-e / 0.06);
+          k *= 1 - 0.18 * Math.pow(Math.max(0, (w - 0.9) / 0.1), 2) - 0.12 * Math.pow(Math.max(0, (0.06 - w) / 0.06), 2);
+        }
+        const o = (j * W + i) * 4, warm = u < 0.25 ? 0.9 : 1;
+        d[o] = base[0] * k; d[o + 1] = base[1] * k * warm; d[o + 2] = base[2] * k * warm * warm; d[o + 3] = 255;
+      }
+    }
+    x.putImageData(img, 0, 0);
+    // the map on the inner face, faint through the paper: coastlines and rhumb lines
+    x.save();
+    x.beginPath(); x.rect(W * 0.25, 0, W * 0.75, H); x.clip();
+    x.strokeStyle = 'rgba(90,64,40,0.1)'; x.lineWidth = 1.4;
+    for (let k = 0; k < 7; k++) {
+      x.beginPath();
+      let px = W * (0.3 + r() * 0.65), py = r() * H;
+      x.moveTo(px, py);
+      for (let q = 0; q < 40; q++) { px += (r() - 0.5) * 14; py += 4 + r() * 6; x.lineTo(px, py); }
+      x.stroke();
+    }
+    x.strokeStyle = 'rgba(90,64,40,0.06)'; x.lineWidth = 1;
+    const cx = W * 0.62, cy = H * 0.45;
+    for (let k = 0; k < 16; k++) {
+      const a = k * Math.PI / 8;
+      x.beginPath(); x.moveTo(cx, cy); x.lineTo(cx + Math.cos(a) * 300, cy + Math.sin(a) * 300); x.stroke();
+    }
+    // foxing: rust spots and tide-marks
+    for (let k = 0; k < 70; k++) {
+      const px = W * (0.25 + r() * 0.75), py = r() * H, rr = 0.8 + r() * r() * 5;
+      x.fillStyle = `rgba(${120 + r() * 30},${70 + r() * 20},${30},${0.12 + r() * 0.2})`;
+      x.beginPath(); x.arc(px, py, rr, 0, Math.PI * 2); x.fill();
+    }
+    for (let k = 0; k < 4; k++) {
+      x.strokeStyle = 'rgba(110,80,40,0.12)'; x.lineWidth = 1.2;
+      x.beginPath(); x.ellipse(W * (0.35 + r() * 0.55), r() * H, 12 + r() * 30, 18 + r() * 40, r() * 3, 0, Math.PI * 2); x.stroke();
+    }
+    x.restore();
+    grain(x, W, H, 9, 49);
+    const t = finish(c, { aniso: 4 });
+    t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+    return t;
+  });
+}
+
 export function portraitTexture(c) {
   const t = finish(c, { aniso: 8 });
   t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
