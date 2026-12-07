@@ -2518,12 +2518,68 @@ function sideCurls(style = 'short') {
   });
 }
 
+// The columns of a hood's grid, placed about the opening (u in 0..1 to an
+// angle round it), crowded `D` times over about the centre seam (over the
+// crown, beta = pi/2, and down the back of the neck, 3pi/2) so its ridge is
+// modelled and not lost between two vertices a centimetre apart.
+function hoodColumns(D) {
+  const N = 2048, cdf = new Float32Array(N + 1);
+  const dens = (b) => 1 + D * (Math.exp(-(((b - Math.PI / 2) / 0.07) ** 2)) + Math.exp(-(((b - 1.5 * Math.PI) / 0.07) ** 2)));
+  for (let i = 0; i < N; i++) cdf[i + 1] = cdf[i] + dens(((i + 0.5) / N) * Math.PI * 2);
+  for (let i = 0; i <= N; i++) cdf[i] /= cdf[N];
+  return (u) => {
+    let lo = 0, hi = N;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (cdf[m] <= u) lo = m; else hi = m; }
+    const t = (u - cdf[lo]) / Math.max(1e-9, cdf[hi] - cdf[lo]);
+    return ((lo + t) / N) * Math.PI * 2;
+  };
+}
+
+// The hood's cloth as it falls (only the hood itself, not a veil): taut over
+// the crown, where the head carries it, and hanging in folds below the ears
+// to the shoulders, the slack of its back point drawn down each side of the
+// head in a soft diagonal fold toward the jaw, and the two halves it is cut
+// from joined by a seam over the crown and down the back. (p: the point on
+// the smooth hood; returns the displacement out from the head, and sets
+// `side` to that much more along the horizontal.)
+function hoodDrape(p) {
+  const a = Math.atan2(p.x, p.z);
+  // folds hanging below the ears, deepening down onto the shoulders, a few
+  // larger than the rest; leaning forward a little down the sides, where the
+  // cloth is drawn round toward the chin
+  const hang = smooth(0.07, -0.1, p.y);
+  let f = 0.62 * Math.sin(9 * a + 1.3 + 0.9 * Math.sin(2 * a + 0.4) + p.y * 7 * Math.sin(a))
+    + 0.3 * Math.sin(4 * a + 2.2 - p.y * 4)
+    + 0.16 * Math.sin(17 * a + 0.5 + p.y * 9);
+  f = Math.sign(f) * Math.pow(Math.abs(f), 0.75);
+  const side = 0.0125 * hang * f * (0.65 + 0.35 * Math.sin(3 * a + 0.8));
+  // the drag fold, one a side, from the back point down to the angle of the
+  // jaw (not quite the same on each), a ridge with a crease under it
+  let r = 0;
+  const sx = p.x < 0 ? -1 : 1;
+  const z0 = -0.13 + (sx < 0 ? 0.012 : 0), y0 = 0.13, z1 = 0.035, y1 = -0.1 - (sx < 0 ? 0.01 : 0);
+  const L = Math.hypot(z1 - z0, y1 - y0), dz = (z1 - z0) / L, dy = (y1 - y0) / L;
+  const t = ((p.z - z0) * dz + (p.y - y0) * dy) / L, s = (p.z - z0) * -dy + (p.y - y0) * dz;
+  if (t > 0 && t < 1) {
+    const w = Math.sin(Math.PI * t) ** 0.7 * smooth(0.045, 0.085, Math.abs(p.x));
+    r += 0.0048 * w * (Math.exp(-((s / 0.011) ** 2)) - 0.5 * Math.exp(-(((s + 0.019) / 0.009) ** 2)));
+  }
+  // the seam: a fine ridge, the cloth puckered a little either side of it
+  // (from the brow over the crown and down the back; open under the chin)
+  const seam = p.z < 0 ? 1 : smooth(-0.02, 0.06, p.y);
+  const ax = Math.abs(p.x);
+  r += seam * (0.0012 * Math.exp(-((ax / 0.0022) ** 2)) - 0.0006 * Math.exp(-(((ax - 0.0055) / 0.0025) ** 2)));
+  return { r, side };
+}
+
 function hoodGeometry(R = 0.15, peakAmt = 0.045, key = 'hood') {
-  return geo(key, () => {
+  const drape = key === 'hood';
+  return geo(drape ? 'hood-draped' : key, () => {
+    const col = drape ? hoodColumns(5) : (u) => u * Math.PI * 2;
     // Spherical coordinates around +z (the face). The opening is the rim t=0,
     // an ellipse, and the cloth runs back over the head to the nape.
     const fn = (u, v) => {
-      const beta = u * Math.PI * 2; // around the opening
+      const beta = col(u); // around the opening
       const gx = 0.98, gy = Math.sin(beta) < 0 ? 0.7 : 0.72; // closing just under the chin
       const g0 = 1 / Math.sqrt((Math.cos(beta) / gx) ** 2 + (Math.sin(beta) / gy) ** 2);
       const gamma = g0 + (Math.PI - g0) * v;
@@ -2542,9 +2598,17 @@ function hoodGeometry(R = 0.15, peakAmt = 0.045, key = 'hood') {
       p.y -= low * 0.06;
       // cowl folds
       const a = Math.atan2(p.x, p.z);
-      const f = 0.01 * Math.sin(a * 7 + 1.3) * smooth(-0.02, -0.18, p.y) + 0.005 * Math.sin(a * 13) * smooth(0.0, -0.16, p.y);
-      p.x += Math.sin(a) * f;
-      p.z += Math.cos(a) * f;
+      if (drape) {
+        const { r: dr, side } = hoodDrape(p);
+        const l = p.length() || 1;
+        p.x += (p.x / l) * dr + Math.sin(a) * side;
+        p.y += (p.y / l) * dr;
+        p.z += (p.z / l) * dr + Math.cos(a) * side;
+      } else {
+        const f = 0.01 * Math.sin(a * 7 + 1.3) * smooth(-0.02, -0.18, p.y) + 0.005 * Math.sin(a * 13) * smooth(0.0, -0.16, p.y);
+        p.x += Math.sin(a) * f;
+        p.z += Math.cos(a) * f;
+      }
       p.z -= 0.012;
       // below the face the cloth does not tuck in under the jaw: it falls
       // from the chin in front of the throat onto the breast, a cowl
@@ -2556,12 +2620,40 @@ function hoodGeometry(R = 0.15, peakAmt = 0.045, key = 'hood') {
       }
       return p;
     };
-    const shell = gridSurface(fn, 72, 40, { uvScale: [3, 2] });
-    // rolled rim around the opening
-    const pts = [];
-    for (let i = 0; i < 64; i++) pts.push(fn(i / 64, 0.015));
-    const rim = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 96, 0.011, 8, true);
-    return mergeGeometries([shell.toNonIndexed(), rim.toNonIndexed()]);
+    // (the cloth's UVs by the angle round the opening, not by column, so the
+    // weave keeps its size across the crowded columns of the seam)
+    const shell = gridSurface(fn, drape ? 132 : 72, drape ? 56 : 40, { uvFn: (u, v) => [(col(u) / (Math.PI * 2)) * 3, v * 2] });
+    if (!drape) {
+      // rolled rim around the opening
+      const pts = [];
+      for (let i = 0; i < 64; i++) pts.push(fn(i / 64, 0.015));
+      const rim = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 96, 0.011, 8, true);
+      return mergeGeometries([shell.toNonIndexed(), rim.toNonIndexed()]);
+    }
+    // the edge of the opening turned back on itself: a flat fold of the
+    // cloth lying on the hood, thin through the cloth and wide along it
+    // (a round tube there read as a pipe run round the face), its edge
+    // following the folds of the shell beneath
+    const RU = 160, ctr = new THREE.Vector3(), tng = new THREE.Vector3(), nrm = new THREE.Vector3(), bk = new THREE.Vector3();
+    const rimAt = (u) => fn(((u % 1) + 1) % 1, 0.012);
+    const lip = gridSurface((s, t) => {
+      const u = t;
+      ctr.copy(rimAt(u));
+      tng.copy(rimAt(u + 0.5 / RU)).sub(rimAt(u - 0.5 / RU)).normalize();
+      // back over the hood, away from the opening, and out from it
+      bk.copy(fn(((u % 1) + 1) % 1, 0.06)).sub(ctr);
+      bk.addScaledVector(tng, -bk.dot(tng)).normalize();
+      nrm.crossVectors(tng, bk).normalize();
+      if (nrm.dot(ctr) < 0) nrm.negate();
+      const th = s * Math.PI * 2;
+      // (thin under the chin, where a bauta's jaw stands out over it)
+      const chin = 1 - smooth(0.4, 0.85, -Math.sin(col(u)));
+      const w = 0.0145 * chin * (1 + 0.12 * Math.sin(u * Math.PI * 2 * 7 + 0.6)), h = 0.0058 * chin;
+      return ctr.clone()
+        .addScaledVector(bk, w * (0.62 + Math.cos(th)) + 0.008 * (1 - chin))
+        .addScaledVector(nrm, h * (0.35 + Math.sin(th)));
+    }, 12, RU, { uvScale: [0.25, 6] });
+    return mergeGeometries([shell.toNonIndexed(), lip.toNonIndexed()]);
   });
 }
 
@@ -4814,9 +4906,12 @@ function gloveMaterial(white) {
     // (white kid is ivory, not paper: at a paper white, under a candle held
     // close or the dialogue's key, a raised hand burned out to a white
     // mitten with no fingers in it)
-    color: white ? 0xd8d1c3 : 0x141116, roughness: white ? 1.35 : 1.1, sheen: white ? 0.45 : 0.6, sheenColor: new THREE.Color(white ? 0xf1ebdf : 0x56505a),
+    // (black kid, dressed glossier than the white, keeps a gleam along the
+    // knuckles and down the forearm in candlelight: at the white's dull
+    // finish a black hand was a dark mitten with nothing to model it)
+    color: white ? 0xd8d1c3 : 0x141116, roughness: white ? 1.35 : 0.82, sheen: white ? 0.45 : 0.6, sheenColor: new THREE.Color(white ? 0xf1ebdf : 0x56505a),
     sheenRoughness: 0.6, normalMap: texView('leather_red_02', 'nor', 9), normalScale: new THREE.Vector2(0.7, 0.7),
-    roughnessMap: texView('leather_red_02', 'rough', 9), envMapIntensity: 0.3, specularIntensity: 0.6,
+    roughnessMap: texView('leather_red_02', 'rough', 9), envMapIntensity: white ? 0.3 : 0.5, specularIntensity: white ? 0.6 : 0.9,
   }));
 }
 
