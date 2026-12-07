@@ -450,17 +450,20 @@ def roll_tubes(skull, C, rolls):
             # The bands follow the hairs' own helix (Tw: 0.15 along for each
             # unit round), two to the turn so the phase meets itself
             # round the back; uneven in width and fullness.
-            BW = 0.15 * R * 2 * np.pi / 2
-            ph = sl[None, :] / BW - 2 * ang[:, None] / (2 * np.pi)
-            ph = ph + 0.16 * np.sin(np.pi * ph + 1.0 + side) + 0.08 * np.sin(3 * np.pi * ph + 2.0)
+            # (one band to the turn, its width wandering: two, evenly
+            # spaced and grooved, stacked the roll into rings like a roll of
+            # paper)
+            BW = 0.15 * R * 2 * np.pi
+            ph = sl[None, :] / BW - ang[:, None] / (2 * np.pi)
+            ph = ph + 0.22 * np.sin(np.pi * ph * 0.7 + 1.0 + side) + 0.12 * np.sin(2.3 * np.pi * ph + 2.0) + 0.06 * np.sin(2 * ang[:, None] + 3.1 * side)
             band = np.abs(np.sin(np.pi * ph)) ** 0.55
             full = (0.7 + 0.3 * np.sin(sl[None, :] / 0.011 + 2.0 * side + 1.3)) * (0.7 + 0.3 * np.sin(2 * ang[:, None] + sl[None, :] / 0.007 + side))
             # the open front end: the hair spiralling in, three turns from
             # the rim down to the hole, a groove between each
             endw = 1 - smooth(0.05, 0.075, tz)[None, :]
             rn = np.clip((r / R - HOLE) / (1 - HOLE), 0, 1)[None, :]
-            sp = np.abs(np.sin(np.pi * (3.0 * rn + side * ang[:, None] / (2 * np.pi)))) ** 0.6
-            rr = r[None, :] * lump * flat * (1 + (1 - endw) * 0.055 * full * (band - 0.62))
+            sp = np.abs(np.sin(np.pi * (2.6 * rn + 0.12 * np.sin(3 * ang[:, None] + side) + side * ang[:, None] / (2 * np.pi)))) ** 0.6
+            rr = r[None, :] * lump * flat * (1 + (1 - endw) * 0.035 * full * (band - 0.62))
             P = axis[None] + ring * rr[..., None]
             # (the spiral's grooves sunk a little into the end)
             P = P + T[None] * (endw * 0.0006 * (1 - sp))[..., None]
@@ -485,7 +488,7 @@ def roll_tubes(skull, C, rolls):
             # in shadow where it lies against the head and down its underside,
             # in the grooves, and deep in the spiral of its front end
             under = np.clip(-np.cos(ang), 0, 1)[:, None]
-            groove = (1 - endw) * (1 - 0.26 * full * (1 - band)) + endw * (0.6 + 0.4 * sp)
+            groove = (1 - endw) * (1 - 0.16 * full * (1 - band)) + endw * (0.75 + 0.25 * sp)
             shade = (0.92 - 0.42 * under) * (0.55 + 0.45 * smooth(0.0, 0.08, tz))[None, :] * (1 - 0.25 * smooth(0.75, 1.0, tz))[None, :] * groove
             ms.grid(P, Nn, UV, shade, np.ones((NA, NZ)), T=Tw)
             # the hole: from the lip of the front end down into the roll, its
