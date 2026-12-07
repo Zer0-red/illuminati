@@ -265,7 +265,8 @@ function handPoses(buf) {
 }
 
 // 'HAIR' (tools/humans/groom.py): the counts (and from version 2, how many
-// of the indices draw the combed surface, the rest being locks); positions,
+// of the indices draw the combed surface, the rest being locks; from 3,
+// where among the locks the hairline's fine hairs start); positions,
 // normals (int16), the strand's direction (int16), UVs along and across the
 // hairs (float), shade and alpha (uint8 RGBA), then the triangles.
 function hairGeometry(buf) {
@@ -274,6 +275,8 @@ function hairGeometry(buf) {
   let o = 16;
   const first = version >= 2 ? new Uint32Array(buf.slice(16, 20))[0] : 0;
   if (version >= 2) o = 20;
+  const fuzz = version >= 3 ? new Uint32Array(buf.slice(20, 24))[0] : ni;
+  if (version >= 3) o = 24;
   const take = (T, n, size) => { const a = new T(buf.slice(o, o + n * size)); o += n * size; return a; };
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(take(Float32Array, nv * 3, 4), 3));
@@ -282,7 +285,10 @@ function hairGeometry(buf) {
   g.setAttribute('uv', new THREE.BufferAttribute(take(Float32Array, nv * 2, 4), 2));
   g.setAttribute('color', new THREE.BufferAttribute(take(Uint8Array, nv * 4, 1), 4, true));
   g.setIndex(new THREE.BufferAttribute(nv < 65536 ? take(Uint16Array, ni, 2) : take(Uint32Array, ni, 4), 1));
-  if (first) { g.addGroup(0, first, 0); g.addGroup(first, ni - first, 1); } else g.addGroup(0, ni, 1);
+  // (the combed surface, the locks, the hairline's fine hairs)
+  if (first) g.addGroup(0, first, 0);
+  g.addGroup(first, fuzz - first, 1);
+  if (fuzz < ni) g.addGroup(fuzz, ni - fuzz, 2);
   g.computeBoundingSphere();
   return g;
 }
@@ -416,6 +422,24 @@ function hairJag(a, key) {
     return 0.012 * Math.exp(-((a / 0.1) ** 2)) + 0.006 * Math.sin(a * 23 + 0.7) + 0.005 * Math.sin(a * 41 + 2.1) + 0.004 * Math.sin(a * 67) + nape;
   }
   return 0.035 * Math.exp(-((a / 0.12) ** 2)) - 0.012 * Math.exp(-(((Math.abs(a) - 0.75) / 0.18) ** 2)) + 0.016 * Math.sin(a * 23 + 0.7) + 0.011 * Math.sin(a * 41 + 2.1) + 0.007 * Math.sin(a * 67);
+}
+// The same root line (hairlineElev - 0.03 + hairJag, the elevation about
+// the skull's centre where groom.py roots the combed hair) as a GLSL
+// function, so the skin shader can place the fine hairs and the nape's
+// fade against it per pixel rather than per vertex.
+export function hairRootGLSL(key) {
+  const pts = HAIRLINE[key], f = (v) => v.toFixed(4);
+  let s = `float hairRoot( float az ) {\n  float a = abs( az ), e = ${f(pts[pts.length - 1][1])};\n`;
+  for (let k = pts.length - 1; k >= 1; k--) {
+    const [a0, e0] = pts[k - 1], [a1, e1] = pts[k];
+    s += `  if ( a <= ${f(a1)} ) e = mix( ${f(e0)}, ${f(e1)}, ( a - ${f(a0)} ) / ${f(a1 - a0)} );\n`;
+  }
+  s += key === 'f'
+    ? `  float bk = smoothstep( 2.2, 2.6, a );
+  e += 0.012 * exp( - pow( az / 0.1, 2.0 ) ) + 0.006 * sin( az * 23.0 + 0.7 ) + 0.005 * sin( az * 41.0 + 2.1 ) + 0.004 * sin( az * 67.0 )
+    + bk * ( 0.016 * sin( az * 13.0 + 1.1 ) + 0.011 * sin( az * 27.0 + 0.3 ) + 0.007 * sin( az * 49.0 + 2.4 ) ) - 0.022 * exp( - pow( ( a - 3.14159 ) / 0.3, 2.0 ) );\n`
+    : `  e += 0.035 * exp( - pow( az / 0.12, 2.0 ) ) - 0.012 * exp( - pow( ( a - 0.75 ) / 0.18, 2.0 ) ) + 0.016 * sin( az * 23.0 + 0.7 ) + 0.011 * sin( az * 41.0 + 2.1 ) + 0.007 * sin( az * 67.0 );\n`;
+  return s + '  return e - 0.03;\n}\n';
 }
 function scalp(g, key) {
   const P = g.attributes.position, out = new Float32Array(P.count * 2);

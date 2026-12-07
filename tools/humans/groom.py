@@ -144,9 +144,10 @@ class Mesh:
         self.I += [i + self.n for i in o.I]
         self.n += o.n
 
-    def write(self, path, first=None):
-        """'HAIR' v2: after the header, the count of indices drawn with the
-        combed-surface texture (the rest are locks)."""
+    def write(self, path, first=None, fuzz=None):
+        """'HAIR' v3: after the header, the count of indices drawn with the
+        combed-surface texture, then the index where the hairline's fine
+        hairs start (between them, the locks)."""
         P = np.array(self.P, np.float32); N = np.array(self.N); T = np.array(self.T)
         UV = np.array(self.UV, np.float32); C = np.clip(np.array(self.C), 0, 1)
         I = np.array(self.I, np.uint32).reshape(-1, 3)
@@ -160,8 +161,8 @@ class Mesh:
         I = I.reshape(-1)
         nv, ni = len(P), len(I)
         with open(path, 'wb') as f:
-            f.write(struct.pack('<4I', 0x52494148, 2, nv, ni))  # 'HAIR'
-            f.write(struct.pack('<I', ni if first is None else first))
+            f.write(struct.pack('<4I', 0x52494148, 3, nv, ni))  # 'HAIR'
+            f.write(struct.pack('<2I', ni if first is None else first, ni if fuzz is None else fuzz))
             f.write(P.tobytes())
             f.write((np.clip(N, -1, 1) * 32767).astype(np.int16).tobytes())
             f.write((np.clip(T, -1, 1) * 32767).astype(np.int16).tobytes())
@@ -739,10 +740,13 @@ def groom(key):
     first = len(sheet.I)
     roll_locks(skull, ROLLS, m, rs)
     sheet_locks(skull, key, flow, lift, m, rs, 200 if female else 260, 30 if female else 30, under)
+    # (the fine hairs last, their own group: drawn at a hair's weight, not
+    # the ribbon's)
+    fuzz = first + len(m.I)
     hairline_fuzz(skull, key, flow, lift, m, rs, 2400 if female else 1800)
 
     sheet.append(m)
-    sheet.write(os.path.join(D, 'hair_' + key + '.bin'), first)
+    sheet.write(os.path.join(D, 'hair_' + key + '.bin'), first, fuzz)
 
 
 def shell_texture(W=512, H=512):

@@ -8,7 +8,7 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 import { TessellateModifier } from 'three/addons/modifiers/TessellateModifier.js';
 import { featherTexture, creaseNormal, heightToNormal, broadcloth, flowerSilk, silkKnit, gownDamask } from './textures.js';
 import { materials } from './materials.js';
-import { texView, A, JAW_PIVOT } from './assets.js';
+import { texView, A, JAW_PIVOT, hairRootGLSL } from './assets.js';
 import { mulberry32 } from './util.js';
 import { wheelGeometry } from './crest.js';
 
@@ -4002,6 +4002,14 @@ float lipMask( vec3 q, out float upper, out float border, out float lineH ) {
 }
 `;
 
+// (a cell's four random numbers, for the fine hairs at the hairline)
+const FINE_HASH = `vec4 fineHash( vec2 p ) {
+  vec4 p4 = fract( p.xyxy * vec4( 0.1031, 0.1030, 0.0973, 0.1099 ) );
+  p4 += dot( p4, p4.wzxy + 33.33 );
+  return fract( ( p4.xxyz + p4.yzzw ) * p4.zywx );
+}
+`;
+
 function humanSkin(H, color, hair = null, coif = false, age = 0) {
   return cached(matCache, 'hskin-' + H.key + '-' + color + '-' + hair + (coif ? '-coif' : '') + (age ? '-age' + age : ''), () => {
     const mat = new THREE.MeshPhysicalMaterial({
@@ -4023,34 +4031,55 @@ function humanSkin(H, color, hair = null, coif = false, age = 0) {
       shader.uniforms.uCoif = { value: coif ? 1 : 0 };
       const I = H.info;
       shader.uniforms.uLip = { value: new THREE.Vector4(I.ul[0], I.mouth[0], I.ll[0], H.key === 'f' ? 0.0235 : 0.0255) };
-      shader.fragmentShader = 'uniform sampler2D uPores, uMicro;\nuniform vec2 uPore;\nuniform vec4 uHair;\nuniform float uCoif;\nvarying vec2 vScalp;\n' + shader.fragmentShader
+      shader.fragmentShader = 'uniform sampler2D uPores, uMicro;\nuniform vec2 uPore;\nuniform vec4 uHair;\nuniform float uCoif;\nvarying vec2 vScalp;\n' + hairRootGLSL(H.key) + FINE_HASH + shader.fragmentShader
         .replace('#include <lights_physical_pars_fragment>', HSKIN_LIGHT.replace('SKIN_WARM', (globalThis.__skinWarm ?? 0.85).toFixed(3)))
         .replace('#include <color_fragment>', `#include <color_fragment>
   // the hair's roots, and the fine hairs at its edge, over the scalp; a
   // hood's coif of black silk
   float gHair = smoothstep( 0.3, 1.0, vScalp.x ) * uHair.a, gCoif = vScalp.y * uCoif;
-  // in front of the hairline the fine short hairs it starts with, single
-  // ones, sparse and then thicker toward it, combed up the brow with the
-  // rest; about two pixels wide however near (and seen only near, where a
-  // hair that wide is still a hair)
-  if ( vScalp.x > 0.0 && vScalp.x < 0.7 && uHair.a > 0.0 ) {
-    float az = atan( vLipQ.x, vLipQ.z - 0.025 ) + 0.0012 * sin( vLipQ.y * 300.0 );
-    float lf = log2( 1.0 / max( fwidth( az ) * 2.2, 1e-6 ) );
+  // in front of the hairline the fine short hairs it starts with: single
+  // ones, sparse and short far down the brow and thicker and longer toward
+  // the combed hair they slip in under, each rooted at its own place, a
+  // few millimetres long, leaning a little its own way and curving, and
+  // tapering to its tip. Drawn at their own size (a twentieth of a
+  // millimetre across, far finer than a pixel at speaking distance, so
+  // each shows as a faint line, the lines together as a soft shading):
+  // drawn a pixel wide they stood up the brow as a row of bars.
+  // (In metres: hU along the hairline, hV up the skin, 0 at the combed
+  // hair's roots as groom.py lays them; combed up and back, upright over
+  // the brow and leaning back from the temples, hC across that lie.)
+  vec3 hq = vLipQ - vec3( 0.0, 0.02, 0.035 );
+  float hr = length( hq ), haz = atan( hq.x, hq.z );
+  float hV = hr * ( asin( clamp( hq.y / hr, -1.0, 1.0 ) ) - hairRoot( haz ) );
+  float hphi = sign( haz ) * ( 0.1 + 0.55 * smoothstep( 0.35, 1.3, abs( haz ) ) ) * ( 1.0 - smoothstep( 1.9, 2.4, abs( haz ) ) );
+  float hC = haz * 0.088 - hV * tan( hphi );
+  float hpx = max( length( vec2( dFdx( hC ), dFdy( hC ) ) ), length( vec2( dFdx( hV ), dFdy( hV ) ) ) );
+  // (not on the ear: scalp()'s box about it)
+  vec3 hea = step( vec3( 0.0855, -0.085, -0.04 ), vec3( abs( vLipQ.x ), vLipQ.y, vLipQ.z ) ) * step( vec3( -1.0, vLipQ.y, vLipQ.z ), vec3( 0.0, 0.055, 0.085 ) );
+  if ( uHair.a > 0.0 && hV > -0.016 && hV < 0.004 && abs( haz ) < 2.4 && hea.x * hea.y * hea.z < 0.5 ) {
+    // one hair to a cell, 0.7 mm across and 4 mm up; none longer than
+    // two cells, nor leaning further than two across
+    const float CW = 0.0007, RH = 0.004;
+    vec2 cell = floor( vec2( hC / CW, hV / RH ) );
     float bh = 0.0;
-    for ( int k = 0; k < 2; k ++ ) {
-      float F = exp2( floor( lf ) + float( k ) );
-      float hv = az * F;
-      float id = floor( hv ), f = fract( hv ) - 0.5;
-      vec3 hh = fract( vec3( id * 0.1031, id * 0.1030, id * 0.0973 ) + 0.37 );
-      hh += dot( hh, hh.yzx + 33.33 );
-      hh = fract( ( hh.xxy + hh.yzz ) * hh.zyx );
-      float st = hh.x * 0.55;
-      float w = 0.5 * smoothstep( st, st + 0.12, vScalp.x ) * ( 0.4 + 0.4 * hh.y );
-      float c = step( abs( f ), w ) * step( hh.z, 0.25 + 0.75 * smoothstep( 0.05, 0.6, vScalp.x ) );
-      bh = k == 0 ? c : mix( bh, c, fract( lf ) );
+    for ( int j = -2; j <= 0; j ++ ) for ( int i = -2; i <= 2; i ++ ) {
+      vec2 id = cell + vec2( float( i ), float( j ) );
+      vec4 h = fineHash( id ), h2 = fineHash( id + vec2( 17.31, 5.17 ) );
+      float v0 = ( id.y + h.y ) * RH;
+      float near = smoothstep( -0.013, -0.0005, v0 );
+      if ( h.x > 0.1 + 0.9 * near ) continue;
+      float L = ( 0.002 + 0.0055 * h2.x ) * ( 0.5 + 0.5 * near );
+      float t = ( hV - v0 ) / L;
+      if ( t < 0.0 || t > 1.0 ) continue;
+      float sl = ( h.w - 0.5 ) * 0.16, cv = ( h2.y - 0.5 ) * 0.2;
+      float d = abs( hC - ( id.x + 0.1 + 0.8 * h.z ) * CW - L * ( sl * t + cv * t * t ) );
+      float w = ( 0.000025 + 0.00005 * h2.z * near ) * ( 1.0 - 0.75 * t );
+      // (its width spread over the pixels it crosses, so it keeps its
+      // weight however near or far)
+      float cov = min( 1.0, 2.0 * w / ( hpx + w ) ) * max( 0.0, 1.0 - 2.0 * d / ( hpx + w ) ) * smoothstep( 0.0, 0.05, t );
+      bh = 1.0 - ( 1.0 - bh ) * ( 1.0 - cov );
     }
-    bh *= smoothstep( 5.3, 6.3, lf ) * ( 1.0 - smoothstep( 0.5, 0.7, vScalp.x ) );
-    diffuseColor.rgb = mix( diffuseColor.rgb, uHair.rgb * 0.85, 0.8 * bh * uHair.a );
+    diffuseColor.rgb = mix( diffuseColor.rgb, uHair.rgb * 0.8, bh * uHair.a );
   }
   ${H.key === 'f' ? `{
     // at a lady's nape, where the hair swept up from it thins out over the
@@ -4064,9 +4093,7 @@ function humanSkin(H, color, hair = null, coif = false, age = 0) {
     vec3 sq = vLipQ - vec3( 0.0, 0.02, 0.035 );
     float saz = atan( sq.x, sq.z ), sa = abs( saz );
     float sbk = smoothstep( 2.2, 2.6, sa );
-    float sroot = -0.67 - 0.08 * clamp( ( sa - 2.3 ) / 0.3, 0.0, 1.0 ) - 0.03 * clamp( ( sa - 2.6 ) / 0.3, 0.0, 1.0 ) - 0.01 * clamp( ( sa - 2.9 ) / 0.2416, 0.0, 1.0 ) - 0.03
-      + 0.006 * sin( saz * 23.0 + 0.7 ) + 0.005 * sin( saz * 41.0 + 2.1 ) + 0.004 * sin( saz * 67.0 )
-      + sbk * ( 0.016 * sin( saz * 13.0 + 1.1 ) + 0.011 * sin( saz * 27.0 + 0.3 ) + 0.007 * sin( saz * 49.0 + 2.4 ) ) - 0.022 * exp( - pow( ( sa - 3.14159 ) / 0.3, 2.0 ) );
+    float sroot = hairRoot( saz );
     // (measured down the skin below the hairline, in metres: the neck runs
     // down under the skull, where the angle about its centre hardly
     // changes; longer here and shorter there, as the fine hairs grow)
@@ -4310,15 +4337,17 @@ float wigLobe( float t, float n ) {
 // the combed surface (H.shell) and the locks over it (H.lock), as the wig
 // geometry's two groups draw them
 function wigMaterials(H, color) {
-  return [wigMaterial(H, color, H.shell), wigMaterial(H, color, H.lock)];
+  return [wigMaterial(H, color, H.shell), wigMaterial(H, color, H.lock), wigMaterial(H, color, H.lock, true)];
 }
-function wigMaterial(H, color, tex = H.lock) {
+// (fuzz: the hairline's fine hairs, groom.py's last group, each a ribbon a
+// few times as wide as the hair it carries)
+function wigMaterial(H, color, tex = H.lock, fuzz = false) {
   // a lady's dressed hair is pomaded and powdered over its pad: smoother
   // than a gentleman's, its hairs lying together, the strands' light and
   // dark evened out
   const dressed = H.key === 'f';
   const even = dressed ? (tex === H.lock ? 0.4 : 0.72) : 0;
-  return cached(matCache, 'wig-' + color + (tex === H.lock ? '' : '-shell') + (dressed ? '-f' : ''), () => {
+  return cached(matCache, 'wig-' + color + (tex === H.lock ? '' : '-shell') + (fuzz ? '-fuzz' : '') + (dressed ? '-f' : ''), () => {
     const c = new THREE.Color(color);
     const mat = new THREE.MeshPhysicalMaterial({
       // (the hair textures are mid-grey: lift dark hair, less so powdered)
@@ -4380,7 +4409,14 @@ function wigMaterial(H, color, tex = H.lock) {
     gSpread = 0.02 * ( 1.0 - gNear );
   }`)
         .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace('dHdxy_fwd()', '( dHdxy_fwd() * mix( 0.35, 1.0, gNear ) )'))
-        .replace('#include <color_fragment>', tex === H.lock ? '#include <color_fragment>' : `#include <color_fragment>
+        .replace('#include <color_fragment>', tex === H.lock ? `#include <color_fragment>
+  // a fine hair at the hairline is a fifteenth of a millimetre across, its
+  // ribbon a third: it covers that share of the samples where the ribbon
+  // lies (by alpha to coverage), so that close to it is a faint hair and
+  // not a bristle, and far off the hairs together shade the skin as much
+  // as they would
+  float gEdgeA = ${fuzz ? 'diffuseColor.a * 0.28' : '-1.0'};` : `#include <color_fragment>
+  float gEdgeA = -1.0;
   #ifdef USE_COLOR_ALPHA
   {
     // The hairline. Cut from the texture, the clumps outlast the single
@@ -4391,7 +4427,7 @@ function wigMaterial(H, color, tex = H.lock) {
     float e = clamp( ( vColor.a - 0.18 ) / 0.82, 0.0, 1.0 );
     if ( e < 0.98 ) {
       float lf = log2( 1.0 / max( fwidth( vMapUv.y ) * 2.2, 1e-6 ) );
-      float cov = 0.0;
+      float cov = 0.0, hpx = max( max( length( dFdx( vViewPosition ) ), length( dFdy( vViewPosition ) ) ), 1e-6 );
       for ( int k = 0; k < 2; k ++ ) {
         float F = exp2( floor( lf ) + float( k ) );
         float hv = vMapUv.y * F + 0.004 * F * sin( vMapUv.x * 9.0 + vMapUv.y * 3.0 );
@@ -4410,7 +4446,12 @@ function wigMaterial(H, color, tex = H.lock) {
         // leaves room: hairs set in a row at even spacing read as the teeth
         // of a comb)
         f += ( hh.z - 0.5 ) * max( 0.0, 1.0 - 2.0 * w ) * 0.9;
-        float c = step( abs( f ), w ) * smoothstep( st, st + 0.14, e );
+        // (and each as wide as a hair, which near to is a fraction of
+        // the two pixels: that fraction of the pixel's samples, so that a
+        // close-up shows a faint hair and not the tooth of a comb; thicker
+        // a few millimetres in, where the hairs lie together)
+        float c = step( abs( f ), w ) * smoothstep( st, st + 0.14, e )
+          * mix( min( 1.0, 0.00009 * ( 0.6 + 0.8 * hh.y ) / hpx ), 1.0, smoothstep( 0.45, 0.95, e ) );
         cov = k == 0 ? c : mix( cov, c, fract( lf ) );
       }
       // and the first few millimetres sparse and fine, so that the skin
@@ -4418,11 +4459,22 @@ function wigMaterial(H, color, tex = H.lock) {
       cov *= 0.45 + 0.55 * smoothstep( 0.0, 0.55, e );
       float body = diffuseColor.a / max( vColor.a, 0.01 );
       diffuseColor.a = mix( cov, body, smoothstep( 0.7, 0.98, e ) );
+      gEdgeA = diffuseColor.a;
     }
   }
-  #endif`);
+  #endif`)
+        // (the hairline's hairs keep the fraction of the pixel they cover,
+        // as alpha to coverage takes it: the alpha test's sharpening made
+        // every one of them all or nothing)
+        .replace('#include <alphatest_fragment>', tex === H.lock && !fuzz ? '#include <alphatest_fragment>' : `
+  if ( gEdgeA >= 0.0 ) {
+    diffuseColor.a = gEdgeA;
+    if ( diffuseColor.a < 0.02 ) discard;
+  } else {
+    #include <alphatest_fragment>
+  }`);
     };
-    mat.customProgramCacheKey = () => (tex === H.lock ? 'wig' : 'wig-shell');
+    mat.customProgramCacheKey = () => (tex === H.lock ? (fuzz ? 'wig-fuzz' : 'wig') : 'wig-shell');
     return mat;
   });
 }
