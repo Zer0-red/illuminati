@@ -1797,7 +1797,7 @@ function footGeometry() {
 // The skinned legs' materials, by part: silk stockings, the breeches and
 // their knee bands in the coat's wool, shoes of polished black calf on a
 // sole and stacked heel of brown leather.
-function legMaterials(breeches, m) {
+function legMaterials(breeches, m, J) {
   return cached(matCache, 'legs', () => {
     const knit = silkKnit();
     const rep = (t, n) => { const v = t.clone(); v.repeat.set(n, n); v.needsUpdate = true; return v; };
@@ -1817,6 +1817,54 @@ function legMaterials(breeches, m) {
       sheenRoughness: 0.3,
       envMapIntensity: 0.35,
     });
+    // In the legs' rest pose (assets.js legsAsset): x across, y up from the
+    // floor, z forward; each leg's axis at x = +-hipX.
+    const uLeg = { value: new THREE.Vector3(J ? J.hipX : 0.105, 0, 0) };
+    stocking.onBeforeCompile = (sh) => {
+      sh.uniforms.uLeg = uLeg;
+      sh.vertexShader = 'varying vec3 vRest;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vRest = position;');
+      sh.fragmentShader = 'varying vec3 vRest;\nuniform vec3 uLeg;\n' + sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+  {
+    float side = vRest.x >= 0.0 ? 1.0 : -1.0;
+    vec2 rd = vec2( ( vRest.x - side * uLeg.x ) * side, vRest.z );
+    float r = length( rd ), th = atan( rd.x, rd.y ), y = vRest.y;   // th: 0 at the shin, + to the outside
+    vec3 up = normalize( tbn[ 1 ] );
+    // A stocking is not a painted leg. It bags a little over the instep
+    // and the front of the ankle, where the foot flexes, and is drawn up
+    // into soft gathers under the garter below the knee band: rings of
+    // fine creases, wandering round the leg.
+    float a1 = smoothstep( 0.07, 0.09, y ) * ( 1.0 - smoothstep( 0.12, 0.165, y ) ) * ( 0.45 + 0.55 * max( cos( th ), 0.0 ) );
+    float a2 = smoothstep( 0.35, 0.38, y ) * ( 1.0 - smoothstep( 0.393, 0.402, y ) ) * ( 0.35 + 0.65 * abs( sin( th * 1.5 + 0.8 ) ) );
+    float p1 = y * 571.0 + 1.3 * sin( th * 2.0 + 0.7 ) + 0.6 * sin( th * 5.0 );
+    float p2 = y * 520.0 + 2.0 * sin( th * 2.0 + 1.1 ) + 0.9 * sin( th * 5.0 + 0.4 );
+    normal = normalize( normal - up * ( a1 * 0.34 * cos( p1 ) * ( 0.7 + 0.3 * sin( p1 * 0.37 + th ) ) + a2 * 0.18 * cos( p2 ) ) );
+    // The clocks: an embroidered spire up each side of the ankle, a stem
+    // with sprigs paired off it and a three-lobed head, in a pale gilt
+    // silk worked in satin stitch (brighter and glossier than the knit).
+    float sx = ( abs( th ) - 1.5708 ) * r, y0 = 0.058, y1 = 0.172;
+    float d = max( abs( sx ) - 0.001, max( y0 - y, y - ( y1 - 0.004 ) ) );
+    d = min( d, ( length( vec2( sx / 0.0026, ( y - y1 ) / 0.0075 ) ) - 1.0 ) * 0.0026 );
+    d = min( d, ( length( vec2( ( abs( sx ) - 0.0042 ) / 0.0017, ( y - y1 + 0.0055 ) / 0.0036 ) ) - 1.0 ) * 0.0017 );
+    float k = clamp( floor( ( y - y0 - 0.008 ) / 0.0155 + 0.5 ), 0.0, 5.0 );
+    vec2 q = vec2( abs( sx ), y - ( y0 + 0.008 + k * 0.0155 ) ), sb = vec2( 0.0046, 0.0048 );
+    d = min( d, length( q - sb * clamp( dot( q, sb ) / dot( sb, sb ), 0.0, 1.0 ) ) - 0.00065 );
+    float fw = max( fwidth( y ), 1e-6 );
+    float cov = 1.0 - smoothstep( - fw, fw, d );
+    // (finer than a pixel, the motif is seen only as a faint stripe of
+    // thread up the ankle, not as crawling specks)
+    float band = 0.35 * smoothstep( y0 - 0.003, y0 + 0.004, y ) * ( 1.0 - smoothstep( y1 + 0.004, y1 + 0.009, y ) ) * ( 1.0 - smoothstep( 0.003, 0.0055, abs( sx ) ) );
+    cov = mix( cov, band, smoothstep( 0.0008, 0.0022, fw ) );
+    diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.78, 0.6, 0.3 ), 0.6 * cov );
+    roughnessFactor = mix( roughnessFactor, 0.32, cov );
+    // Knitted silk is a little sheer: where it is stretched over the calf
+    // and seen face on, the warmth of the leg shows through; toward the
+    // outline, seen slantwise through more thread, it is whiter.
+    float face = saturate( dot( normal, normalize( vViewPosition ) * -1.0 ) );
+    float stretch = smoothstep( 0.036, 0.056, r ) * ( 1.0 - cov );
+    diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.9, 0.78, 0.7 ), 0.55 * face * face * stretch );
+  }`);
+    };
+    stocking.customProgramCacheKey = () => 'stocking';
     const leather = m.leather;
     const calf = new THREE.MeshPhysicalMaterial({
       color: 0x15100e,
@@ -5943,7 +5991,7 @@ export function createCharacter(opts = {}) {
       legs.push(pivot);
     }
     if (LJ) {
-      const mats = legMaterials(breeches, m);
+      const mats = legMaterials(breeches, m, LJ);
       legMesh = new THREE.SkinnedMesh(A.legs.geometry, A.legs.parts.map((p) => mats[p] || breeches));
       legMesh.frustumCulled = false;
       body.add(legMesh);
