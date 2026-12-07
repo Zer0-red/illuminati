@@ -1610,12 +1610,14 @@ class Game {
     const focus = this.player.headPos();
     this.lights.update(dt, this.t, focus, this.visibleRooms);
     // a soft key light hovering behind the player's shoulder, toward the
-    // camera but swung well off its axis and raised, so it models the coat's
-    // back and shoulders (light from the lens flattens them) and one side
-    // falls away into shade
+    // camera but swung well off its axis (to the left, across the room's
+    // own light) and raised, so it models the coat's back and shoulders
+    // (light from the lens flattens them; at a lesser swing and strength
+    // the dark wool still read as a flat bag) and one side falls away
+    // into shade
     const cx = this.camera.position.x - this.player.pos.x, cz = this.camera.position.z - this.player.pos.z;
     const cl = Math.hypot(cx, cz) || 1;
-    const ka = 0.75, kc = Math.cos(ka), ks = Math.sin(ka);
+    const ka = -1.2, kc = Math.cos(ka), ks = Math.sin(ka);
     const kx = (cx * kc + cz * ks) / cl, kz = (-cx * ks + cz * kc) / cl;
     this.playerLight.position.set(this.player.pos.x + kx * 1.2, 2.55, this.player.pos.z + kz * 1.2);
     this.playerLight.target.position.set(this.player.pos.x, 1.15, this.player.pos.z);
@@ -1647,7 +1649,7 @@ class Game {
       this.playerLight.target.position.lerp(to.copy(kf).setY(kf.y - 0.3), kb);
       this.playerLight.target.updateMatrixWorld();
     }
-    this.playerLight.intensity = 3.5 - 1.3 * kb;
+    this.playerLight.intensity = 6 - 3.8 * kb;
     WIG_KEY.value.copy(this.playerLight.position);
     // guests standing where the conversation camera sits, or between it and
     // the speaker, step out of shot; while walking, one the camera has

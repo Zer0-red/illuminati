@@ -30,7 +30,7 @@ export function boxProjected(material, env, min, max, at, intensity = material.e
     uProbeBoxMax: { value: max.clone() },
     uProbePos: { value: at.clone() },
   };
-  if (planar) Object.assign(uniforms, planar, { uReflGain: { value: gain }, uReflBlur: { value: blur }, uTileGrid: { value: grid } });
+  if (planar) Object.assign(uniforms, planar, { uReflGain: { value: gain }, uReflBlur: { value: blur }, uTileGrid: { value: grid }, uSrcRough: { value: 0.3 } });
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = 'varying vec3 vProbeWorld;\n' + (planar ? 'uniform mat4 uReflMatrix;\nvarying vec4 vReflCoord;\n' : '') + shader.vertexShader.replace(
@@ -42,7 +42,20 @@ export function boxProjected(material, env, min, max, at, intensity = material.e
     if (planar) {
       f = f.replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\n' + PLANAR_FRAG)
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + PLANAR_SURF)
-        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + PLANAR_TILT);
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + PLANAR_TILT)
+        .replace('#include <lights_physical_pars_fragment>', THREE.ShaderChunk.lights_physical_pars_fragment.replace(
+          'vec3 specularBRDF = BRDF_GGX( directLight.direction, geometryViewDir, geometryNormal, material );',
+          // The lamps are candle flames and clusters of them, not points:
+          // the mirrored scene already shows each flame sharp in the
+          // polish, and a point's own highlight on it was a pin of white
+          // the bloom spread into an orb rolling over the floor ahead of
+          // the player. Lit by a source of some size, the highlight is
+          // as rough as the polish is plus what the source subtends.
+          `PhysicalMaterial srcMat = material;
+          srcMat.roughness = max( srcMat.roughness, uSrcRough );
+          vec3 specularBRDF = BRDF_GGX( directLight.direction, geometryViewDir, geometryNormal, srcMat );`,
+        ));
+      f = 'uniform float uSrcRough;\n' + f;
     }
     shader.fragmentShader = f;
   };
