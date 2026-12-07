@@ -4087,7 +4087,23 @@ export const WIG_KEY = { value: new THREE.Vector3(0, -1000, 0) };
 // hair it lies on, it reads as brown hair with a sheen on it.
 export const WIG_TUNE = { value: new THREE.Vector4(0.5, 180, 0.6, 0.8) };
 export const WIG_TUNE2 = { value: new THREE.Vector4(0.35, 0.85, 0.4, 0) };
-const WIG_LIGHT = 'float gLock = 1.0;\nfloat gFine = 0.5;\n' + THREE.ShaderChunk.lights_physical_pars_fragment.replace(
+// (gNear: how far single hairs are resolved, 1 where a lock is many pixels
+// across, 0 where it is a stroke or two; gSpread: how much the hairs under
+// one pixel differ in direction, more the more of them it holds)
+const WIG_LIGHT = `float gLock = 1.0;
+float gFine = 0.5;
+float gNear = 1.0;
+float gSpread = 0.0;
+// The strands' lobe as a pixel sees it. Close to, a tight line of light on
+// each hair; across a room a pixel holds many hairs lying a little apart,
+// and what it shows is their highlights together, a broader, dimmer band
+// (the energy kept). A tight lobe sampled once per pixel there flickered
+// into stripes and made a powdered head look like a cauliflower.
+float wigLobe( float t, float n ) {
+  float ne = n / ( 1.0 + n * gSpread );
+  return pow( max( 0.0, 1.0 - t * t ), ne ) * sqrt( ne / n );
+}
+` + THREE.ShaderChunk.lights_physical_pars_fragment.replace(
   // (nor the moon's in the soft sheen at the grazing edge: it drew
   // blue-grey streaks along the side rolls seen from behind)
   'sheenSpecularDirect += irradiance * BRDF_Sheen(',
@@ -4103,7 +4119,7 @@ const WIG_LIGHT = 'float gLock = 1.0;\nfloat gFine = 0.5;\n' + THREE.ShaderChunk
     float jit = ( gLock - 0.55 + 0.6 * ( gFine - 0.5 ) ) * uWigVar * uWigTune.z;
     vec3 T1 = normalize( T + geometryNormal * ( 0.12 + 0.3 * jit ) ), T2 = normalize( T - geometryNormal * ( 0.18 + 0.36 * jit ) );
     float t1 = dot( T1, Hh ), t2 = dot( T2, Hh );
-    float s1 = pow( max( 0.0, 1.0 - t1 * t1 ), uWigTune.y );
+    float s1 = wigLobe( t1, uWigTune.y );
     float s2 = pow( max( 0.0, 1.0 - t2 * t2 ), 16.0 );
     float wrap = saturate( dot( geometryNormal, directLight.direction ) * 0.6 + 0.4 );
     // deep in the hair, under the locks above, the light is half spent
@@ -4115,7 +4131,7 @@ const WIG_LIGHT = 'float gLock = 1.0;\nfloat gFine = 0.5;\n' + THREE.ShaderChunk
     // the highlight lies on single hairs, not evenly across the lock: the
     // lock's own light and dark tempered, and each hair (finer than the
     // texture holds) brighter or duller than the next
-    float hairs = mix( 1.0, mix( mix( 1.0, gLock * gLock * 2.2, 0.65 ), 0.9, uWigEven ) * ( 0.2 + 2.4 * gFine * gFine ), uWigVar );
+    float hairs = mix( 1.0, mix( mix( 1.0, gLock * gLock * 2.2, 0.65 ), 0.9, uWigEven ) * mix( 1.0, 0.2 + 2.4 * gFine * gFine, gNear ), uWigVar );
     // (the candles' glint, not the night's: the blue moonlight that tints
     // the château's shadows reaches every room unshadowed, and along the
     // hair's tight lobe it drew violet streaks through dark hair)
@@ -4157,7 +4173,7 @@ const WIG_LIGHT = 'float gLock = 1.0;\nfloat gFine = 0.5;\n' + THREE.ShaderChunk
     float t1 = dot( T1, Hh ), t2 = dot( T2, Hh );
     // (narrow: broad, the band greyed the whole crown, and dark hair
     // read as grizzled; a tight band, brighter, broken hair by hair)
-    float s1 = 1.5 * pow( max( 0.0, 1.0 - t1 * t1 ), 150.0 );
+    float s1 = 1.5 * wigLobe( t1, 150.0 );
     float s2 = pow( max( 0.0, 1.0 - t2 * t2 ), 10.0 );
     float wrap = saturate( dot( geometryNormal, Lu ) * 0.5 + 0.5 );
     #ifdef USE_COLOR_ALPHA
@@ -4165,7 +4181,7 @@ const WIG_LIGHT = 'float gLock = 1.0;\nfloat gFine = 0.5;\n' + THREE.ShaderChunk
     #else
       float deep = 1.0;
     #endif
-    float hairs = mix( 1.0, mix( mix( 1.0, gLock * gLock * 2.2, 0.65 ), 0.9, uWigEven ) * ( 0.2 + 2.4 * gFine * gFine ), uWigVar );
+    float hairs = mix( 1.0, mix( mix( 1.0, gLock * gLock * 2.2, 0.65 ), 0.9, uWigEven ) * mix( 1.0, 0.2 + 2.4 * gFine * gFine, gNear ), uWigVar );
     // (lit by candles: the overhead lamp is warm whatever tint the
     // room's ambient takes from the night at the windows, which laid a
     // violet sheen along dark hair)
@@ -4234,8 +4250,20 @@ function wigMaterial(H, color, tex = H.lock) {
       hh = fract( ( hh.xxy + hh.yzz ) * hh.zyx );
       gFine = k == 0 ? hh.x : mix( gFine, hh.x, fract( lf ) );
     }
-    diffuseColor.rgb *= 0.86 + 0.28 * gFine;
+    // (beyond a few pixels to a lock of a couple of centimetres the single
+    // hairs are below a pixel: their light and dark averaged out, not drawn
+    // as stripes a lock wide. Measured on the surface, metres to the pixel,
+    // so the combed shell and the locks over it fade alike)
+    float px = max( length( dFdx( vViewPosition ) ), length( dFdy( vViewPosition ) ) );
+    gNear = smoothstep( 1.0, 2.5, log2( 0.01 / max( px, 1e-6 ) ) );
+    gFine = mix( 0.5, gFine, gNear );
+    diffuseColor.rgb *= mix( 1.0, 0.86 + 0.28 * gFine, gNear );
+    // (by distance alone: the strand directions' own change from pixel to
+    // pixel is large even close to, where each lock is twisted, and
+    // widening by it blunted the single hairs' glints in a close-up)
+    gSpread = 0.02 * ( 1.0 - gNear );
   }`)
+        .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace('dHdxy_fwd()', '( dHdxy_fwd() * mix( 0.35, 1.0, gNear ) )'))
         .replace('#include <color_fragment>', tex === H.lock ? '#include <color_fragment>' : `#include <color_fragment>
   #ifdef USE_COLOR_ALPHA
   {
