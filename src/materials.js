@@ -106,7 +106,16 @@ export function materials() {
     windowGlass: windowMaterial(),
     eyeGlow: new THREE.MeshBasicMaterial({ map: T.halo(), transparent: true, color: 0xffd38a, blending: THREE.AdditiveBlending, depthWrite: false, fog: true }),
     eyeGold: std({ map: T.eyeEmblem(), transparent: true, alphaTest: 0.3, metalness: 1, roughness: 0.3, color: 0xffe0a0, emissive: 0x3a2400, emissiveMap: T.eyeEmblem() }),
-    banner: std({ map: T.banner(), transparent: true, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.9 }),
+    // crimson silk with its Eye couched in gold thread (bannerSet)
+    banner: (() => {
+      const bs = T.bannerSet();
+      return new THREE.MeshPhysicalMaterial({
+        map: bs.map, alphaTest: 0.5, side: THREE.DoubleSide,
+        roughnessMap: bs.orm, metalnessMap: bs.orm, roughness: 1, metalness: 1, normalMap: bs.normal,
+        sheen: 0.6, sheenColor: new THREE.Color(0x8a2028), sheenRoughness: 0.45, envMapIntensity: 0.5,
+      });
+    })(),
+    bullion: std({ map: T.bullionFringe(), alphaTest: 0.45, side: THREE.DoubleSide, metalness: 0.75, roughness: 0.42, envMapIntensity: 0.6 }),
     mosaic: std({ map: T.floorMosaic(), transparent: true, roughness: 0.3, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, envMapIntensity: 0.4 }),
     shaft: shaftMaterial(T.lightShaft(), 0.26),
     blob: new THREE.MeshBasicMaterial({ map: T.blobShadow(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }),

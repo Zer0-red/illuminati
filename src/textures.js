@@ -1332,31 +1332,93 @@ export function eyeEmblem(color = '#d8b25a', key = 'eye-gold') {
   });
 }
 
-export function banner() {
-  return cached('banner', () => {
-    const W = 256, H = 768;
-    const c = canvas(W, H), ctx = c.getContext('2d');
-    ctx.fillStyle = '#3d0509';
-    ctx.beginPath();
-    ctx.moveTo(0, 0); ctx.lineTo(W, 0); ctx.lineTo(W, H - 90); ctx.lineTo(W / 2, H); ctx.lineTo(0, H - 90);
-    ctx.closePath();
-    ctx.fill();
-    const g = ctx.createLinearGradient(0, 0, W, 0);
-    g.addColorStop(0, 'rgba(0,0,0,0.5)');
-    g.addColorStop(0.3, 'rgba(255,255,255,0.04)');
-    g.addColorStop(0.5, 'rgba(0,0,0,0.25)');
-    g.addColorStop(0.7, 'rgba(255,255,255,0.05)');
-    g.addColorStop(1, 'rgba(0,0,0,0.5)');
-    ctx.fillStyle = g;
-    ctx.fill();
-    ctx.strokeStyle = '#a07a30';
-    ctx.lineWidth = 6;
-    ctx.stroke();
-    const emblem = eyeEmblem().image;
-    ctx.drawImage(emblem, W * 0.1, H * 0.25, W * 0.8, W * 0.8);
-    grain(ctx, W, H, 12, 71);
-    const t = finish(c);
-    t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+// A hanging banner of crimson silk, its Eye worked in couched gold thread
+// over a padding and edged in a woven gold galloon: the colour, the
+// thread's gloss and metal (roughness in green, metalness in blue) and the
+// raised work's relief. (Painted flat on a board, with a drawn gold line
+// for a border, it read as a sign.) BANNER_POINT is the depth of the point
+// at the foot, as a share of the height.
+export const BANNER_POINT = 0.117;
+export function bannerSet() {
+  return cached('banner-set', () => {
+    const W = 512, H = 1536, PT = H * BANNER_POINT;
+    const outline = (x, inset) => {
+      x.beginPath();
+      x.moveTo(inset, inset); x.lineTo(W - inset, inset); x.lineTo(W - inset, H - PT - inset * 0.6);
+      x.lineTo(W / 2, H - inset * 1.4); x.lineTo(inset, H - PT - inset * 0.6);
+      x.closePath();
+    };
+    // where the gold lies: the galloon round the edge and the emblem
+    const gc = canvas(W, H), gx = gc.getContext('2d');
+    gx.fillStyle = '#000'; gx.fillRect(0, 0, W, H);
+    gx.strokeStyle = '#fff'; gx.lineJoin = 'miter';
+    gx.lineWidth = 26; outline(gx, 22); gx.stroke();
+    gx.lineWidth = 3; outline(gx, 48); gx.stroke();
+    gx.drawImage(eyeEmblem('#ffffff', 'eye-white').image, W * 0.08, H * 0.24, W * 0.84, W * 0.84);
+    const gd = gx.getImageData(0, 0, W, H).data;
+    // the silk's own shape, for the alpha
+    const sc = canvas(W, H), sx = sc.getContext('2d');
+    sx.fillStyle = '#fff'; outline(sx, 0); sx.fill();
+    const sd = sx.getImageData(0, 0, W, H).data;
+    const r = mulberry32(71);
+    const cc = canvas(W, H), cctx = cc.getContext('2d'), ci = cctx.createImageData(W, H);
+    const oc = canvas(W, H), octx = oc.getContext('2d'), oi = octx.createImageData(W, H);
+    const hc = canvas(W, H), hctx = hc.getContext('2d'), hi = hctx.createImageData(W, H);
+    const slubY = new Float32Array(H);
+    for (let i = 0; i < H; i++) slubY[i] = (r() - 0.5) * 0.08;
+    const edge = 22 + 13;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x, o = i * 4, k = gd[o] / 255, a = sd[o + 3] / 255;
+      // the thread's lay: the galloon a chevron twill, the emblem's satin
+      // stitches laid on the diagonal across each stroke
+      const inBorder = x < edge + 14 || x > W - edge - 14 || y < edge + 14 || y > H - PT - 60;
+      const lay = inBorder
+        ? 0.72 + 0.28 * Math.abs(Math.sin(((x + Math.abs(((y % 24) - 12))) * Math.PI) / 6))
+        : 0.7 + 0.3 * Math.abs(Math.sin(((x + y) * Math.PI) / 5));
+      const silk = 1 + slubY[y] + (r() - 0.5) * 0.05;
+      // crimson silk, and an old gold thread, a little tarnished
+      const cr = 0x3d * silk, cg = 0x06 * silk, cb = 0x0a * silk;
+      const tr = 0xb4 * lay, tg = 0x8c * lay, tb = 0x48 * lay;
+      ci.data[o] = cr + (tr - cr) * k; ci.data[o + 1] = cg + (tg - cg) * k; ci.data[o + 2] = cb + (tb - cb) * k;
+      ci.data[o + 3] = a * 255;
+      oi.data[o] = 255;
+      oi.data[o + 1] = (0.62 + (0.34 - 0.62) * k + (1 - lay) * 0.25 * k) * 255;
+      oi.data[o + 2] = 0.9 * k * 255;
+      oi.data[o + 3] = 255;
+      const hv = 0.3 + 0.45 * k * (0.75 + 0.25 * lay) + slubY[y] * 0.3;
+      hi.data[o] = hi.data[o + 1] = hi.data[o + 2] = Math.max(0, Math.min(255, hv * 255));
+      hi.data[o + 3] = 255;
+    }
+    cctx.putImageData(ci, 0, 0); octx.putImageData(oi, 0, 0); hctx.putImageData(hi, 0, 0);
+    const clamp = (t) => { t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return t; };
+    return { map: clamp(finish(cc)), orm: clamp(finish(oc, { srgb: false })), normal: clamp(heightToNormal(hc, 2.5)) };
+  });
+}
+
+// A bullion fringe: twisted gold cords hung from a woven heading, each
+// cord's twist catching the light in a run of short diagonal ticks.
+export function bullionFringe() {
+  return cached('bullion', () => {
+    const W = 256, H = 128, c = canvas(W, H), x = c.getContext('2d');
+    const r = mulberry32(43);
+    x.clearRect(0, 0, W, H);
+    for (let i = 2; i < W; i += 8) {
+      const len = H * (0.86 + r() * 0.12), sway = (r() - 0.5) * 2.5;
+      x.lineCap = 'round';
+      x.strokeStyle = '#6e5224'; x.lineWidth = 6;
+      x.beginPath(); x.moveTo(i, 10); x.quadraticCurveTo(i, len * 0.6, i + sway, len); x.stroke();
+      x.strokeStyle = '#c9a258'; x.lineWidth = 1.6;
+      for (let y = 12; y < len - 3; y += 4) {
+        const xx = i + sway * (y / len) ** 2;
+        x.beginPath(); x.moveTo(xx - 2.4, y); x.lineTo(xx + 2.4, y + 3); x.stroke();
+      }
+    }
+    // the heading
+    x.fillStyle = '#8a6a30'; x.fillRect(0, 0, W, 12);
+    x.fillStyle = '#c9a258';
+    for (let i = 0; i < W; i += 6) x.fillRect(i, 2, 3, 3), x.fillRect(i + 3, 7, 3, 3);
+    const t = finish(c, { aniso: 4 });
+    t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.ClampToEdgeWrapping;
     return t;
   });
 }

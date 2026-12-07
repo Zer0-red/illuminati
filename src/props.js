@@ -9,7 +9,7 @@ import { place, cloneModel, blobs, localTips, hideMaterial, bounds } from './mod
 import { owlGeometry, gildedMaterial, effigyGeometry, effigyMaterial } from './sculpt.js';
 import { sweep, sideToward, PROFILES } from './archi.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { paintedSky, gownDamask } from './textures.js';
+import { paintedSky, gownDamask, BANNER_POINT } from './textures.js';
 import { mulberry32 } from './util.js';
 import { createCharacter } from './characters.js';
 import { wheelGeometry } from './crest.js';
@@ -1206,11 +1206,85 @@ function moonPatchMaterial() {
   }));
 }
 
+// A silk banner hung from a gilt rod: the cloth held flat at the top by
+// the rod through its sleeve and falling into a few soft rolls toward the
+// foot, weighted by a bullion fringe along its pointed hem and a tassel at
+// the point. (A flat plane read as a painted board nailed to the wall.)
+function bannerGeometries(w, h) {
+  return P(`banner-${w}-${h}`, () => {
+    const NU = 30, NV = 48, pt = h * BANNER_POINT, FL = 0.13;
+    const r = mulberry32(Math.round(w * 100 + h * 10));
+    const ph = [r() * 6.3, r() * 6.3];
+    // how far the cloth stands off the wall: flat under the rod, rolling
+    // more as it falls (never into the wall)
+    const fold = (u, v) => {
+      const amp = 0.006 + 0.034 * Math.pow(v, 1.3);
+      const f = 0.62 * Math.sin(Math.PI * 2 * 3.1 * u + ph[0]) + 0.38 * Math.sin(Math.PI * 2 * 5.3 * u + ph[1] + v * 0.9);
+      // the selvedges turn back a little toward the wall
+      const sel = 0.012 * v * (smooth01((Math.abs(u - 0.5) - 0.4) / 0.1));
+      return amp * (1 + f) - sel + 0.004;
+    };
+    const yb = (u) => -h / 2 + pt * Math.abs(2 * u - 1);
+    const pos = [], uv = [], idx = [];
+    for (let j = 0; j <= NV; j++) for (let i = 0; i <= NU; i++) {
+      const u = i / NU, v = j / NV;
+      const y = h / 2 + (yb(u) - h / 2) * v;
+      pos.push((u - 0.5) * w, y, fold(u, v));
+      uv.push(u, (y + h / 2) / h);
+    }
+    for (let j = 0; j < NV; j++) for (let i = 0; i < NU; i++) {
+      const a = j * (NU + 1) + i, b = a + 1, c = a + NU + 1, d = c + 1;
+      idx.push(a, c, b, b, c, d);
+    }
+    const cloth = new THREE.BufferGeometry();
+    cloth.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    cloth.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    cloth.setIndex(idx);
+    cloth.computeVertexNormals();
+    // the fringe hangs plumb from the hem, wherever the hem has rolled
+    const fp = [], fu = [], fi = [];
+    let s = 0;
+    for (let i = 0; i <= NU; i++) {
+      const u = i / NU, x = (u - 0.5) * w, y = yb(u), z = fold(u, 1) + 0.003;
+      if (i) s += Math.hypot(w / NU, y - yb((i - 1) / NU));
+      const sway = 0.004 * Math.sin(u * 23);
+      fp.push(x, y + 0.012, z, x + sway, y - FL, z + 0.004);
+      fu.push(s / 0.16, 1, s / 0.16, 0);
+      if (i) { const a = (i - 1) * 2; fi.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); }
+    }
+    const fr = new THREE.BufferGeometry();
+    fr.setAttribute('position', new THREE.Float32BufferAttribute(fp, 3));
+    fr.setAttribute('uv', new THREE.Float32BufferAttribute(fu, 2));
+    fr.setIndex(fi);
+    fr.computeVertexNormals();
+    // a tassel at the point: a turned head, a waist bound in cord, a skirt
+    // (the head turned in gilt wood, the skirt loose bullion cords)
+    const v2 = (pts) => pts.map(([px, py]) => new THREE.Vector2(px, py));
+    const tassel = new THREE.LatheGeometry(v2([[0.001, 0.02], [0.012, 0.016], [0.022, 0.0], [0.026, -0.022], [0.018, -0.044],
+      [0.013, -0.052], [0.02, -0.058], [0.02, -0.066], [0.015, -0.074], [0.001, -0.076]]), 14);
+    const skirt = new THREE.LatheGeometry(v2([[0.015, -0.064], [0.022, -0.09], [0.03, -0.15], [0.036, -0.2], [0.039, -0.245]]), 18);
+    const su = skirt.attributes.uv;
+    for (let i = 0; i < su.count; i++) su.setXY(i, su.getX(i) * 3, 1 - su.getY(i));
+    for (const t of [tassel, skirt]) t.translate(0, -h / 2 - 0.02, fold(0.5, 1) + 0.03);
+    return { cloth, fringe: mergeGeometries([fr, skirt.toNonIndexed()].map((g) => { g.deleteAttribute('normal'); g.computeVertexNormals(); return g.index ? g.toNonIndexed() : g; })), tassel };
+  });
+}
+const smooth01 = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
+
 export function banner(ctx, x, y, z, ry, { w = 1.4, h = 4.2 } = {}) {
   const m = materials();
   const fx = Math.sin(ry), fz = Math.cos(ry);
-  ctx.b.add(new THREE.PlaneGeometry(w, h), m.banner, mtx(x + fx * 0.06, y, z + fz * 0.06, 0, ry, 0));
-  ctx.b.put(G.rod(), m.gold, x + fx * 0.08, y + h / 2 + 0.05, z + fz * 0.08, ry, 0, Math.PI / 2, 1.2, w + 0.3, 1.2);
+  const g = bannerGeometries(w, h);
+  const at = mtx(x + fx * 0.05, y, z + fz * 0.05, 0, ry, 0);
+  ctx.b.add(g.cloth, m.banner, at);
+  ctx.b.add(g.fringe, m.bullion, at);
+  ctx.b.add(g.tassel, m.gold, at);
+  // the rod, through the sleeve, with a turned finial at either end
+  ctx.b.put(G.rod(), m.gold, x + fx * 0.075, y + h / 2 + 0.035, z + fz * 0.075, ry, 0, Math.PI / 2, 1.1, w + 0.22, 1.1);
+  for (const sd of [-1, 1]) {
+    const ox = Math.cos(ry) * sd * (w / 2 + 0.13), oz = -Math.sin(ry) * sd * (w / 2 + 0.13);
+    ctx.b.put(G.ball(), m.gold, x + fx * 0.075 + ox, y + h / 2 + 0.035, z + fz * 0.075 + oz, 0, 0, 0, 0.038, 0.038, 0.038);
+  }
 }
 
 // A classical pedestal: plinth block, torus and cove, a plain die, a cyma
