@@ -4056,7 +4056,7 @@ function humanSkin(H, color, hair = null, coif = false, age = 0) {
   float hpx = max( length( vec2( dFdx( hC ), dFdy( hC ) ) ), length( vec2( dFdx( hV ), dFdy( hV ) ) ) );
   // (not on the ear: scalp()'s box about it)
   vec3 hea = step( vec3( 0.0855, -0.085, -0.04 ), vec3( abs( vLipQ.x ), vLipQ.y, vLipQ.z ) ) * step( vec3( -1.0, vLipQ.y, vLipQ.z ), vec3( 0.0, 0.055, 0.085 ) );
-  if ( uHair.a > 0.0 && hV > -0.016 && hV < 0.004 && abs( haz ) < 2.4 && hea.x * hea.y * hea.z < 0.5 ) {
+  if ( uHair.a > 0.0 && hV > -0.016 && hV < 0.004 && abs( haz ) < ${H.key === 'f' ? '2.4' : '3.2'} && hea.x * hea.y * hea.z < 0.5 ) {
     // one hair to a cell, 0.7 mm across and 4 mm up; none longer than
     // two cells, nor leaning further than two across
     const float CW = 0.0007, RH = 0.004;
@@ -4081,28 +4081,29 @@ function humanSkin(H, color, hair = null, coif = false, age = 0) {
     }
     diffuseColor.rgb = mix( diffuseColor.rgb, uHair.rgb * 0.8, bh * uHair.a );
   }
-  ${H.key === 'f' ? `{
-    // at a lady's nape, where the hair swept up from it thins out over the
-    // skin, the fine short hairs it grows from lie thick enough to shade
-    // the skin a little with their colour, fading over a couple of
-    // centimetres down the neck, unevenly (with only the hair's own tint
-    // there, which the scalp's curve under the skull gathers into a few
-    // millimetres, its edge on the bare neck read as a line it had been
-    // cut off at). The hairline as groom.py lays it (hairline_elev, jag),
-    // about the skull's centre.
+  {
+    // at the nape, where the hair swept up from it (into a lady's chignon,
+    // a gentleman's queue) thins out over the skin, the fine short hairs
+    // it grows from lie thick enough to shade the skin a little with their
+    // colour, fading over a centimetre or two down the neck, unevenly
+    // (with only the hair's own tint there, which the scalp's curve under
+    // the skull gathers into a few millimetres, its edge on the bare neck
+    // read as a line it had been cut off at: dark hair on a pale neck
+    // behind the ears most of all). The hairline as groom.py lays it
+    // (hairline_elev, jag), about the skull's centre.
     vec3 sq = vLipQ - vec3( 0.0, 0.02, 0.035 );
     float saz = atan( sq.x, sq.z ), sa = abs( saz );
-    float sbk = smoothstep( 2.2, 2.6, sa );
+    float sbk = smoothstep( ${H.key === 'f' ? '2.2, 2.6' : '1.85, 2.25'}, sa );
     float sroot = hairRoot( saz );
     // (measured down the skin below the hairline, in metres: the neck runs
     // down under the skull, where the angle about its centre hardly
     // changes; longer here and shorter there, as the fine hairs grow)
     float sdn = length( sq ) * sin( sroot ) - sq.y;
-    float slen = 0.017 + 0.006 * sin( saz * 17.0 + 0.4 ) + 0.004 * sin( saz * 31.0 + 2.2 );
+    float slen = ${H.key === 'f' ? '0.017' : '0.013'} + 0.006 * sin( saz * 17.0 + 0.4 ) + 0.004 * sin( saz * 31.0 + 2.2 );
     float sfade = sbk * ( 1.0 - smoothstep( 0.0, slen, sdn ) );
     float snv = 0.75 + 0.25 * sin( saz * 59.0 + 1.3 ) * sin( saz * 23.0 + 0.4 );
-    gHair = max( gHair, uHair.a * 0.55 * snv * sfade * sfade );
-  }` : ''}
+    gHair = max( gHair, uHair.a * ${H.key === 'f' ? '0.55' : '0.5'} * snv * sfade * sfade );
+  }
   diffuseColor.rgb = mix( diffuseColor.rgb, uHair.rgb, gHair );
   diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.012, 0.011, 0.013 ), gCoif );`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
