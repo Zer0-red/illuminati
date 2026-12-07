@@ -53,7 +53,7 @@ export function chandelier(ctx, x, z, ceilingY, { radius = 1.6, tiers = 2, drop 
     for (const p of localTips(obj, { cell: width * 0.011, reach: 2, minR: width * 0.12, band: [0.05, 0.72] })) {
       ctx.lights.addFlame(ctx.room, V(p.x, p.y + width * 0.018, p.z), 0.05);
     }
-    ctx.lights.addSource(ctx.room, V(x, bottom + hgt * 0.35, z), { color: 0xffb060, intensity, range, flicker: 0.05, bias: 4, shadow: true });
+    ctx.lights.addSource(ctx.room, V(x, bottom + hgt * 0.35, z), { color: 0xffb060, intensity, range, flicker: 0.05, bias: 4, shadow: true, glowR: width * 0.32 });
     return;
   }
   // chain

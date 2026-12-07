@@ -82,6 +82,8 @@ export class LightManager {
       vPos: { value: arr(VOL_LIGHTS, () => new THREE.Vector4()) },
       vCol: { value: arr(VOL_LIGHTS, () => new THREE.Vector3()) },
       vBox: { value: arr(VOL_LIGHTS, () => new THREE.Vector4()) },
+      // the least radius of each source's glow in the air (0: by its strength)
+      vRad: { value: new Float32Array(VOL_LIGHTS) },
       sCount: { value: 0 },
       sInv: { value: arr(VOL_SHAFTS, () => new THREE.Matrix4()) },
       sCol: { value: arr(VOL_SHAFTS, () => new THREE.Vector4()) },
@@ -125,7 +127,11 @@ export class LightManager {
 
   // `shadow`: this source may take the shadow-casting spot — true to shine
   // straight down (a chandelier), or a direction to aim along (a hearth).
-  addSource(room, pos, { color = 0xffa04a, intensity = 6, range = 10, flicker = 0.08, bias = 0, shadow = null, haloAt = null, halo = 1 } = {}) {
+  //
+  // `glowR`: a source spread wide, as a chandelier's crown of candles is,
+  // glows in the air over that radius rather than in one hot point at its
+  // middle, where there is only the brass stem.
+  addSource(room, pos, { color = 0xffa04a, intensity = 6, range = 10, flicker = 0.08, bias = 0, shadow = null, haloAt = null, halo = 1, glowR = 0 } = {}) {
     const s = {
       shadow,
       room,
@@ -134,6 +140,7 @@ export class LightManager {
       // the room, but the fire is in the grate)
       haloPos: (haloAt || pos).clone(),
       halo,
+      glowR,
       color: new THREE.Color(color),
       intensity: intensity * LIGHT_GAIN,
       range: range * 1.35,
@@ -272,6 +279,7 @@ export class LightManager {
       const k = s.intensity * flick(s) * s.halo;
       v.vPos.value[i].set(s.haloPos.x, s.haloPos.y, s.haloPos.z, R ? R.h : 50);
       v.vCol.value[i].set(s.color.r * k, s.color.g * k, s.color.b * k);
+      v.vRad.value[i] = s.glowR;
       if (R) v.vBox.value[i].set(R.x0, R.z0, R.x1, R.z1);
       else v.vBox.value[i].set(-1e4, -1e4, 1e4, 1e4);
     });

@@ -30,6 +30,7 @@ const VolumeShader = /* glsl */ `
   uniform vec4 vPos[NL];
   uniform vec3 vCol[NL];
   uniform vec4 vBox[NL];
+  uniform float vRad[NL];
   uniform int sCount;
   uniform mat4 sInv[NS];
   uniform vec4 sCol[NS];
@@ -108,7 +109,7 @@ const VolumeShader = /* glsl */ `
       float h = sqrt(h2 + 0.03);
       float haze = (atan((b - t0) / h) - atan((a - t0) / h)) / h;
       float I = dot(vCol[i], vec3(0.3, 0.5, 0.2));
-      float r = 0.14 + 0.035 * sqrt(I);
+      float r = max(0.14 + 0.035 * sqrt(I), vRad[i]);
       // seen from close by, a flame's glow would fill the view: let it go
       float near = length(oc);
       float nearHaze = smoothstep(0.25, 1.4, near), nearGlow = smoothstep(0.6, 3.0, near);
