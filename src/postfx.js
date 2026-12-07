@@ -332,6 +332,7 @@ const GradeShader = {
     varying vec2 vUv;
 
     float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    #define SHARPEN 0.45
 
     void main() {
       vec2 uv = vUv;
@@ -343,6 +344,24 @@ const GradeShader = {
       col.r = texture2D(tDiffuse, uv + c * ca).r;
       col.g = texture2D(tDiffuse, uv).g;
       col.b = texture2D(tDiffuse, uv - c * ca).b;
+
+      // contrast-adaptive sharpening: the multisampled render and the
+      // bloom leave edges a little soft. Each pixel pushed away from its
+      // four neighbours, the more where the local contrast is low (fine
+      // detail: weave, embroidery, hair) and the less where it is already
+      // high, so silhouettes don't ring and flames don't halo
+      {
+        vec2 px = 1.0 / resolution;
+        vec3 n = texture2D(tDiffuse, uv + vec2(0.0, px.y)).rgb;
+        vec3 s = texture2D(tDiffuse, uv - vec2(0.0, px.y)).rgb;
+        vec3 e = texture2D(tDiffuse, uv + vec2(px.x, 0.0)).rgb;
+        vec3 w = texture2D(tDiffuse, uv - vec2(px.x, 0.0)).rgb;
+        vec3 mn = min(col, min(min(n, s), min(e, w)));
+        vec3 mx = max(col, max(max(n, s), max(e, w)));
+        vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, vec3(1e-4)), 0.0, 1.0));
+        vec3 wt = -amp / mix(8.0, 5.0, SHARPEN);
+        col = clamp((col + (n + s + e + w) * wt) / (1.0 + 4.0 * wt), 0.0, 1.0);
+      }
 
       // grade: crush shadows slightly, warm highlights, cool the lows
       float l = dot(col, vec3(0.299, 0.587, 0.114));
