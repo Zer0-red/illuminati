@@ -589,18 +589,39 @@ function galloonMaterial() {
 
 // A galloon laid on the drape: round the cloak's hem, round the cape's, and
 // down the centre front between them, following every fold.
-function drapeTrim(seed, flare, part) {
+// (woven: laid out for galloonMaterial, the band's length in its widths
+// along u and its width across v, whichever way the grid runs)
+function drapeTrim(seed, flare, part, woven = false) {
   const { v, mirror } = drapeVariant(seed);
-  return geo(`drapeTrim-${part}-${v}-${mirror}-${flare}`, () => {
+  return geo(`drapeTrim-${part}-${v}-${mirror}-${flare}${woven ? '-w' : ''}`, () => {
     const band = (kind, i0, i1, j0, j1, off) => {
       const g = drapeSurface(kind, seed, kind === 'cloak' ? flare : 1);
       const { NA, NR } = g.userData.grid, P = g.attributes.position, N = g.attributes.normal;
       const jj = (j) => Math.max(0, Math.min(NR - 1, j));
-      return gridSurface((u, w) => {
+      const nu = i1 - i0, nv = Math.max(1, j1 - j0);
+      const out = gridSurface((u, w) => {
         const i = ((Math.round(i0 + u * (i1 - i0)) % NA) + NA) % NA;
         const k = jj(Math.round(j0 + w * (j1 - j0))) * (NA + 1) + i;
         return new THREE.Vector3(P.getX(k) + N.getX(k) * off, P.getY(k) + N.getY(k) * off, P.getZ(k) + N.getZ(k) * off);
-      }, i1 - i0, Math.max(1, j1 - j0), { uvScale: [(i1 - i0) / 4, 1] });
+      }, nu, nv, { uvScale: [(i1 - i0) / 4, 1] });
+      if (woven) {
+        const Q = out.attributes.position, UV = out.attributes.uv, row = nu + 1;
+        const at = (i, j) => new THREE.Vector3().fromBufferAttribute(Q, j * row + i);
+        const alongU = nu >= nv;
+        const nA = alongU ? nu : nv, nX = alongU ? nv : nu;
+        const pt = (a, x) => (alongU ? at(a, x) : at(x, a));
+        let wid = 0;
+        for (let a = 0; a <= nA; a++) wid += pt(a, 0).distanceTo(pt(a, nX)) / (nA + 1);
+        let s = 0;
+        for (let a = 0; a <= nA; a++) {
+          if (a) s += pt(a, nX >> 1).distanceTo(pt(a - 1, nX >> 1));
+          for (let x = 0; x <= nX; x++) {
+            const k = alongU ? x * row + a : a * row + x;
+            UV.setXY(k, s / Math.max(wid, 1e-3), x / nX);
+          }
+        }
+      }
+      return out;
     };
     const ck = drapeSurface('cloak', seed, flare).userData.grid, cp = drapeSurface('cape', seed).userData.grid;
     // the rows of the cloak below the cape's hem at the front
@@ -6202,14 +6223,28 @@ export function createCharacter(opts = {}) {
 
   // Trim: gilt or coloured edging down the front and around the hem.
   if (o.trim && o.build === 'robe') {
-    const tm = o.trimMetal ? m.gold : fabric(o.trim, 'satin');
+    let tm = o.trimMetal ? m.gold : fabric(o.trim, 'satin');
     if (A.drape) {
-      // laid on the cloth, and moving with it
-      const fl = o.scale > 1.04 ? 1.08 : 1;
+      // laid on the cloth, and moving with it. Gilt, it is a woven gold
+      // galloon, not polished metal: as a smooth gold strip, lit by the
+      // candles, it was a glowing ribbon round the cape.
+      // (a gold-coloured silk trim is gold thread too, an older and duller
+      // one: as satin it lit up the same glowing band)
+      const hsl = new THREE.Color(o.trim).getHSL({});
+      const goldHue = hsl.h > 0.07 && hsl.h < 0.16 && hsl.s > 0.4;
+      const fl = o.scale > 1.04 ? 1.08 : 1, woven = !!o.trimMetal || goldHue;
+      if (o.trimMetal) tm = galloonMaterial();
+      else if (goldHue) {
+        tm = cached(matCache, 'galloonOld', () => {
+          const g = galloonMaterial().clone();
+          g.color.setHex(0xa4823e);
+          return g;
+        });
+      }
       robeTrim = cached(matCache, 'robeTrim-' + tm.uuid, () => tm.clone());
       capeTrim = cached(matCache, 'capeTrim-' + tm.uuid, () => tm.clone());
-      body.add(new THREE.Mesh(drapeTrim(cloakSeed, fl, 'cloak'), robeTrim));
-      body.add(new THREE.Mesh(drapeTrim(cloakSeed, fl, 'cape'), capeTrim));
+      body.add(new THREE.Mesh(drapeTrim(cloakSeed, fl, 'cloak', woven), robeTrim));
+      body.add(new THREE.Mesh(drapeTrim(cloakSeed, fl, 'cape', woven), capeTrim));
     } else {
     const trim = new THREE.Mesh(geo('trim-' + cloakSeed, () => {
       const parts = [];
