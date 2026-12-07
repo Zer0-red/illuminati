@@ -1651,26 +1651,61 @@ export function maskTexture(type) {
 
 export function featherTexture() {
   return cached('feather', () => {
+    const smooth = (e0, e1, x) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
     // an ostrich plume: a tapering shaft with long, soft barbs that sweep
-    // toward the tip and break into loose wisps at the edges
-    const W = 128, H = 512;
+    // toward the tip and curl at their ends. They lie in wisps of a few
+    // barbs each with a little dark between (laid evenly, a stroke every
+    // pixel, they summed to a milky film: from the side the plume over the
+    // crown read as a sheet of frosted plastic), fuller near the shaft,
+    // breaking into single curling barbs at the edge
+    const W = 256, H = 512;
     const c = canvas(W, H), ctx = c.getContext('2d');
     const r = mulberry32(31);
     ctx.lineCap = 'round';
-    for (let y = 16; y < H - 4; y += 0.9) {
-      const t = y / H;
-      const full = Math.pow(Math.sin(Math.min(1, t * 1.15) * Math.PI * 0.5), 0.6) * (1 - Math.pow(Math.max(0, t - 0.82) / 0.18, 2) * 0.55);
+    const barb = (y, side, w, lift, curl, a, lw, g) => {
+      const x0 = W / 2, ex = x0 + side * w, ey = y - lift;
+      ctx.strokeStyle = `rgba(${g},${g - 5},${g - 16},${a})`;
+      ctx.lineWidth = lw;
+      ctx.beginPath();
+      ctx.moveTo(x0, y);
+      ctx.bezierCurveTo(x0 + side * w * 0.3, y - lift * 0.25, x0 + side * w * 0.75, y - lift * 0.75, ex, ey);
+      // the end curls back over and down, a soft hook
+      ctx.quadraticCurveTo(ex + side * curl * 0.9, ey - curl * 0.2, ex + side * curl * 0.5, ey + curl * 0.8);
+      ctx.stroke();
+    };
+    for (const side of [-1, 1]) {
+      let y = 14;
+      while (y < H - 6) {
+        // (the canvas's top is the plume's tip: tb runs from the quill, 0,
+        // to the tip, 1.) Bare at the quill, where the plume is set in its
+        // clasp against the hair (barbed there, the vane lay over the crown
+        // as a pale film), fullest along its middle, the tip rounded
+        const tb = 1 - y / H;
+        const full = smooth(0.06, 0.4, tb) * (1 - 0.45 * Math.pow(smooth(0.68, 1.0, tb), 1.5));
+        // a wisp: its barbs rooted close together along the shaft and
+        // running out together, each a little longer or shorter (and short
+        // enough that their curled ends stay on the card, not cut by its edge)
+        const n = 4 + Math.floor(r() * 6);
+        const w0 = full * W * 0.38 * (0.72 + r() * 0.34);
+        const lift = 22 + r() * 26 * tb + w0 * 0.15;
+        const curl = 3 + r() * 7;
+        const g0 = 222 + r() * 26;
+        for (let i = 0; i < n; i++) {
+          const yy = y + i * (0.55 + r() * 0.4);
+          const w = w0 * (0.8 + r() * 0.3);
+          barb(yy, side, w, lift * (0.9 + r() * 0.2), curl * (0.6 + r() * 0.8), 0.28 + r() * 0.34, 0.7 + r() * 0.8, g0 + (r() - 0.5) * 10);
+        }
+        // now and then a single barb strays past the rest, fine and faint
+        if (r() < 0.35) barb(y + n * 0.5, side, w0 * (1.05 + r() * 0.2), lift * 1.1, curl * 1.4, 0.16 + r() * 0.14, 0.5 + r() * 0.4, g0);
+        // (and the gap before the next wisp)
+        y += n * 0.7 + 1.6 + r() * 2.6;
+      }
+    }
+    // the down near the shaft: short, dense, the plume's body
+    for (let y = 20; y < H - 6; y += 1.1) {
       for (const side of [-1, 1]) {
-        const w = full * W * 0.47 * (0.7 + r() * 0.38);
-        const lift = 26 + r() * 30 * (1 - t);
-        const a = 0.1 + r() * 0.3;
-        const g = 226 + r() * 22;
-        ctx.strokeStyle = `rgba(${g},${g - 6},${g - 18},${a})`;
-        ctx.lineWidth = 0.7 + r() * 0.9;
-        ctx.beginPath();
-        ctx.moveTo(W / 2, y);
-        ctx.bezierCurveTo(W / 2 + side * w * 0.35, y - lift * 0.2, W / 2 + side * w * 0.8, y - lift * 0.55, W / 2 + side * w, y - lift + (r() - 0.5) * 6);
-        ctx.stroke();
+        const w = (6 + r() * 10) * (0.3 + 0.7 * smooth(0.02, 0.25, 1 - y / H));
+        barb(y, side, w, 6 + r() * 6, 1 + r() * 2, 0.2 + r() * 0.2, 0.8 + r() * 0.6, 214 + r() * 20);
       }
     }
     const shaft = ctx.createLinearGradient(0, 0, 0, H);
@@ -1678,7 +1713,7 @@ export function featherTexture() {
     shaft.addColorStop(1, 'rgba(214,206,190,0.4)');
     ctx.fillStyle = shaft;
     ctx.beginPath();
-    ctx.moveTo(W / 2 - 1.6, 0); ctx.lineTo(W / 2 + 1.6, 0); ctx.lineTo(W / 2 + 0.4, H); ctx.lineTo(W / 2 - 0.4, H);
+    ctx.moveTo(W / 2 - 2.2, 0); ctx.lineTo(W / 2 + 2.2, 0); ctx.lineTo(W / 2 + 0.6, H); ctx.lineTo(W / 2 - 0.6, H);
     ctx.fill();
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;

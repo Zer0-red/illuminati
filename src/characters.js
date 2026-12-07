@@ -4451,6 +4451,10 @@ function featherFlutter(mat) {
         transformed.x += ( sin( uFeatherT * 4.1 + uv.y * 5.0 + ph ) * 0.6 + sin( uFeatherT * 9.3 + uv.y * 11.0 + ph * 1.7 ) * 0.4 ) * 0.007 * k;
         transformed.z += sin( uFeatherT * 2.9 + uv.y * 3.0 + ph * 1.3 ) * 0.009 * k;
       }`);
+    // (a vane seen edge-on is its barbs end-on, a few fine lines: not the
+    // whole texture squeezed into a pale bar)
+    if (mat.isMeshStandardMaterial) sh.fragmentShader = sh.fragmentShader.replace('#include <alphamap_fragment>', `#include <alphamap_fragment>
+      diffuseColor.a *= smoothstep( 0.04, 0.32, abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) ) );`);
   };
   mat.customProgramCacheKey = () => 'flutter-' + mat.type;
   return mat;
@@ -6426,6 +6430,7 @@ export function createCharacter(opts = {}) {
       f.scale.setScalar(sc * (0.92 + rand() * 0.12));
       spray.add(f);
       const d = new THREE.Mesh(plume, fd);
+      d.renderOrder = 1;
       d.rotation.copy(f.rotation);
       d.scale.copy(f.scale);
       spray.add(d);
@@ -6435,7 +6440,14 @@ export function createCharacter(opts = {}) {
       // stirs their tips is set by whichever draws first, so that the two
       // stir as one and the plume is not cut by its own depth
       bake(spray, new Set());
-      for (const c of spray.children) c.onBeforeRender = () => { FEATHER_T.value = charNow(); };
+      for (const c of spray.children) {
+        c.onBeforeRender = () => { FEATHER_T.value = charNow(); };
+        // (the depth twin drawn after everything solid: sorted among it by
+        // distance, it was drawn before the wig's loose locks where the
+        // plume crossed the crown and hid them, leaving the bare combed
+        // shell under the plume's haze, a frosted dome over the hair)
+        if (c.material.colorWrite === false) c.renderOrder = 1;
+      }
     }]);
   }
   if (o.mask === 'plague') {
