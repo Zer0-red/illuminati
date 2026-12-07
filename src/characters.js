@@ -4128,6 +4128,14 @@ function humanSkin(H, color, hair = null, coif = false, age = 0) {
   roughnessFactor = clamp( roughnessFactor + ( length( pA.xy ) + 0.7 * length( pB.xy ) ) * 0.3, 0.0, 1.0 );`) + '\n  gSkinGeo = nonPerturbedNormal;')
         // the lips (LIP_CHUNK)
         .replace('#include <emissivemap_fragment>', `{
+    // court rouge, laid high on the apple of each cheek and drawn up
+    // toward the temple under the mask: frank on the ladies, a touch on
+    // the men (without it the powdered faces read as unpainted porcelain)
+    vec2 rq = vec2( abs( vLipQ.x ) - 0.045 - 0.25 * max( 0.0, vLipQ.y + 0.036 ), vLipQ.y + 0.036 ) / vec2( 0.024, 0.021 );
+    float rg = exp( - dot( rq, rq ) ) * smoothstep( 0.05, 0.085, vLipQ.z ) * ${((H.key === 'f' ? 0.8 : 0.22) * (1 - Math.min(1, age))).toFixed(3)};
+    diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 1.0, 0.72, 0.74 ), rg );
+  }
+  {
     float lUp, lBorder, lLineH;
     gLip = lipMask( vLipQ, lUp, lBorder, lLineH ) * ( 1.0 - vMouth );
     if ( gLip > 0.001 ) {
@@ -4942,6 +4950,26 @@ function ruffleGeometry(key, { r0, r1, h, folds = 16, amp = 0.12, rep = 4, droop
     g.setIndex(idx);
     g.computeVertexNormals();
     return g;
+  });
+}
+
+// the floor's shade about a hem: k is how far out the hem is, as a share of
+// the disc's radius
+function hemShadowMaterial(k) {
+  return cached(matCache, 'hemShadow-' + k.toFixed(3), () => {
+    const S = 128;
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = S;
+    const c = cv.getContext('2d');
+    const g = c.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+    const fade = [[0, 0.72], [0.08, 0.56], [0.2, 0.38], [0.38, 0.21], [0.6, 0.09], [0.82, 0.025], [1, 0]];
+    g.addColorStop(0, 'rgba(0,0,0,0.72)');
+    for (const [u, a] of fade) g.addColorStop(k + (1 - k) * u, `rgba(0,0,0,${a})`);
+    c.fillStyle = g;
+    c.fillRect(0, 0, S, S);
+    const t = new THREE.CanvasTexture(cv);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
   });
 }
 
@@ -6806,8 +6834,18 @@ export function createCharacter(opts = {}) {
     body.add(staff);
   }
 
-  // Grounding shadow
-  const blob = new THREE.Mesh(geo('blob', () => { const g = new THREE.PlaneGeometry(1.2, 1.2); g.rotateX(-Math.PI / 2); return g; }), m.blob);
+  // Grounding shadow: about the feet or, under a skirt or a cloak, about
+  // its hem, darkest just outside it where the cloth meets the floor and
+  // fading over a hand's breadth or two. (A disc sized to the feet lay
+  // wholly under a gown's panniers, and the ladies stood on the polished
+  // marble as if pasted on it.)
+  const hem = o.build === 'gown' ? [0.56, 0.46, 0.3] : o.build === 'robe' ? [0.45, 0.39, 0.26] : null;
+  const blob = hem ? new THREE.Mesh(geo('hemShadow-' + hem.join(), () => {
+    const g = new THREE.PlaneGeometry(2 * (hem[0] + hem[2]), 2 * (hem[1] + hem[2]));
+    g.rotateX(-Math.PI / 2);
+    return g;
+  }), hemShadowMaterial(hem[0] / (hem[0] + hem[2])))
+    : new THREE.Mesh(geo('blob', () => { const g = new THREE.PlaneGeometry(1.2, 1.2); g.rotateX(-Math.PI / 2); return g; }), m.blob);
   blob.position.y = 0.015;
   blob.renderOrder = 1;
   root.add(blob);
