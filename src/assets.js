@@ -410,7 +410,11 @@ function hairlineElev(az, key) {
 }
 // (the hairline's small irregularities, as groom.py's jag)
 function hairJag(a, key) {
-  if (key === 'f') return 0.012 * Math.exp(-((a / 0.1) ** 2)) + 0.006 * Math.sin(a * 23 + 0.7) + 0.005 * Math.sin(a * 41 + 2.1) + 0.004 * Math.sin(a * 67);
+  if (key === 'f') {
+    const t = Math.min(1, Math.max(0, (Math.abs(a) - 2.2) / 0.4)), bk = t * t * (3 - 2 * t);
+    const nape = bk * (0.016 * Math.sin(a * 13 + 1.1) + 0.011 * Math.sin(a * 27 + 0.3) + 0.007 * Math.sin(a * 49 + 2.4)) - 0.022 * Math.exp(-(((Math.abs(a) - Math.PI) / 0.3) ** 2));
+    return 0.012 * Math.exp(-((a / 0.1) ** 2)) + 0.006 * Math.sin(a * 23 + 0.7) + 0.005 * Math.sin(a * 41 + 2.1) + 0.004 * Math.sin(a * 67) + nape;
+  }
   return 0.035 * Math.exp(-((a / 0.12) ** 2)) - 0.012 * Math.exp(-(((Math.abs(a) - 0.75) / 0.18) ** 2)) + 0.016 * Math.sin(a * 23 + 0.7) + 0.011 * Math.sin(a * 41 + 2.1) + 0.007 * Math.sin(a * 67);
 }
 function scalp(g, key) {
@@ -429,7 +433,11 @@ function scalp(g, key) {
     // them as they thicken, longest at the nape; below 0.3, where the skin
     // shader draws the fine short hairs in front of the hairline, no tint)
     const back = Math.max(0, -Math.cos(az));
-    out[i * 2] = ear || y < -0.16 ? 0 : sm(root - 0.07 - 0.02 * back, root + 0.035 + 0.04 * back, el);
+    // (at a lady's nape, where her hair thins out over the skin gradually
+    // and unevenly, the tint reaches further down the neck under its fine
+    // hairs: groom.py's longer fade there)
+    const nk = key === 'f' ? sm(2.2, 2.6, Math.abs(az)) : 0;
+    out[i * 2] = ear || y < -0.16 ? 0 : sm(root - 0.07 - 0.02 * back - 0.05 * nk, root + 0.035 + 0.04 * back - 0.025 * nk, el);
     // a full mask's outline (characters.js maskOutline), a little inside its edge
     const e = Math.hypot(x / 0.078, (y + 0.0065) / 0.1155);
     out[i * 2 + 1] = Math.max(sm(0.9, 0.98, e), sm(0.075, 0.045, z));

@@ -200,7 +200,12 @@ def jag(a, key='m'):
     smooth line; a deep peak with dips beside it read as an M.)"""
     a = np.asarray(a, float)
     if key == 'f':
-        return 0.012 * np.exp(-(a / 0.1) ** 2) + 0.006 * np.sin(a * 23 + 0.7) + 0.005 * np.sin(a * 41 + 2.1) + 0.004 * np.sin(a * 67)
+        # (at the nape the line wavers more, a few millimetres up and down,
+        # and dips to a soft point in the middle: a hairline drawn level
+        # across the neck read from behind as hair cut off there)
+        bk = smooth(2.2, 2.6, np.abs(a))
+        nape = bk * (0.016 * np.sin(a * 13 + 1.1) + 0.011 * np.sin(a * 27 + 0.3) + 0.007 * np.sin(a * 49 + 2.4)) - 0.022 * np.exp(-((np.abs(a) - np.pi) / 0.3) ** 2)
+        return 0.012 * np.exp(-(a / 0.1) ** 2) + 0.006 * np.sin(a * 23 + 0.7) + 0.005 * np.sin(a * 41 + 2.1) + 0.004 * np.sin(a * 67) + nape
     peak = 0.035 * np.exp(-(a / 0.12) ** 2) - 0.012 * np.exp(-((np.abs(a) - 0.75) / 0.18) ** 2)
     return peak + 0.016 * np.sin(a * 23 + 0.7) + 0.011 * np.sin(a * 41 + 2.1) + 0.007 * np.sin(a * 67)
 
@@ -258,7 +263,10 @@ def combed(skull, key, C, G, flow, lift, N=360, M=48, NT=16):
     lines = []
     for i in range(N):
         ai = roots[i]
-        d0 = from_angles(np.array(ai), np.array(hairline_elev(ai, key) - 0.03 + jag(ai, key) + 0.02 * (stagger[i] - 0.5)))
+        # (at a lady's nape more widely: the hair swept up from it starts
+        # at no one height)
+        sa = 0.02 + (0.05 * float(smooth(2.2, 2.6, abs(ai))) if key == 'f' else 0.0)
+        d0 = from_angles(np.array(ai), np.array(hairline_elev(ai, key) - 0.03 + jag(ai, key) + sa * (stagger[i] - 0.5)))
         pts, dirs, _ = trace(skull, d0, flow, 90, STEP * 0.5, lambda s_, d_: 0.0, 0.0, rs)
         # run the last of the way into the gathering point
         pts = np.vstack([pts, end]); dirs = np.vstack([dirs, G])
@@ -333,6 +341,13 @@ def combed(skull, key, C, G, flow, lift, N=360, M=48, NT=16):
         # (a lady's hair is drawn up off the brow from a clean line: a long
         # fade there read as a fringe of comb teeth across the forehead)
         ramp = ramp * (1 - 0.45 * front)
+        # (and at the nape thins out over the skin gradually and unevenly,
+        # column by column, its fine hairs over the hair-tinted skin: ended
+        # within a centimetre all along, it read as a brush, or as hair
+        # cut off in a line)
+        nk = smooth(2.2, 2.6, np.abs(roots[np.arange(N + 1) % N]))[None, :]
+        jit = np.random.default_rng(5).random(N + 1)[None, :]
+        ramp = ramp * (1 + nk * (0.4 + 0.9 * jit))
     # (linear: the engine shows strands from about 0.2 and all of them by
     # 0.9, so the thinning is spread over the whole of the ramp)
     alpha = 0.18 + 0.82 * np.clip(S / ramp, 0, 1)
@@ -555,7 +570,7 @@ def hairline_fuzz(skull, key, flow, lift, m, rs, n):
         front = max(0.0, math.cos(a))
         # (the ear: the hair runs above it, nothing grows on it)
         e_h = hairline_elev(a, key) - 0.03 + jag(a, key)
-        e0 = e_h - rs.random() ** 1.5 * (0.035 + 0.02 * back) + 0.01
+        e0 = e_h - rs.random() ** 1.5 * (0.035 + (0.045 if key == 'f' else 0.02) * back) + 0.01
         d0 = from_angles(np.array(a), np.array(e0))
         L = (0.004 + 0.008 * rs.random()) * (1 + 0.35 * back)
         # how far below the sheet's roots it starts, in metres of the comb

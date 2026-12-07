@@ -4052,6 +4052,30 @@ function humanSkin(H, color, hair = null, coif = false, age = 0) {
     bh *= smoothstep( 5.3, 6.3, lf ) * ( 1.0 - smoothstep( 0.5, 0.7, vScalp.x ) );
     diffuseColor.rgb = mix( diffuseColor.rgb, uHair.rgb * 0.85, 0.8 * bh * uHair.a );
   }
+  ${H.key === 'f' ? `{
+    // at a lady's nape, where the hair swept up from it thins out over the
+    // skin, the fine short hairs it grows from lie thick enough to shade
+    // the skin a little with their colour, fading over a couple of
+    // centimetres down the neck, unevenly (with only the hair's own tint
+    // there, which the scalp's curve under the skull gathers into a few
+    // millimetres, its edge on the bare neck read as a line it had been
+    // cut off at). The hairline as groom.py lays it (hairline_elev, jag),
+    // about the skull's centre.
+    vec3 sq = vLipQ - vec3( 0.0, 0.02, 0.035 );
+    float saz = atan( sq.x, sq.z ), sa = abs( saz );
+    float sbk = smoothstep( 2.2, 2.6, sa );
+    float sroot = -0.67 - 0.08 * clamp( ( sa - 2.3 ) / 0.3, 0.0, 1.0 ) - 0.03 * clamp( ( sa - 2.6 ) / 0.3, 0.0, 1.0 ) - 0.01 * clamp( ( sa - 2.9 ) / 0.2416, 0.0, 1.0 ) - 0.03
+      + 0.006 * sin( saz * 23.0 + 0.7 ) + 0.005 * sin( saz * 41.0 + 2.1 ) + 0.004 * sin( saz * 67.0 )
+      + sbk * ( 0.016 * sin( saz * 13.0 + 1.1 ) + 0.011 * sin( saz * 27.0 + 0.3 ) + 0.007 * sin( saz * 49.0 + 2.4 ) ) - 0.022 * exp( - pow( ( sa - 3.14159 ) / 0.3, 2.0 ) );
+    // (measured down the skin below the hairline, in metres: the neck runs
+    // down under the skull, where the angle about its centre hardly
+    // changes; longer here and shorter there, as the fine hairs grow)
+    float sdn = length( sq ) * sin( sroot ) - sq.y;
+    float slen = 0.017 + 0.006 * sin( saz * 17.0 + 0.4 ) + 0.004 * sin( saz * 31.0 + 2.2 );
+    float sfade = sbk * ( 1.0 - smoothstep( 0.0, slen, sdn ) );
+    float snv = 0.75 + 0.25 * sin( saz * 59.0 + 1.3 ) * sin( saz * 23.0 + 0.4 );
+    gHair = max( gHair, uHair.a * 0.55 * snv * sfade * sfade );
+  }` : ''}
   diffuseColor.rgb = mix( diffuseColor.rgb, uHair.rgb, gHair );
   diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.012, 0.011, 0.013 ), gCoif );`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
