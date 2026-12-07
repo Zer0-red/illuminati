@@ -3778,7 +3778,23 @@ const HSKIN_LIGHT = 'float gSkinThin = 0.2;\nvec3 gSkinGeo = vec3( 0.0, 0.0, 1.0
     float tr = pow( saturate( dot( geometryViewDir, -th ) ), 4.0 ) * gSkinThin * gSkinThin;
     reflectedLight.directDiffuse += tr * directLight.color * vec3( 1.0, 0.3, 0.14 ) * material.diffuseColor * 1.5;
   }`,
-);
+).replace(
+  // Light that reaches skin from all round, the room's ambient and its
+  // environment, has mostly come out of it some way from where it went in:
+  // the blood it passed takes the blue out. Kept the room's colour (the
+  // violet of the sky term, on skin, read as bruising in the hollows above
+  // the collarbones and down the neck), its cool excess is taken out.
+  'reflectedLight.indirectDiffuse += diffuse;', 'reflectedLight.indirectDiffuse += skinAmbient( diffuse );',
+).replace('reflectedLight.indirectDiffuse += indirectDiffuse;', 'reflectedLight.indirectDiffuse += skinAmbient( indirectDiffuse );')
+  .replace('void RE_IndirectDiffuse_Physical(', `vec3 skinAmbient( vec3 c ) {
+  // (only the cool excess: candlelit warmth is left as it is, and so is the
+  // brightness)
+  vec3 w = vec3( c.r, min( c.g, c.r * 0.97 ), min( c.b, c.r * 0.88 ) );
+  const vec3 lw = vec3( 0.2126, 0.7152, 0.0722 );
+  w *= dot( c, lw ) / max( dot( w, lw ), 1e-6 );
+  return mix( c, w, SKIN_WARM );
+}
+void RE_IndirectDiffuse_Physical(`);
 // `hair`: the colour the scalp takes under the wig (null: bare, as under
 // a hat or a hood); `coif`: a black silk coif, under a hood, round the mask
 // An old face: the lines that years fold into it, as a height drawn over the
@@ -3910,7 +3926,7 @@ function humanSkin(H, color, hair = null, coif = false, age = 0) {
       const I = H.info;
       shader.uniforms.uLip = { value: new THREE.Vector4(I.ul[0], I.mouth[0], I.ll[0], H.key === 'f' ? 0.0235 : 0.0255) };
       shader.fragmentShader = 'uniform sampler2D uPores, uMicro;\nuniform vec2 uPore;\nuniform vec4 uHair;\nuniform float uCoif;\nvarying vec2 vScalp;\n' + shader.fragmentShader
-        .replace('#include <lights_physical_pars_fragment>', HSKIN_LIGHT)
+        .replace('#include <lights_physical_pars_fragment>', HSKIN_LIGHT.replace('SKIN_WARM', (globalThis.__skinWarm ?? 0.85).toFixed(3)))
         .replace('#include <color_fragment>', `#include <color_fragment>
   // the hair's roots, and the fine hairs at its edge, over the scalp; a
   // hood's coif of black silk
