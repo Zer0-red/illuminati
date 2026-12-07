@@ -4896,8 +4896,10 @@ function gloveArmGeometry(L = 0.24) {
     const wr = [];
     for (let k = 0; k < 26; k++) {
       const f = k / 25;
+      // (a millimetre or three proud, a few millimetres across: at half that
+      // the forearm read at speaking distance as a smooth black cylinder)
       wr.push({ t: 0.36 + 0.62 * Math.pow(f, 0.8) + (r() - 0.5) * 0.04, a0: r() * Math.PI * 2, span: 1.1 + r() * 1.9,
-        amp: 0.0005 + r() * 0.0008, w: 0.009 + r() * 0.01, tilt: (r() - 0.5) * 0.06 });
+        amp: 0.0011 + r() * 0.0017, w: 0.0065 + r() * 0.0075, tilt: (r() - 0.5) * 0.06 });
     }
     return gridSurface((u, v) => {
       const a = u * Math.PI * 2, t = v;
@@ -4907,7 +4909,9 @@ function gloveArmGeometry(L = 0.24) {
       let bunch = 0;
       for (const w of wr) {
         const da = Math.atan2(Math.sin(a - w.a0), Math.cos(a - w.a0));
-        const along = Math.exp(-(((t - w.t - w.tilt * Math.sin(a - w.a0)) / w.w) ** 2));
+        const dt = t - w.t - w.tilt * Math.sin(a - w.a0);
+        // a soft roll of leather with the crease tucked in under it
+        const along = Math.exp(-((dt / w.w) ** 2)) - 0.45 * Math.exp(-(((dt + 1.15 * w.w) / (0.45 * w.w)) ** 2));
         const arc = smooth(w.span / 2, w.span / 2 - 0.7, Math.abs(da));
         bunch += w.amp * along * arc;
       }
