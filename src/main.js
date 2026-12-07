@@ -13,7 +13,7 @@ import { FloorReflection } from './reflect.js';
 import { LightManager } from './lights.js';
 import { Player, CameraRig, Input } from './player.js';
 import { NPCManager } from './npcs.js';
-import { setDissolve, CHAR_CLOCK } from './characters.js';
+import { setDissolve, CHAR_CLOCK, WIG_KEY } from './characters.js';
 import { AudioEngine } from './audio.js';
 import { createComposer } from './postfx.js';
 import { createDust } from './dust.js';
@@ -1648,6 +1648,7 @@ class Game {
       this.playerLight.target.updateMatrixWorld();
     }
     this.playerLight.intensity = 3.5 - 1.3 * kb;
+    WIG_KEY.value.copy(this.playerLight.position);
     // guests standing where the conversation camera sits, or between it and
     // the speaker, step out of shot; while walking, one the camera has
     // backed into, or who stands just in front of the lens hiding the

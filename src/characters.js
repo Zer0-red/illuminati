@@ -4000,7 +4000,29 @@ function humanSkin(H, color, hair = null, coif = false, age = 0) {
 // across the strands (Kajiya-Kay, from each lock's direction): a white
 // highlight shifted toward the tips and a second, broader one in the colour
 // of the hair, light that has passed through the strand.
+// Where the camera's key light hangs (main.js moves it, in world space).
+// It is there to show a figure's form from the third-person camera, not a
+// lamp in the room: hair, which mirrors any light along its strands, would
+// otherwise catch it like a flash photograph, a silver sheen over the whole
+// back of the head.
+export const WIG_KEY = { value: new THREE.Vector3(0, -1000, 0) };
+// The strands' shine from the room's lamps and candles: x the white lobe's
+// strength, y its tightness, z how far each hair's lobe strays from its
+// neighbours', w the coloured lobe's strength; WIG_TUNE2.x how far the white
+// lobe takes the hair's colour, y and z the overhead lamp's white lobe's
+// strength and colour likewise. Shared, so a film can sweep them live. At
+// full strength, a wide lobe straying far, dark hair under a chandelier read
+// blonde from behind (a bright fan over the crown, single hairs lit white
+// like grey ones); half as strong, tighter, steadier, warmed a little by the
+// hair it lies on, it reads as brown hair with a sheen on it.
+export const WIG_TUNE = { value: new THREE.Vector4(0.5, 180, 0.6, 0.8) };
+export const WIG_TUNE2 = { value: new THREE.Vector4(0.35, 0.85, 0.4, 0) };
 const WIG_LIGHT = 'float gLock = 1.0;\nfloat gFine = 0.5;\n' + THREE.ShaderChunk.lights_physical_pars_fragment.replace(
+  // (nor the moon's in the soft sheen at the grazing edge: it drew
+  // blue-grey streaks along the side rolls seen from behind)
+  'sheenSpecularDirect += irradiance * BRDF_Sheen(',
+  'sheenSpecularDirect += irradiance * ( 1.0 - smoothstep( 0.1, 0.45, ( directLight.color.b - directLight.color.r ) / max( directLight.color.b, 1e-4 ) ) ) * BRDF_Sheen(',
+).replace(
   'reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F );',
   `reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F ) * 0.75;
   {
@@ -4008,10 +4030,10 @@ const WIG_LIGHT = 'float gLock = 1.0;\nfloat gFine = 0.5;\n' + THREE.ShaderChunk
     vec3 Hh = normalize( directLight.direction + geometryViewDir );
     // each hair's scales tilt it a little differently: the shift jittered
     // hair by hair, so the highlight breaks into strands along the lock
-    float jit = ( gLock - 0.55 + 0.6 * ( gFine - 0.5 ) ) * uWigVar;
+    float jit = ( gLock - 0.55 + 0.6 * ( gFine - 0.5 ) ) * uWigVar * uWigTune.z;
     vec3 T1 = normalize( T + geometryNormal * ( 0.12 + 0.3 * jit ) ), T2 = normalize( T - geometryNormal * ( 0.18 + 0.36 * jit ) );
     float t1 = dot( T1, Hh ), t2 = dot( T2, Hh );
-    float s1 = pow( max( 0.0, 1.0 - t1 * t1 ), 90.0 );
+    float s1 = pow( max( 0.0, 1.0 - t1 * t1 ), uWigTune.y );
     float s2 = pow( max( 0.0, 1.0 - t2 * t2 ), 16.0 );
     float wrap = saturate( dot( geometryNormal, directLight.direction ) * 0.6 + 0.4 );
     // deep in the hair, under the locks above, the light is half spent
@@ -4024,7 +4046,16 @@ const WIG_LIGHT = 'float gLock = 1.0;\nfloat gFine = 0.5;\n' + THREE.ShaderChunk
     // lock's own light and dark tempered, and each hair (finer than the
     // texture holds) brighter or duller than the next
     float hairs = mix( 1.0, mix( mix( 1.0, gLock * gLock * 2.2, 0.65 ), 0.9, uWigEven ) * ( 0.2 + 2.4 * gFine * gFine ), uWigVar );
-    reflectedLight.directSpecular += directLight.color * wrap * deep * ( uWigR * s1 * hairs + 0.24 * s2 * material.diffuseColor * 2.0 * ( 0.5 + 0.5 * hairs ) ) * uWigShine;
+    // (the candles' glint, not the night's: the blue moonlight that tints
+    // the château's shadows reaches every room unshadowed, and along the
+    // hair's tight lobe it drew violet streaks through dark hair)
+    vec3 lc = directLight.color;
+    lc *= 1.0 - smoothstep( 0.1, 0.45, ( lc.b - lc.r ) / max( lc.b, 1e-4 ) );
+    // (and only a little of the camera's key light: see WIG_KEY)
+    vec3 kv = ( viewMatrix * vec4( uWigKey, 1.0 ) ).xyz - geometryPosition;
+    lc *= 1.0 - 0.75 * smoothstep( 0.9985, 0.9996, dot( directLight.direction, normalize( kv ) ) );
+    vec3 rt = mix( vec3( 1.0 ), material.diffuseColor / max( max( material.diffuseColor.r, material.diffuseColor.g ), max( material.diffuseColor.b, 1e-4 ) ), uWigTune2.x );
+    reflectedLight.directSpecular += lc * wrap * deep * ( uWigR * uWigTune.x * s1 * hairs * rt + uWigTune.w * 0.24 * s2 * material.diffuseColor * 2.0 * ( 0.5 + 0.5 * hairs ) ) * uWigShine;
     // light through a strand and round it: the hair's diffuse goes as the
     // sine of the light's angle to the strand, wrapped
     float tl = dot( T, directLight.direction );
@@ -4039,7 +4070,9 @@ const WIG_LIGHT = 'float gLock = 1.0;\nfloat gFine = 0.5;\n' + THREE.ShaderChunk
   }`,
 ).replace(
   'reflectedLight.indirectSpecular += indirectSpecular;',
-  `reflectedLight.indirectSpecular += indirectSpecular;
+  `// (the room's reflection in the hair in candle colour: the blurred night
+  // window in it laid steel-blue streaks along the side locks seen edge-on)
+  reflectedLight.indirectSpecular += vec3( dot( indirectSpecular, vec3( 0.3, 0.59, 0.11 ) ) ) * vec3( 1.0, 0.86, 0.68 );
   {
     // the room's light from overhead (the chandeliers, the painted ceiling)
     // is a broad lamp above every head, and hair mirrors it as it mirrors a
@@ -4067,8 +4100,9 @@ const WIG_LIGHT = 'float gLock = 1.0;\nfloat gFine = 0.5;\n' + THREE.ShaderChunk
     // room's ambient takes from the night at the windows, which laid a
     // violet sheen along dark hair)
     vec3 lamp = vec3( dot( irradiance, vec3( 0.3, 0.59, 0.11 ) ) ) * vec3( 1.0, 0.86, 0.68 );
+    vec3 rt = mix( vec3( 1.0 ), material.diffuseColor / max( max( material.diffuseColor.r, material.diffuseColor.g ), max( material.diffuseColor.b, 1e-4 ) ), uWigTune2.z );
     reflectedLight.indirectSpecular += lamp * RECIPROCAL_PI * uWigEnv * wrap * deep
-      * ( uWigR * s1 * hairs + 0.2 * s2 * material.diffuseColor * 2.0 * ( 0.5 + 0.5 * hairs ) ) * uWigShine;
+      * ( uWigR * uWigTune2.y * s1 * hairs * rt + 0.2 * s2 * material.diffuseColor * 2.0 * ( 0.5 + 0.5 * hairs ) ) * uWigShine;
   }`,
 );
 // the combed surface (H.shell) and the locks over it (H.lock), as the wig
@@ -4089,7 +4123,9 @@ function wigMaterial(H, color, tex = H.lock) {
       color: c.clone().multiplyScalar(1.7 - 0.7 * c.getHSL({}).l), map: tex, vertexColors: true,
       alphaTest: 0.45, alphaToCoverage: true, bumpMap: tex, bumpScale: (tex === H.lock ? 0.8 : 0.4) * (1 - 0.8 * even),
       side: THREE.DoubleSide, roughness: 0.7, specularIntensity: 0.12,
-      sheen: 0.12, sheenColor: c.clone().lerp(new THREE.Color(0xffffff), 0.15), sheenRoughness: 0.5, envMapIntensity: 0.2,
+      // (the soft edge-light in the hair's own colour: greyed toward white, it
+      // frosted dark hair at every grazing edge)
+      sheen: 0.12, sheenColor: c.clone().multiplyScalar(1.6).lerp(new THREE.Color(0xffffff), 0.03 + 0.12 * c.getHSL({}).l), sheenRoughness: 0.5, envMapIntensity: 0.2,
     });
     // powder dulls the shine; dark hair is mostly its shine, a near-white
     // lobe off the strands' surface (its colour long since absorbed within)
@@ -4103,10 +4139,15 @@ function wigMaterial(H, color, tex = H.lock) {
       // how far each hair's highlight strays from its neighbours': a little
       // breaks the shine into strands, much stripes it like straw (a lady's
       // dressed hair the least)
-      shader.uniforms.uWigVar = { value: globalThis.__wigVar ?? (dressed ? 0.35 : 0.6) };
+      shader.uniforms.uWigVar = { value: globalThis.__wigVar ?? (dressed ? 0.35 : 0.45) };
+      shader.uniforms.uWigKey = WIG_KEY;
+      shader.uniforms.uWigTune = WIG_TUNE;
+      shader.uniforms.uWigTune2 = WIG_TUNE2;
+      // (for the film tools: the live uniforms, to switch terms on and off)
+      mat.userData.wigU = shader.uniforms;
       shader.vertexShader = 'attribute vec3 strand;\nvarying vec3 vStrand;\n' + shader.vertexShader.replace(
         '#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n  vStrand = normalMatrix * strand;');
-      shader.fragmentShader = 'varying vec3 vStrand;\nuniform float uWigShine;\nuniform float uWigEven;\nuniform float uWigR;\nuniform float uWigEnv;\nuniform float uWigVar;\n' + shader.fragmentShader
+      shader.fragmentShader = 'varying vec3 vStrand;\nuniform float uWigShine;\nuniform float uWigEven;\nuniform float uWigR;\nuniform float uWigEnv;\nuniform float uWigVar;\nuniform vec3 uWigKey;\nuniform vec4 uWigTune;\nuniform vec4 uWigTune2;\n' + shader.fragmentShader
         .replace('#include <lights_physical_pars_fragment>', WIG_LIGHT)
         .replace('#include <map_fragment>', `#include <map_fragment>
   gLock = sampledDiffuseColor.r;
@@ -6179,7 +6220,11 @@ export function createCharacter(opts = {}) {
   head.add(mask);
   if (H && HALF_MASKS.has(o.mask) && !hooded && !veiled) {
     // tied on behind
-    const tie = new THREE.Mesh(maskRibbon(H), cached(matCache, 'maskTie', () => Object.assign(cloneMat(fabric(0x0a090c, 'velvet')), { side: THREE.DoubleSide })));
+    const tie = new THREE.Mesh(maskRibbon(H), cached(matCache, 'maskTie', () => Object.assign(cloneMat(fabric(0x0a090c, 'velvet')), {
+      // (a narrow ribbon: at full velvet sheen it caught every lamp along
+      // its length, a silver band across dark hair)
+      side: THREE.DoubleSide, sheen: 0.35,
+    })));
     tie.position.copy(mask.position);
     head.add(tie);
   }
