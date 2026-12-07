@@ -4874,13 +4874,14 @@ function laceMaterial(hang = false) {
       vertexColors: hang,
     });
     m.onBeforeCompile = (sh) => {
-      sh.fragmentShader = sh.fragmentShader.replace('#include <alphamap_fragment>', `#include <alphamap_fragment>
+      sh.fragmentShader = sh.fragmentShader.replace('#include <alphamap_fragment>', `#define LACE_LIFT ${hang ? '0.1' : '0.22'}
+        #include <alphamap_fragment>
         {
           // (the threads, averaged away in the far mips, still hold the eye:
           // lace reads denser than its share of thread)
           vec2 tx = dFdx(vAlphaMapUv * 512.0), ty = dFdy(vAlphaMapUv * 512.0);
           float mip = max(0.0, 0.5 * log2(max(dot(tx, tx), dot(ty, ty))));
-          diffuseColor.a = min(0.95, diffuseColor.a * (1.0 + mip * 0.22));
+          diffuseColor.a = min(0.95, diffuseColor.a * (1.0 + mip * LACE_LIFT));
         }`);
       // a ruffle's lace is limp: whichever way the arm points, it falls
       // toward the floor, the lace below the arm hanging away from it and
@@ -4911,6 +4912,12 @@ function laceMaterial(hang = false) {
           p = vec3(p.x, 0.0, p.z) + laceTurn(vec3(0.0, y, 0.0), k, c, s);
           float rm = 0.034, rq = length(p.xz);
           if (p.y < 0.0 && rq < rm) p.xz *= rm / max(rq, 1e-4);
+          // (lit as the soft, half-transparent froth it is: the shading of
+          // each flute's two sides shared out with the round of the ruffle,
+          // or each flute reads as a crisp fold of paper)
+          vec3 rn = normalize(vec3(position.x, -0.35 * length(position.xz), position.z));
+          rn *= sign(dot(objectNormal, rn) + 1e-4);
+          objectNormal = normalize(mix(objectNormal, rn, 0.55));
           objectNormal = laceTurn(objectNormal, k, c, s);
           gLaceP = p;
         }`).replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -5008,7 +5015,9 @@ function hemShadowMaterial(k) {
 // flutes running aslant as the lace falls and opening toward a hem that
 // turns out a little and hangs lower behind (tier k of three, the lowest
 // the fullest). Gathered evenly, the three read as a pleated lampshade.
-const ENGAGE = (k) => ({ folds: 12 + k * 3, amp: 0.2, rep: 5 + k, droop: 0.8, irr: 0.6, hemv: 0.16, flare: 0.15, hollow: 0.6, twist: 0.45, curl: 0.05, gather: 0.35, wave: 0.0025 });
+// (The hollows only a little shaded: lace is thin, and each flute dark in
+// its deep and light on its crest read as knife pleats in paper.)
+const ENGAGE = (k) => ({ folds: 12 + k * 3, amp: 0.2, rep: 5 + k, droop: 0.8, irr: 0.6, hemv: 0.16, flare: 0.15, hollow: 0.3, twist: 0.45, curl: 0.05, gather: 0.35, wave: 0.0012 });
 
 // A lady's forearm in a long kid glove, elbow (y = 0) to wrist (y = -L): the
 // swell of the muscles below the elbow, the taper to a narrow wrist a little
