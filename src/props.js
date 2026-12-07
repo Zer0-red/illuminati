@@ -1226,7 +1226,9 @@ function plinthGeometry(h, a) {
 // A moulded black-marble pedestal with gilt fillets; returns its top height.
 export function plinth(ctx, x, z, { h = 1.1, a = 0.25, ry = 0, mat } = {}) {
   const m = materials();
-  ctx.b.add(plinthGeometry(h, a), mat || m.marbleBlack, mtx(x, 0, z, 0, ry, 0));
+  // honed: a polished top seen edge-on at eye level mirrors every candle down
+  // the room into one white-hot bar across the plinth
+  ctx.b.add(plinthGeometry(h, a), mat || m.marbleHoned, mtx(x, 0, z, 0, ry, 0));
   for (const y of [0.255, h - 0.205]) {
     ctx.b.add(worldBox((a - 0.03) * 2, 0.014, (a - 0.03) * 2, 1), m.oldGold, mtx(x, y, z, 0, ry, 0));
   }
