@@ -5338,7 +5338,7 @@ export function reachingArms(ch, { white = true, gripping = false, gripSide = 0 
     } else {
       // the shirt's lace ruffles falling from the cuff over the glove
       for (let k = 0; k < 2; k++) {
-        const ruff = new THREE.Mesh(ruffleGeometry('reachRuffle' + k, { r0: 0.036 + k * 0.004, r1: 0.047 + k * 0.008, h: 0.04 - k * 0.008, folds: 15, amp: 0.1, rep: 4, droop: 0.2, seed: k * 1.3 }), laceMaterial(true));
+        const ruff = new THREE.Mesh(ruffleGeometry('reachRuffle2' + k, { r0: 0.036 + k * 0.004, r1: 0.047 + k * 0.008, h: 0.04 - k * 0.008, folds: 13, amp: 0.16, rep: 4, droop: 0.2, seed: k * 1.3, irr: 0.6, hemv: 0.18, flare: 0.1, hollow: 0.5, twist: 0.45, curl: 0.05, gather: 0.3, wave: 0.0025 }), laceMaterial(true));
         ruff.position.y = -0.228 - k * 0.014;
         fore.add(ruff);
       }
@@ -6279,11 +6279,14 @@ export function createCharacter(opts = {}) {
       }
       // the shirt's ruffle falling from under the cuff over the glove
       // in two tiers, gathered full and unevenly, the lower longer and
-      // falling open over the back of the hand
+      // falling open over the back of the hand; the flutes wander and lean
+      // on one another as they fall and the hem rolls out in a soft lip
+      // (gathered straight and even, the two tiers read as paper fans)
       for (let k = 0; k < 2; k++) {
-        const lace = new THREE.Mesh(ruffleGeometry('cuffLace3-' + k + s, {
-          r0: 0.04 + k * 0.002, r1: 0.056 + k * 0.006, h: 0.036 + k * 0.016, folds: 17 + k * 3, amp: 0.2, rep: 4 + k, droop: 0.3,
-          seed: 0.7 + k * 2.3 + (s > 0 ? 1.4 : 0), irr: 0.55, hemv: 0.18, flare: 0.1, hollow: 0.55,
+        const lace = new THREE.Mesh(ruffleGeometry('cuffLace4-' + k + s, {
+          r0: 0.04 + k * 0.002, r1: 0.056 + k * 0.006, h: 0.036 + k * 0.016, folds: 13 + k * 3, amp: 0.2, rep: 4 + k, droop: 0.3,
+          seed: 0.7 + k * 2.3 + (s > 0 ? 1.4 : 0), irr: 0.6, hemv: 0.2, flare: 0.12, hollow: 0.5,
+          twist: 0.45, curl: 0.05, gather: 0.3, wave: 0.0025,
         }), laceMaterial(true));
         lace.position.set(0, -0.236 - k * 0.006, 0.027);
         elbow.add(lace);
