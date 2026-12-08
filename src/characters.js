@@ -3099,23 +3099,43 @@ function maskRibbon(H) {
       strip(pts, side, nrm, 0.0085);
       back = pts[pts.length - 1];
     }
-    // the bow: two loops either side of a knot, and the two ends hanging
+    // the bow: two loops either side of a knot, and the two ends hanging.
+    // Each loop is the ribbon carried out from the knot on the outside,
+    // folded round at its end about the ribbon's own width, and brought
+    // back on the inside against the hair: its face toward whoever stands
+    // behind, gathered narrow at the knot and fanning out to the fold,
+    // standing a little off the hair there (a loop drawn as a flat ring
+    // round an open middle read as a paper cut-out).
     const knot = new THREE.Vector3(0, back.y, back.z - 0.003);
-    const out = new THREE.Vector3(0, 0, -1), up = new THREE.Vector3(0, 1, 0);
     for (const sd of [-1, 1]) {
-      const pts = [], nrm = [], side = [];
-      for (let k = 0; k <= 24; k++) {
-        const t = (k / 24) * Math.PI * 2;
-        // a flattened loop lying back against the hair
-        const lx = sd * 0.016 * (1 - Math.cos(t)), ly = 0.0075 * Math.sin(t) + 0.003 * (1 - Math.cos(t));
-        const lz = -0.006 * Math.sin(t / 2) * (1 + 0.3 * Math.sin(t));
-        pts.push(knot.clone().add(new THREE.Vector3(lx, ly, lz - 0.002 * (1 - Math.cos(t)))));
-        nrm.push(out.clone()); side.push(new THREE.Vector3(Math.sin(t) * sd * 0.3, Math.cos(t), 0).normalize());
+      const pts = [], nrm = [], side = [], wid = [];
+      const L = sd < 0 ? 0.029 : 0.031, D = 0.0075;
+      for (let k = 0; k <= 32; k++) {
+        const t = (k / 32) * Math.PI * 2;
+        const u = 0.5 - 0.5 * Math.cos(t);
+        // (out on the outer layer, back on the inner; drooping a little
+        // toward the fold, the outer layer the higher)
+        const lx = sd * L * u;
+        const lz = -0.0012 - D * 0.5 * Math.sin(t) * (0.6 + 0.4 * u) - 0.0045 * u;
+        const ly = -0.004 * u * u + 0.0012 * Math.sin(t);
+        pts.push(knot.clone().add(new THREE.Vector3(lx, ly, lz)));
+        // the width upright, leaning with the loop's droop
+        side.push(new THREE.Vector3(-sd * 0.25 * u, 1, 0.15 * Math.sin(t)).normalize());
+        wid.push(0.0085 * (0.55 + 0.75 * Math.pow(u, 0.7)));
       }
-      strip(pts, side, nrm, 0.0085);
+      for (let k = 0; k < pts.length; k++) {
+        const tg = pts[Math.min(pts.length - 1, k + 1)].clone().sub(pts[Math.max(0, k - 1)]).normalize();
+        const n = new THREE.Vector3().crossVectors(side[k], tg).normalize();
+        // (facing out, away from the hair, on both layers: the material is
+        // two-sided and lights whichever face is seen)
+        if (n.z > 0) n.negate();
+        nrm.push(n);
+      }
+      strip(pts, side, nrm, (t) => wid[Math.round(t * 32)]);
     }
-    const kn = new THREE.SphereGeometry(0.0055, 14, 10).scale(1, 0.8, 0.6);
-    kn.translate(knot.x, knot.y, knot.z - 0.002);
+    // the knot: the ribbon wrapped once round the gathered middle
+    const kn = new THREE.SphereGeometry(0.0055, 14, 10).scale(0.9, 1.05, 0.75);
+    kn.translate(knot.x, knot.y, knot.z - 0.0035);
     const m = mergeGeometries(parts.map((g) => g.toNonIndexed()).concat([kn.toNonIndexed()]));
     m.computeBoundingSphere();
     // the two ends hang from the knot on their own (maskRibbonTail), so
@@ -7240,11 +7260,18 @@ export function createCharacter(opts = {}) {
   head.add(mask);
   if (H && HALF_MASKS.has(o.mask) && !hooded && !veiled) {
     // tied on behind
-    const tie = new THREE.Mesh(maskRibbon(H), cached(matCache, 'maskTie', () => Object.assign(cloneMat(fabric(0x0a090c, 'velvet')), {
-      // (a narrow ribbon: at full velvet sheen it caught every lamp along
-      // its length, a silver band across dark hair)
-      side: THREE.DoubleSide, sheen: 0.35,
-    })));
+    // (black silk: a satin ribbon, whose folds catch the light along them;
+    // velvet at full sheen caught every lamp along its length, a silver
+    // band across dark hair, and at less it was a flat black cut-out)
+    // (a dull gleam: at a satin gown's gloss the narrow band read as a
+    // steel hoop round the head)
+    const tie = new THREE.Mesh(maskRibbon(H), cached(matCache, 'maskTie', () => {
+      const m = Object.assign(cloneMat(fabric(0x0d0c10, 'satin')), {
+        side: THREE.DoubleSide, roughness: 0.42, specularIntensity: 0.45, envMapIntensity: 0.3, anisotropy: 0.5,
+      });
+      m.specularColor = new THREE.Color(0x8a8794);
+      return m;
+    }));
     tie.position.copy(mask.position);
     head.add(tie);
     // its two ends, each a pendulum from the knot, a little out of step
