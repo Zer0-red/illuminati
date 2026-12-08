@@ -42,6 +42,8 @@ class Skull:
         # the ear stands off the skull's side (which is no wider than 8.5 cm)
         ear = (np.abs(P[:, 0]) > 0.0855) & (P[:, 1] > -0.085) & (P[:, 1] < 0.055) & (P[:, 2] > -0.04) & (P[:, 2] < 0.085)
         face = (P[:, 2] > 0.09) & (P[:, 1] < 0.06) & (np.abs(P[:, 0]) < 0.055)
+        # (kept: the side rolls lie over the top of the ear)
+        self.ear_pts = P[ear]
         q = q[~ear & ~face & (P[:, 1] > -0.13)]
         r = np.linalg.norm(q, axis=1)
         a = np.arctan2(q[:, 0], q[:, 2])
@@ -418,7 +420,23 @@ def roll_axis(skull, side, e0, a0, a1, R, tz):
     # full at the front, a little thinner behind, and its end half sunk into
     # the hair combed back over it
     h = R * 0.78 + 0.0035 - 0.45 * R * smooth(0.72, 1.0, tz)
-    axis = skull.point(d, h)
+    rad = skull.radius(d)
+    ear = np.zeros(len(tz), bool)
+    if getattr(skull, 'roll_ear', False):
+        # (the ear stands out of the head under a lady's lower roll, at its
+        # front end: followed, it lifted that end three millimetres off the
+        # head and set a collar round the roll where it came off the ear.
+        # The roll lies on the head's own curve, the rim of the ear tucked
+        # up under it)
+        # (the back of the ear's rim falls away to about 1.9 radians round;
+        # left in, the roll dropped off it in a step, a kink of twenty
+        # degrees in a millimetre)
+        ear = (np.abs(az) > 1.42) & (np.abs(az) < 1.9) & (el < -0.13)
+        if ear.any() and (~ear).sum() > 2:
+            rad = np.interp(tz, tz[~ear], rad[~ear])
+            W = np.exp(-(((tz[:, None] - tz[None, :]) / 0.04) ** 2))
+            rad = (W @ rad) / W.sum(1)
+    axis = skull.C + d * (rad + h)[..., None]
     # the back end rounded off, the hair wound into it: a dome a roll's
     # radius long (tapered to a point, it read as a paper cone)
     sl = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(axis, axis=0), axis=1))])
@@ -429,7 +447,68 @@ def roll_axis(skull, side, e0, a0, a1, R, tz):
     T = norm(np.gradient(axis, axis=0))
     n0 = norm(d - T * np.sum(d * T, -1, keepdims=True))
     b0 = np.cross(T, n0)
+    if getattr(skull, 'roll_ear', False) and ear.any():
+        # and lifted where the ear would come up through it (its rim stood
+        # into the open front end of the roll), by as much as it needs all
+        # round the roll, the lift spread out along the roll so that it
+        # rides up over the ear and down again
+        need = np.zeros(len(tz))
+        E = skull.ear_pts
+        E = E[np.all((E > axis.min(0) - 2 * R) & (E < axis.max(0) + 2 * R), 1)]
+        if len(E):
+            d2 = np.sum((E[:, None, :] - axis[None]) ** 2, -1)
+            k = d2.argmin(1)
+            v = E - axis[k]
+            dist = np.maximum(np.linalg.norm(v, axis=1), 1e-9)
+            c = np.sum(v * n0[k], -1) / dist
+            # (the roll's own section, pressed a little flat against the
+            # head, and a millimetre and a half clear of it)
+            short = r[k] * (1 - 0.18 * np.clip(-c, 0, 1)) + 0.0015 - dist
+            L = np.clip(short, 0, None) / np.maximum(-c, 0.35)
+            np.maximum.at(need, k, L)
+        G = np.exp(-(((tz[:, None] - tz[None, :]) / 0.05) ** 2))
+        need = (G * need[None, :]).max(1)
+        need = (G @ need) / G.sum(1)
+        axis = axis + d * need[:, None]
+        T = norm(np.gradient(axis, axis=0))
+        n0 = norm(d - T * np.sum(d * T, -1, keepdims=True))
+        b0 = np.cross(T, n0)
     return axis, T, n0, b0, r
+
+
+def sink_under_rolls(skull, sheet, rolls):
+    """The combed hair under the rolls drawn down inside them, clear of
+    their surface. The roll is laid half sunk in the hair, and where the
+    combed surface ran just under the roll's own (along its upper flank,
+    where the pouf rises round it) the two crossed back and forth, and the
+    hair beneath, darkened by the roll's shade, showed through it in black
+    dashes."""
+    P = np.array(sheet.P)
+    tz = np.linspace(0, 1, 200)
+    for side in (-1, 1):
+        for (e0, a0, a1, R) in rolls:
+            axis, T, n0, b0, r = roll_axis(skull, side, e0, a0, a1, R, tz)
+            lo, hi = axis.min(0) - 2 * R, axis.max(0) + 2 * R
+            idx = np.nonzero(np.all((P > lo) & (P < hi), 1))[0]
+            if not len(idx):
+                continue
+            q = P[idx]
+            d2 = np.sum((q[:, None, :] - axis[None]) ** 2, -1)
+            k = d2.argmin(1)
+            v = q - axis[k]
+            d = np.maximum(np.sqrt(d2[np.arange(len(q)), k]), 1e-9)
+            rr = np.maximum(r[k], 1e-4)
+            # (not at the roll's two ends, where the hair runs on past it)
+            inside = (tz[k] > 0.02) & (tz[k] < 0.98)
+            x = d / rr
+            # within a little of the surface, inside or out, down to three
+            # quarters of the way in; easing back to where it was by a
+            # fifth of the radius out
+            w = (1 - smooth(1.08, 1.2, x)) * inside
+            target = np.minimum(x, 0.72)
+            nx = x + (target - x) * w
+            P[idx] = axis[k] + v * (nx * rr / d)[:, None]
+    sheet.P = list(P)
 
 
 def roll_locks(skull, rolls, m, rs, n=16):
@@ -584,7 +663,11 @@ def roll_tubes(skull, C, rolls):
     for side in (-1, 1):
         for (e0, a0, a1, R) in rolls:
             NA, NZ = 64, 130
-            ang = np.linspace(0, 2 * np.pi, NA)
+            # (the seam where the grid closes round on itself turned in
+            # against the head: on the roll's outer side, every pixel
+            # astride it took the texture's coarsest level and the roll had
+            # a dotted black line along it)
+            ang = np.linspace(np.pi, 3 * np.pi, NA)
             # (closer together at the ends, the open spiral at the front and
             # the rounded end behind)
             tz = ends_dense(NZ)
@@ -948,9 +1031,14 @@ def groom(key):
         return base + 0.008 * front ** 3 * math.sin(min(math.pi, s / 0.06 * math.pi))
 
     sheet, under = combed(skull, key, C, G, flow, lift)
+    if female:
+        skull.roll_ear = True
     # a man's single roll over each ear; a woman's pair of small curls laid
-    # one above the other behind the temple and over the ear
-    ROLLS = ((-0.13, 1.2, 2.35, 0.0135),) if not female else ((0.1, 1.48, 2.25, 0.0122), (-0.17, 1.64, 2.3, 0.0112))
+    # one above the other behind the temple, the lower set back behind the
+    # top of the ear (level with the upper, it ran through the ear's rim)
+    ROLLS = ((-0.13, 1.2, 2.35, 0.0135),) if not female else ((0.1, 1.48, 2.25, 0.0122), (-0.17, 1.8, 2.33, 0.0112))
+    if female:
+        sink_under_rolls(skull, sheet, ROLLS)
     sheet.append(roll_tubes(skull, C, ROLLS))
     if female:
         # (the rope in the combed surface's texture, its loose locks in m)
@@ -958,8 +1046,15 @@ def groom(key):
     first = len(sheet.I)
     # (more over a lady's: her dressed hair is evened out, and with few the
     # rolls were smooth white pipes)
-    roll_locks(skull, ROLLS, m, rs, 26 if female else 16)
-    roll_end_wisps(skull, ROLLS, m, 71 if female else 72)
+    # (none over a lady's: her rolls are pomaded smooth, and the locks laid
+    # round them, each cut off square at both ends and a shade of its own,
+    # patched the roll like bark or a bandage. Still drawn, into nothing,
+    # so that the random stream the rest of the groom takes is as it was)
+    roll_locks(skull, ROLLS, Mesh() if female else m, rs, 26 if female else 16)
+    # (a lady's rolls closed without them: on her smaller, paler curls the
+    # loose ends lay over the rim as pale hooks, staples in a roll of paper)
+    if not female:
+        roll_end_wisps(skull, ROLLS, m, 72)
     sheet_locks(skull, key, flow, lift, m, rs, 200 if female else 260, 30 if female else 30, under)
     # (the fine hairs last, their own group: drawn at a hair's weight, not
     # the ribbon's)
