@@ -5345,7 +5345,13 @@ const DITHER = /* glsl */ `
     if (ditherBayer2(0.5 * gl_FragCoord.xy) * 0.25 + ditherBayer2(gl_FragCoord.xy) >= uDissolve) discard;`;
 
 function ditherClone(orig, u) {
+  // (shared, not copied: clone() deep-copies userData through JSON, and a
+  // wig keeps its shader's uniforms there, textures and all, each one
+  // drawn out to a data URL in the frame the figure began to dissolve)
+  const ud = orig.userData;
+  orig.userData = {};
   const m = orig.clone();
+  orig.userData = m.userData = ud;
   const hook = orig.onBeforeCompile, key = orig.customProgramCacheKey();
   m.onBeforeCompile = (sh, r) => {
     hook.call(orig, sh, r);
@@ -5369,10 +5375,19 @@ export function setDissolve(ch, f) {
     d.saved.clear();
     return;
   }
+  // (the wigs draw with an array, the combed shell, the locks and the
+  // fine hairs: passed over, they hung solid in the air, a wig without a
+  // head, while the figure under them dissolved)
+  const swap = (mat) => {
+    if (!mat || mat.isShaderMaterial) return mat;
+    let m = d.mats.get(mat);
+    if (!m) d.mats.set(mat, (m = ditherClone(mat, d.u)));
+    return m;
+  };
   ch.root.traverse((o) => {
-    if (!o.isMesh || !o.material || Array.isArray(o.material) || o.material.isShaderMaterial) return;
-    let m = d.mats.get(o.material);
-    if (!m) d.mats.set(o.material, (m = ditherClone(o.material, d.u)));
+    if (!o.isMesh || !o.material) return;
+    const m = Array.isArray(o.material) ? o.material.map(swap) : swap(o.material);
+    if (m === o.material) return;
     d.saved.set(o, o.material);
     o.material = m;
   });
