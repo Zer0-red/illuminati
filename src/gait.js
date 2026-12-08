@@ -275,11 +275,16 @@ export class Gait {
       // (at rest the arm over the standing leg hangs a little back, the one
       // over the free leg comes a little forward, its elbow eased)
       const ka = (1 - w) * hold * side;
-      arm.rotation.x = swing - cr * 0.42 + (1 - w) * Math.sin(t * 1.35 + i) * 0.015 + (ka > 0 ? 0.05 : 0.06) * ka;
-      arm.rotation.z = side * (0.16 + run * 0.08 + cr * 0.1 + w * mw * cap('armA', qa, g, 1));
+      // (at rest the arms hang in to the coat and a little forward of the
+      // plumb, the elbows soft, the hands before the skirt's flare rather
+      // than out beside it: held out at the walk's carry they stood the
+      // figure in an A, a mannequin's arms)
+      const rest = 1 - w;
+      arm.rotation.x = swing - cr * 0.42 + rest * (Math.sin(t * 1.35 + i) * 0.015 - 0.05) + (ka > 0 ? 0.05 : 0.06) * ka;
+      arm.rotation.z = side * (0.16 - rest * 0.055 * (1 - cr) + run * 0.08 + cr * 0.1 + w * mw * cap('armA', qa, g, 1));
       arm.position.y = this.armBase[i].y + (1 - w) * breath * 0.0035;
       const elbow = arm.userData.elbow;
-      const elP = 0.18 + w * (0.12 + Math.max(0, -swing) * 0.6) + run * 1.25 + cr * 0.7;
+      const elP = 0.18 + rest * 0.12 * (1 - cr) + w * (0.12 + Math.max(0, -swing) * 0.6) + run * 1.25 + cr * 0.7;
       if (elbow) elbow.rotation.x = -lerp(elP, lerp(0.3, elM, w), mw) - Math.max(0, -ka) * 0.14;
       // the hand trails the swing at a loose wrist, and catches up as it turns
       const hand = arm.userData.hand;
