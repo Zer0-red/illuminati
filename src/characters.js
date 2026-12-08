@@ -7260,13 +7260,18 @@ export function createCharacter(opts = {}) {
       // in two tiers, gathered full and unevenly, the lower longer and
       // falling open over the back of the hand; the flutes wander and lean
       // on one another as they fall and the hem rolls out in a soft lip
-      // (gathered straight and even, the two tiers read as paper fans)
+      // (gathered straight and even, the two tiers read as paper fans;
+      // deep, sharp-crested flutes whose hem rose and dipped with each one
+      // ended every tier in a crown of sawtooth points across the room:
+      // round crests between pinched hollows, shallower and gentler, end
+      // it in soft scalloped lobes, as the ladies' engageantes do)
       const cuffLace = [];
       for (let k = 0; k < 2; k++) {
-        const lace = new THREE.Mesh(ruffleGeometry('cuffLace4-' + k + s, {
-          r0: 0.04 + k * 0.002, r1: 0.056 + k * 0.006, h: 0.036 + k * 0.016, folds: 13 + k * 3, amp: 0.2, rep: 4 + k, droop: 0.3,
-          seed: 0.7 + k * 2.3 + (s > 0 ? 1.4 : 0), irr: 0.6, hemv: 0.2, flare: 0.12, hollow: 0.5,
-          twist: 0.45, curl: 0.05, gather: 0.3, wave: 0.0025,
+        const CLX = globalThis.__cuffLace || null;
+        const lace = new THREE.Mesh(ruffleGeometry('cuffLace5-' + k + s + (CLX ? JSON.stringify(CLX) : ''), {
+          r0: 0.04 + k * 0.002, r1: 0.056 + k * 0.006, h: 0.036 + k * 0.016, folds: 13 + k * 3, amp: 0.14, rep: 4 + k, droop: 0.3,
+          seed: 0.7 + k * 2.3 + (s > 0 ? 1.4 : 0), irr: 0.35, hemv: 0.07, flare: 0.12, hollow: 0.3,
+          twist: 0.3, curl: 0.05, gather: 0.55, wave: 0.0004, lobe: 1, ...(CLX || {}),
         }), laceMaterial(true));
         lace.position.set(0, -0.236 - k * 0.006, 0.027);
         elbow.add(lace);
