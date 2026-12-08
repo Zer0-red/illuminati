@@ -939,8 +939,24 @@ def roll_tubes(skull, C, rolls):
             N0 = norm(ring - T[None] * dr[None, :, None])
             Nn = np.where(np.sum(Nn * N0, -1, keepdims=True) < 0, -Nn, Nn)
             Nn = norm(Nn + 0.25 * N0)
-            # the hairs run round the roll, wound a little along it
-            Tw = norm(-sa * n0[None] + ca * b0[None] + 0.15 * T[None])
+            # the hairs run round the roll, wound a little along it, each
+            # turn of the wind at its own pitch: laid by hand, no two turns
+            # lie quite alike. (At one pitch the whole roll's hairs lay
+            # parallel and caught the light in a single unbroken line down
+            # its length, and dark hair read as a rubber tube with a
+            # stripe; turn by turn, the sheen breaks into glints staggered
+            # along it.) The pitch changes at the groove between turns.
+            kb = np.floor(ph)
+            def turn_rand(k, a, b):
+                return np.sin(k * a + b + 1.7 * side) * 0.5 + np.sin(k * a * 2.3 + 2 * b + side) * 0.5
+            fb = ph - kb
+            tw0, tw1 = turn_rand(kb, 2.1, 0.4), turn_rand(kb + 1, 2.1, 0.4)
+            tilt = 0.3 * (tw0 + (tw1 - tw0) * smooth(0.85, 1.0, fb))
+            Tw = norm(-sa * n0[None] + ca * b0[None] + (0.15 + tilt)[..., None] * T[None])
+            # (and each turn a little lighter or darker than the next, as the
+            # locks it was wound from were)
+            sh0, sh1 = turn_rand(kb, 3.7, 1.9), turn_rand(kb + 1, 3.7, 1.9)
+            turn_shade = 1 + 0.1 * (sh0 + (sh1 - sh0) * smooth(0.85, 1.0, fb))
             # (across the hairs, the texture laid along their helix, a tile
             # to each turn of the wind, its clumps a millimetre or so: laid
             # square to the roll a tile to 3 cm, its clumps stacked into
@@ -965,6 +981,7 @@ def roll_tubes(skull, C, rolls):
                 # tighter into it)
                 face = np.broadcast_to((0.8 + 0.2 * np.clip(rb / 0.8, 0, 1) ** 0.7), (NA, NZ))
             shade = (0.92 - 0.42 * under) * face * (1 - 0.25 * smooth(0.75, 1.0, tz))[None, :] * groove
+            shade = shade * (1 + (turn_shade - 1) * (1 - endw) * (1 - backw))
             ms.grid(P, Nn, UV, shade, np.ones((NA, NZ)), T=Tw)
             if dome:
                 continue
