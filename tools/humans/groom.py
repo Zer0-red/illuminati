@@ -47,6 +47,19 @@ class Skull:
         ie = np.clip(((e + np.pi / 2) / np.pi * self.NE).astype(int), 0, self.NE - 1)
         R = np.zeros((self.NE, self.NA))
         np.maximum.at(R, (ie, ia), r)
+
+        # (a neighbour in elevation stops at the poles: rolled round, the
+        # crown's bins took the neck's radius from the bottom row, a spike
+        # two centimetres high under the hair combed over the top of the
+        # head. Round each pole the bins are all one point, so they take
+        # one radius)
+        def up(R, dj):
+            if dj > 0:
+                return np.vstack([R[:1]] * dj + [R[:-dj]])
+            if dj < 0:
+                return np.vstack([R[-dj:]] + [R[-1:]] * -dj)
+            return R
+
         # fill the empty bins (the face, the ears, below the jaw) from their
         # neighbours, then soften
         for _ in range(200):
@@ -55,9 +68,10 @@ class Skull:
                 break
             s = np.zeros_like(R); c = np.zeros_like(R)
             for dj, di in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-                Rn = np.roll(np.roll(R, dj, 0), di, 1)
+                Rn = np.roll(up(R, dj), di, 1)
                 s += Rn; c += Rn > 0
             R = np.where(z & (c > 0), s / np.maximum(c, 1), R)
+        R[-1] = R[-1].max(); R[0] = R[0].max()
         # each bin raised to the highest skin among its neighbours: radius()
         # blends four bins, and over a hollow (the temple) a bin's own peak
         # averaged with lower ones fell a tenth of a millimetre inside the
@@ -70,7 +84,7 @@ class Skull:
                 raw = np.maximum(raw, np.roll(Rp[1 + dj:1 + dj + self.NE], di, 1))
         R = raw.copy()
         for _ in range(3):
-            R = 0.5 * R + 0.125 * (np.roll(R, 1, 0) + np.roll(R, -1, 0) + np.roll(R, 1, 1) + np.roll(R, -1, 1))
+            R = 0.5 * R + 0.125 * (up(R, 1) + up(R, -1) + np.roll(R, 1, 1) + np.roll(R, -1, 1))
         # softened, but never inside the skin
         self.R = np.maximum(R, raw)
 
