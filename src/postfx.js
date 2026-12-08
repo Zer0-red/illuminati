@@ -469,6 +469,24 @@ export function createComposer(renderer, scene, camera, quality = 'high', volume
   ao.blendIntensity = 0.85;
   ao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.5, thickness: 1.2, scale: 1.0, samples: 12, distanceFallOff: 1.0 });
   ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+  // A pixel that agrees with almost none of its neighbours (where the fine
+  // hairs at a wig's edge, drawn through alpha-to-coverage, leave a lone
+  // depth sample standing off the skin, or a lone pixel of skin among
+  // them) gets a normal rebuilt from nonsense and an occlusion to match,
+  // and the denoiser, weighing neighbours by how alike they are, left it
+  // to itself: the hairlines were peppered with dark specks. Such a pixel
+  // may only be lightened toward its neighbours' mean, never darkened.
+  {
+    const pd = ao.pdMaterial;
+    const fs = pd.fragmentShader
+      .replace('float totalWeight = 1.0;', 'float totalWeight = 1.0;\n\t\t\tvec3 plain = vec3( 0.0 );')
+      .replace('denoiseSample(center, viewNormal, viewPos, sampleUv, denoised, totalWeight);',
+        'denoiseSample(center, viewNormal, viewPos, sampleUv, denoised, totalWeight);\n\t\t\t\tplain += textureLod(tDiffuse, sampleUv, 0.0).rgb;')
+      .replace('gl_FragColor = FRAGMENT_OUTPUT;',
+        '{ vec3 plainMean = plain / float( SAMPLES ); denoised = mix( max( denoised, plainMean ), denoised, smoothstep( 0.4, 1.6, totalWeight - 1.0 ) ); }\n\t\t\tgl_FragColor = FRAGMENT_OUTPUT;');
+    if (fs === pd.fragmentShader || !fs.includes('plain +=') || !fs.includes('plainMean')) console.warn('AO speck filter: denoiser source changed, not applied');
+    else { pd.fragmentShader = fs; pd.needsUpdate = true; }
+  }
   ao.enabled = quality === 'high';
   // no second pass over the scene for a normal buffer: the AO works from
   // the depth the scene was just drawn with, its normals rebuilt from it
