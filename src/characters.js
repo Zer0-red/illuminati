@@ -3840,7 +3840,7 @@ function maskMaps(type, mouthY = -0.082) {
         for (let i = 0; i < S; i++) {
           const q = (j * S + i) * 4;
           // crazed in patches, where the varnish was thickest or most handled
-          const cr = crack[j * S + i] * CRACK * (0.35 + 0.65 * smooth(0.3, 0.7, B(i / 55 + 5.3, j / 55 + 2.1)));
+          const cr = crack[j * S + i] * CRACK * (0.3 + 0.7 * smooth(0.25, 0.7, B(i / 55 + 5.3, j / 55 + 2.1)));
           const mot = B(i / 40, j / 40) - 0.5, fine = B(i / 7 + 3.1, j / 7 + 1.7) - 0.5;
           // brushed gesso: long strokes across the face (none under leaf:
           // the gesso was burnished smooth before it was gilt)
@@ -3874,32 +3874,57 @@ function maskMaps(type, mouthY = -0.082) {
 // Craquelure: the varnish's net of cracks, a jittered Voronoi graph whose
 // edges are found where the nearest two cells are nearly equidistant, the
 // lookup bent so that no crack runs dead straight. 0 on the face, 1 in a crack.
+// Not every edge of the graph has opened, nor opened as far: each its own
+// width and depth, some only a hair line, some not at all, so the cracks
+// run as broken lines between larger, uneven islands (every edge at one
+// weight drew a regular net of scales, a snakeskin); and within the
+// islands a finer, fainter crazing, the varnish's own.
 function craquelure() {
   return cached(matCache, 'craquelure', () => {
-    const S = 512, C = 11, N = Math.ceil(S / C);
-    const r = mulberry32(4271);
-    const pts = new Float32Array(N * N * 2);
-    for (let i = 0; i < N * N; i++) { pts[i * 2] = r(); pts[i * 2 + 1] = r(); }
+    const S = 512;
     const out = new Float32Array(S * S);
-    for (let j = 0; j < S; j++) {
-      for (let i = 0; i < S; i++) {
-        const wx = i + 2.6 * Math.sin(j * 0.083 + Math.sin(i * 0.031) * 2.0) + 1.4 * Math.sin(j * 0.21 + i * 0.13);
-        const wy = j + 2.6 * Math.sin(i * 0.077 + Math.sin(j * 0.027) * 2.0) + 1.4 * Math.sin(i * 0.19 - j * 0.11);
-        const gx = wx / C, gy = wy / C, cx = Math.floor(gx), cy = Math.floor(gy);
-        let d1 = 9, d2 = 9;
-        for (let b = -1; b <= 1; b++) {
-          for (let a = -1; a <= 1; a++) {
-            const X = cx + a, Y = cy + b;
-            const k = ((X % N + N) % N) + ((Y % N + N) % N) * N;
-            const dx = X + 0.15 + pts[k * 2] * 0.7 - gx, dy = Y + 0.15 + pts[k * 2 + 1] * 0.7 - gy;
-            const d = dx * dx + dy * dy;
-            if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+    const net = (C, seed, wob, open, w0, amp) => {
+      const N = Math.ceil(S / C);
+      const r = mulberry32(seed);
+      const pts = new Float32Array(N * N * 2);
+      for (let i = 0; i < N * N; i++) { pts[i * 2] = r(); pts[i * 2 + 1] = r(); }
+      const edge = (k1, k2) => {
+        const a = Math.min(k1, k2), b = Math.max(k1, k2);
+        const h = Math.sin(a * 127.1 + b * 311.7 + seed) * 43758.5453;
+        return h - Math.floor(h);
+      };
+      for (let j = 0; j < S; j++) {
+        for (let i = 0; i < S; i++) {
+          const wx = i + wob * (2.6 * Math.sin(j * 0.083 + Math.sin(i * 0.031) * 2.0) + 1.4 * Math.sin(j * 0.21 + i * 0.13));
+          const wy = j + wob * (2.6 * Math.sin(i * 0.077 + Math.sin(j * 0.027) * 2.0) + 1.4 * Math.sin(i * 0.19 - j * 0.11));
+          const gx = wx / C, gy = wy / C, cx = Math.floor(gx), cy = Math.floor(gy);
+          let d1 = 9, d2 = 9, k1 = 0, k2 = 0;
+          for (let b = -1; b <= 1; b++) {
+            for (let a = -1; a <= 1; a++) {
+              const X = cx + a, Y = cy + b;
+              const k = ((X % N + N) % N) + ((Y % N + N) % N) * N;
+              const dx = X + 0.1 + pts[k * 2] * 0.8 - gx, dy = Y + 0.1 + pts[k * 2 + 1] * 0.8 - gy;
+              const d = dx * dx + dy * dy;
+              if (d < d1) { d2 = d1; k2 = k1; d1 = d; k1 = k; } else if (d < d2) { d2 = d; k2 = k; }
+            }
           }
+          // (this edge: shut, a hair line, or open, and how wide)
+          const h = edge(k1, k2);
+          if (h > open) continue;
+          const t = h / open;
+          const depth = t < 0.4 ? 1 : 0.35 + 0.4 * (1 - t);
+          const w = w0 * (t < 0.4 ? 1 : 0.7);
+          const e = (Math.sqrt(d2) - Math.sqrt(d1)) * C; // pixels from the edge, roughly
+          const v = amp * depth * Math.max(0, 1 - e / w) ** 1.5;
+          const q = j * S + i;
+          out[q] = Math.max(out[q], v);
         }
-        const e = (Math.sqrt(d2) - Math.sqrt(d1)) * C; // pixels from the edge, roughly
-        out[j * S + i] = Math.max(0, 1 - e / 1.1) ** 1.5;
       }
-    }
+    };
+    // the main cracks, islands of a centimetre or so; the fine crazing
+    net(19, 4271, 1, 0.86, 1.2, 1);
+    net(8, 913, 0.6, 0.6, 0.9, 0.55);
+    for (let q = 0; q < S * S; q++) out[q] = Math.min(1, out[q]);
     return out;
   });
 }
