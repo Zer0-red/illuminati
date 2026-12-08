@@ -1219,7 +1219,9 @@ const PETTICOAT_EDGE = 0.07; // how far the robings and petticoat run under the 
 // a strip of the trimming 2.4 cm wide stitched down across itself every few
 // centimetres and puffed up between. Without them the bodice beside the
 // stomacher was a bare sheet of silk.
-const ROBING_W = 0.024, ROBING_P = 0.034;
+// (finely gathered: puffs every three and a half centimetres, round and
+// even, read as a padded tube, a caterpillar laid along the neckline)
+const ROBING_W = 0.024, ROBING_P = 0.025;
 // A robing's gathers: the strip drawn in at each stitch and puffed between,
 // the silk creased in a few folds running from one stitch to the next
 // (smooth puffs alone read as an inflated tube). u across the strip, puff 0
@@ -1229,7 +1231,7 @@ function robingGather(u, puff, k) {
   const crease = Math.sin(Math.PI * 2 * (u * (2.2 + 0.6 * Math.abs(ph)) + ph));
   const prof = Math.pow(Math.sin(Math.PI * u), 0.6);
   return {
-    lift: (0.0011 + 0.0032 * puff) * prof + 0.0009 * crease * prof * (0.35 + 0.65 * puff),
+    lift: (0.001 + 0.0025 * puff) * prof + 0.0011 * crease * prof * (0.35 + 0.65 * puff),
     shade: (1 - 0.45 * Math.pow(1 - puff, 3)) * (0.6 + 0.4 * prof) * (0.86 + 0.14 * crease),
     narrow: 0.84 + 0.16 * puff,
   };
@@ -1265,7 +1267,10 @@ function bodiceRobing(seed, side) {
   const N = new THREE.Vector3(), T = new THREE.Vector3(), B = new THREE.Vector3(), Nq = new THREE.Vector3();
   const NV = Math.round(L / 0.0028);
   // the puffs: 0 on the stitched lines across the strip, 1 midway between
-  const puffAt = (v) => Math.pow(Math.abs(Math.sin((Math.PI * v * L) / ROBING_P)), 0.6);
+  // (the stitches run a little aslant and bowed, as the strip was drawn up
+  // by hand, so the gathers lie on the bias and not as a row of cushions)
+  const sk = (u) => (u - 0.5) * 0.009 + 0.0035 * Math.sin(Math.PI * u);
+  const puffAt = (u, v) => Math.pow(Math.abs(Math.sin((Math.PI * (v * L + sk(u))) / ROBING_P)), 0.6);
   const g = gridSurface((u, v) => {
     const s = v * L, p = at(s);
     const P = gp(p.x, p.y);
@@ -1273,7 +1278,7 @@ function bodiceRobing(seed, side) {
     nrmAt(p.x, p.y, N);
     B.crossVectors(T, N).multiplyScalar(side).normalize();
     // (the scalloped, pinked outer edge)
-    const puff = puffAt(v), gt = robingGather(u, puff, Math.floor(s / ROBING_P));
+    const puff = puffAt(u, v), gt = robingGather(u, puff, Math.floor((s + sk(u)) / ROBING_P));
     const W = ROBING_W * gt.narrow * (1 + 0.05 * smooth(0.7, 1, u) * Math.sin((2 * Math.PI * s) / 0.009));
     const d = u * W;
     // step across the cloth by d along B, solved in (theta, y)
@@ -1289,7 +1294,7 @@ function bodiceRobing(seed, side) {
   }, 14, NV, {
     uvFn: (u, v) => [u * 0.5, (v * L) / 0.06],
     // dark along the stitched lines, in the creases and in the edges' shadow
-    shade: (u, v) => robingGather(u, puffAt(v), Math.floor((v * L) / ROBING_P)).shade,
+    shade: (u, v) => robingGather(u, puffAt(u, v), Math.floor((v * L + sk(u)) / ROBING_P)).shade,
   });
   // wound to face out from the bodice
   const p0 = new THREE.Vector3().fromBufferAttribute(g.attributes.position, 4);
@@ -6498,7 +6503,10 @@ export function createCharacter(opts = {}) {
     petticoat = shaded(fabric(o.petticoat || PETTICOATS[Math.floor(seed * 7) % PETTICOATS.length], 'brocade'));
     // (gathered silk, its sheen broken by the creases: as glossy as the
     // smooth satin it read as an inflated tube)
-    const rc = o.trim || new THREE.Color(o.robe).lerp(new THREE.Color(0xc8a868), 0.35).getHex();
+    // (of the gown's own silk, as robings were, a shade lighter for the
+    // light caught in its gathers: drawn toward tan, they were a brown
+    // sausage laid along the neckline of a blue gown)
+    const rc = o.trim || new THREE.Color(o.robe).lerp(new THREE.Color(0xd8c8b0), 0.1).getHex();
     robing = cached(matCache, 'robing-' + rc, () => {
       const r = cloneMat(fabric(rc, 'satin'));
       r.roughness = 0.42; r.anisotropy = 0.4; r.envMapIntensity = 0.5;
