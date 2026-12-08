@@ -1893,7 +1893,12 @@ function coatSeams(mat, vest = null) {
           float wE = clamp(0.5 * length(fwidth(vec2(wx, yy))), 0.0015, 0.012);
           float gx = (coatWrinkles(wx + wE, yy, wC2) - coatWrinkles(wx - wE, yy, wC2)) / (2.0 * wE);
           float gy = (coatWrinkles(wx, yy + wE, wC2) - coatWrinkles(wx, yy - wE, wC2)) / (2.0 * wE);
-          normal = normalize(normal - normalize(tbn[0]) * gx - normalize(tbn[1]) * gy);
+          // (the pocket flaps and facings share this cloth but have no
+          // spread of UVs, so their tangents can be nothing at all: take
+          // only a tangent that has a length, or normalize gives NaN)
+          float wlt = dot(tbn[0], tbn[0]), wlb = dot(tbn[1], tbn[1]);
+          if (wlt > 1e-12 && wlb > 1e-12)
+            normal = normalize(normal - tbn[0] * (inversesqrt(wlt) * gx) - tbn[1] * (inversesqrt(wlb) * gy));
         }
         diffuseColor.rgb *= 1.0 - 0.3 * min(wCav, 1.0);
         // no broadcloth is one even colour: the dye and the fulling vary over
@@ -5977,7 +5982,7 @@ function swayMaterial(base, u, band = null) {
         // how far a thigh presses into the cloth at p, and which way
         float thighPress(vec3 p, vec4 A, vec4 B, out vec3 dir) {
           vec3 ab = B.xyz - A.xyz;
-          float t = clamp(dot(p - A.xyz, ab) / dot(ab, ab), 0.0, 1.0);
+          float t = clamp(dot(p - A.xyz, ab) / max(dot(ab, ab), 1e-8), 0.0, 1.0);
           vec3 dv = p - (A.xyz + ab * t);
           float dl = max(length(dv), 1e-4);
           dir = dv / dl;
