@@ -34,6 +34,19 @@ function speakJaw(n, t, speaking, dt) {
   jaw.rotation.x = damp(jaw.rotation.x, a, 22, dt);
 }
 
+// A bare face is never quite still: each guest has a resting set of the
+// mouth (a few a smirk, one corner drawn up), and in company a smile comes
+// and goes, now and then, as they listen or as they make their point.
+function faceExpr(n, t, speaking, social, dt) {
+  const f = n.char.face;
+  if (!f) return;
+  const k = n.phase;
+  const wave = Math.max(0, Math.sin(t * 0.37 + k) * 0.6 + Math.sin(t * 0.83 + k * 2.3) * 0.4 - 0.42) * 1.7;
+  const lift = Math.min(0.6, wave * (0.25 + 0.75 * social) + (speaking ? 0.12 : 0));
+  const m = f.morphTargetInfluences;
+  for (let i = 0; i < 2; i++) m[i] = damp(m[i], Math.min(1, n.smile[i] + lift * (0.7 + 0.3 * n.smile[i])), 3, dt);
+}
+
 export class NPC {
   constructor(char, opts) {
     this.char = char;
@@ -46,6 +59,9 @@ export class NPC {
     this.room = opts.room || roomAt(opts.x, opts.z);
     this.watcher = opts.watcher ?? true;
     this.phase = Math.random() * 10;
+    // the set of the mouth at rest: a faint smile, or one corner drawn up
+    const sm = 0.05 + Math.random() * 0.15, side = Math.random();
+    this.smile = opts.smile || (side < 0.2 ? [sm + 0.3, sm * 0.3] : side < 0.4 ? [sm * 0.3, sm + 0.3] : [sm, sm]);
     this.headYaw = 0;
     this.talking = false;
     this.lookTarget = null;
@@ -153,7 +169,7 @@ export class NPCManager {
 
     // ---------------- named characters
     this.add({ build: 'robe', robe: 0x09090b, mask: 'bauta', headwear: 'tricorn', trim: 0x8a6a2a, fold: false }, { id: 'majordomo', name: 'The Majordomo', x: 0, z: 2.0, facing: 0, room: 'foyer' });
-    const lady = this.add({ build: 'gown', robe: 0x1a1a1e, mask: 'feather', headwear: 'bun', hair: 0xd2cabe, skin: 0xe0c8b0 }, { id: 'lady', name: 'The Lady in Feathers', x: 5.6, z: -11.2, facing: face(5.6, -11.2, 3, -13), room: 'ballroom' });
+    const lady = this.add({ build: 'gown', robe: 0x1a1a1e, mask: 'feather', headwear: 'bun', hair: 0xd2cabe, skin: 0xe0c8b0 }, { id: 'lady', name: 'The Lady in Feathers', smile: [0.55, 0.1], x: 5.6, z: -11.2, facing: face(5.6, -11.2, 3, -13), room: 'ballroom' });
     this.giveGoblet(lady, 'brass_goblet_02');
     this.add({ build: 'robe', robe: 0x5a0508, mask: 'bauta', headwear: 'hood', hoodColor: 0x5a0508, trim: 0x9a7a2a, trimMetal: true, fold: false }, { id: 'cardinal', name: 'The Cardinal', x: -5.8, z: -12.4, facing: face(-5.8, -12.4, -3, -14), room: 'ballroom' });
     const banker = this.add({ build: 'robe', robe: 0x0a0a0c, mask: 'gold', headwear: 'tricorn', trim: 0x8a6a2a, trimMetal: true, fold: false }, { id: 'banker', name: 'The Banker', x: 6.2, z: -24.2, facing: face(6.2, -24.2, 3, -22), room: 'ballroom' });
@@ -542,6 +558,7 @@ export class NPCManager {
       n.chestNet = b.rotation.y + chest.rotation.y;
     }
     speakJaw(n, t, n.speakUntil > t || (cl && cl.members[cl.speaker] === n), dt);
+    faceExpr(n, t, n.speakUntil > t || (cl && cl.members[cl.speaker] === n), cl || n.talking ? 1 : 0, dt);
     const sw = n.char.sway;
     // (legs.x is the knee on the -x side)
     sw.legs.value.x = Math.max(0, hold) * 0.05;

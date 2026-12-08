@@ -4323,6 +4323,81 @@ const FINE_HASH = `vec4 fineHash( vec2 p ) {
 }
 `;
 
+// Expressions for a bare lower face, as two morph targets on the sculpted
+// head: [0] the corner of the mouth on the figure's own left (+x) drawn up
+// into a smile, [1] the right. Both together are a smile, one alone a
+// smirk. Each corner is drawn up, out and back into the cheek, the lips
+// stretching after it, and the cheek above bunches up and forward, so the
+// fold beside the mouth deepens of itself. Placed by the head's landmarks:
+// the corners in line with the inner edge of each pupil, at the parting of
+// the lips. (A copy of the head, for the faces that are seen: a masked
+// face keeps the plain mesh.)
+function faceNormals(P, I, n) {
+  const N = new Float32Array(n * 3), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  for (let t = 0; t < I.length; t += 3) {
+    const i = I[t], j = I[t + 1], k = I[t + 2];
+    a.set(P[j * 3] - P[i * 3], P[j * 3 + 1] - P[i * 3 + 1], P[j * 3 + 2] - P[i * 3 + 2]);
+    b.set(P[k * 3] - P[i * 3], P[k * 3 + 1] - P[i * 3 + 1], P[k * 3 + 2] - P[i * 3 + 2]);
+    c.crossVectors(a, b);
+    for (const v of [i, j, k]) { N[v * 3] += c.x; N[v * 3 + 1] += c.y; N[v * 3 + 2] += c.z; }
+  }
+  for (let v = 0; v < n; v++) {
+    const l = Math.hypot(N[v * 3], N[v * 3 + 1], N[v * 3 + 2]) || 1;
+    N[v * 3] /= l; N[v * 3 + 1] /= l; N[v * 3 + 2] /= l;
+  }
+  return N;
+}
+
+function withFace(base, H) {
+  const I = H.info;
+  if (!I || !I.mouth || !I.eyes) return base;
+  return geo('face-' + base.uuid, () => {
+    const g = base.clone();
+    const P = g.attributes.position.array, n = g.attributes.position.count, idx = g.index.array;
+    const my = I.mouth[0];
+    const cx = Math.abs(I.eyes[0][0]) - 0.6 * I.eyeR;
+    // the corner's depth: the front of the lips there
+    let cz = -1;
+    for (let i = 0; i < n; i++) {
+      const X = Math.abs(P[i * 3]), Y = P[i * 3 + 1] - 1.64, Z = P[i * 3 + 2] - 0.01;
+      if (Math.abs(X - cx) < 0.003 && Math.abs(Y - my) < 0.004) cz = Math.max(cz, Z);
+    }
+    if (cz < 0) return base;
+    const N0 = faceNormals(P, idx, n);
+    const pos = [], nrm = [];
+    for (const s of [1, -1]) {
+      const d = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) {
+        const X = P[i * 3], Y = P[i * 3 + 1] - 1.64, Z = P[i * 3 + 2] - 0.01;
+        const ax = s * X;
+        const front = smooth(cz - 0.04, cz - 0.016, Z);
+        if (front <= 0 || ax < -0.012 || Y > my + 0.07 || Y < my - 0.05) continue;
+        // the corner, pulled (its upper and lower lip together, so the
+        // parting stays closed there)
+        const cxd = ax - cx, cyd = Y - my;
+        const wc = Math.exp(-(cxd * cxd + 1.6 * cyd * cyd) / (0.015 * 0.015));
+        // the cheek over it, bunched
+        const kxd = ax - (cx + 0.012), kyd = Y - (my + 0.028);
+        const wk = Math.exp(-(kxd * kxd + kyd * kyd) / (0.02 * 0.02));
+        d[i * 3] = s * (0.004 * wc + 0.0012 * wk) * front;
+        d[i * 3 + 1] = (0.006 * wc + 0.0034 * wk) * front;
+        d[i * 3 + 2] = (-0.003 * wc + 0.002 * wk) * front;
+      }
+      const Pm = Float32Array.from(P);
+      for (let i = 0; i < n * 3; i++) Pm[i] += d[i];
+      const N1 = faceNormals(Pm, idx, n);
+      const dn = new Float32Array(n * 3);
+      for (let i = 0; i < n * 3; i++) dn[i] = N1[i] - N0[i];
+      pos.push(new THREE.BufferAttribute(d, 3));
+      nrm.push(new THREE.BufferAttribute(dn, 3));
+    }
+    g.morphAttributes.position = pos;
+    g.morphAttributes.normal = nrm;
+    g.morphTargetsRelative = true;
+    return g;
+  });
+}
+
 function humanSkin(H, color, hair = null, coif = false, age = 0) {
   return cached(matCache, 'hskin-' + H.key + '-' + color + '-' + hair + (coif ? '-coif' : '') + (age ? '-age' + age : ''), () => {
     const mat = new THREE.MeshPhysicalMaterial({
@@ -6855,6 +6930,8 @@ export function createCharacter(opts = {}) {
     head.add(jaw);
     let hg = o.build === 'gown' ? gownFit(H) : o.arms && o.build === 'coat' ? coatFit(H) : H.geometry;
     if (o.age) hg = agedFace(H, hg, o.age);
+    // a face whose lips are seen can smile
+    if (HALF_MASKS.has(o.mask) || o.mask === 'none') hg = withFace(hg, H);
     human = new THREE.SkinnedMesh(hg, humanSkin(H, o.skin, hooded || veiled ? null : o.hair, hooded, o.age || 0));
     human.castShadow = true;
     body.add(human);
@@ -7415,6 +7492,7 @@ export function createCharacter(opts = {}) {
   }
   const speaks = !!jaw && (HALF_MASKS.has(o.mask) || o.mask === 'none');
   ch.jaw = speaks ? jaw : null;
+  ch.face = speaks && human.morphTargetInfluences ? human : null;
   ch.chest = chest;
   return ch;
 }
