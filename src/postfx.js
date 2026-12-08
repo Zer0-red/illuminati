@@ -93,6 +93,22 @@ const VolumeShader = /* glsl */ `
     // pixel into a haze across half the frame
     if (any(isnan(col)) || any(isinf(col))) col = vec3(0.0);
     col = min(col, vec3(48.0));
+    // A lone pixel far brighter than all four of its neighbours is a
+    // firefly (a specular spike off a tangent that has lost its way at a
+    // sleeve head, say), not a light: no highlight, a flame's or an eye's,
+    // is a single pixel with dark all round it. Held to a few times the
+    // brightest of them before the bloom can smear it into a glowing ball
+    {
+      vec2 tx = 1.0 / vec2(textureSize(tDiffuse, 0));
+      float m = 0.0;
+      for (int k = 0; k < 4; k++) {
+        vec2 o = k == 0 ? vec2(tx.x, 0.0) : k == 1 ? vec2(-tx.x, 0.0) : k == 2 ? vec2(0.0, tx.y) : vec2(0.0, -tx.y);
+        vec3 nb = texture2D(tDiffuse, vUv + o).rgb;
+        if (!(any(isnan(nb)) || any(isinf(nb)))) m = max(m, dot(min(nb, vec3(48.0)), vec3(0.2126, 0.7152, 0.0722)));
+      }
+      float l = dot(col, vec3(0.2126, 0.7152, 0.0722)), cap = 6.0 * m + 2.0;
+      if (l > cap) col *= cap / l;
+    }
     float depth = texture2D(tDepth, vUv).x;
     vec4 v = projInv * vec4(vUv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
     v /= v.w;
