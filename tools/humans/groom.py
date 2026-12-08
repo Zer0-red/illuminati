@@ -219,11 +219,13 @@ def hairline_elev(a, style):
         # (an updo's nape: the hairline level with the lobes of the ears,
         # in a shallow curve across the neck, not a point run down it; any
         # lower and the hair swept up from it read from behind as a bob
-        # hanging over the neck)
+        # hanging over the neck. Its two corners either side of the neck a
+        # little lower than the middle, as a nape's are: level across, it
+        # read as hair cut off there with a ruler)
         # (over the brow a rounded arch, falling away from the middle from
         # the first, so that seen from a little above it is still an arch
         # and not drawn by the perspective into an M)
-        pts = [(0, 0.44), (0.25, 0.412), (0.5, 0.335), (0.9, 0.215), (1.08, 0.12), (1.2, 0.02), (1.3, -0.12), (1.37, -0.26), (1.43, -0.2), (1.5, -0.1), (1.65, -0.08), (1.8, -0.1), (1.95, -0.22), (2.05, -0.42), (2.3, -0.67), (2.6, -0.75), (2.9, -0.78), (np.pi, -0.79)]
+        pts = [(0, 0.44), (0.25, 0.412), (0.5, 0.335), (0.9, 0.215), (1.08, 0.12), (1.2, 0.02), (1.3, -0.12), (1.37, -0.26), (1.43, -0.2), (1.5, -0.1), (1.65, -0.08), (1.8, -0.1), (1.95, -0.22), (2.05, -0.42), (2.3, -0.69), (2.58, -0.83), (2.85, -0.775), (np.pi, -0.755)]
     else:
         pts = [(0, 0.42), (0.5, 0.37), (0.9, 0.27), (1.15, 0.2), (1.55, 0.16), (1.85, 0.08), (2.05, -0.45), (2.35, -0.83), (2.8, -0.98), (np.pi, -1.0)]
     xs, ys = zip(*pts)
