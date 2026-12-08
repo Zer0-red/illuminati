@@ -675,18 +675,45 @@ function gownSkirt(seed) {
       const amp = 0.018 + 0.05 * q;
       return { h: amp * (0.55 - valley) * env, valley: valley * env * (0.5 + 0.5 * q) };
     };
+    // Round the sides and down the front panels the silk lies taut over the
+    // hoops, then falls from their edge in folds: the metres of cloth pleated
+    // into the waist, let go below the panniers, hanging in soft tubes that
+    // deepen, wander and split as they fall to the hem. Without them the
+    // skirt seen from the side was a smooth dome, a balloon printed with the
+    // damask. (Broad round crests, sharp valleys in shade; none where the
+    // sack's pleats run, and dying away into the edges of the opening.)
+    const fs = parseFloat(d.key) * 2.3 + (d.mirror ? 1.1 : 0);
+    const hang = (u, p) => {
+      const below = smooth(0.84, 0.56, p.y);
+      if (below <= 0) return { h: 0, valley: 0 };
+      const tb = Math.atan2(p.x, -p.z);
+      const W = SACK_W + 0.18 * smooth(1.0, 0.25, p.y);
+      const env = smooth(W - 0.04, W + 0.16, Math.abs(tb)) * smooth(0.0, 0.07, Math.min(u, 1 - u));
+      if (env <= 0) return { h: 0, valley: 0 };
+      const fall = 1 - p.y;
+      const ph = 22 * u + 0.45 * Math.sin(Math.PI * 2 * 2.3 * u + fs) + 0.22 * Math.sin(Math.PI * 2 * 5.1 * u + 1.7 + fs)
+        + fall * 0.5 * Math.sin(Math.PI * 2 * 1.3 * u + 0.4 + fs);
+      // the folds part as they fall: a second, finer set comes in toward the hem
+      const ph2 = 47 * u + 0.6 * Math.sin(Math.PI * 2 * 3.7 * u + 2.9 + fs) + fall * 0.8 * Math.sin(Math.PI * 2 * 2.1 * u + fs);
+      const v1 = 1 - Math.pow(Math.abs(Math.sin(Math.PI * ph)), 0.45);
+      const v2 = 1 - Math.pow(Math.abs(Math.sin(Math.PI * ph2)), 0.5);
+      const split = 0.35 * smooth(0.5, 0.05, p.y);
+      const valley = Math.min(1, v1 + split * v2);
+      const amp = 0.045 * below * env * (0.8 + 0.2 * fall) * (0.85 + 0.15 * Math.sin(Math.PI * 2 * 3.1 * u + fs));
+      return { h: amp * (0.24 + 0.1 * split - valley), valley: valley * below * env };
+    };
     const g = gridSurface((u, w) => {
       const k = at(u, w) * 3;
       const p = new THREE.Vector3(pos[k] * sx, pos[k + 1], pos[k + 2]);
-      const { h } = sackDrop(p);
+      const h = sackDrop(p).h + hang(u, p).h;
       const r = Math.hypot(p.x, p.z);
       if (h && r > 1e-3) { p.x += (p.x / r) * h; p.z += (p.z / r) * h; }
       return p;
     }, NA - 1, NR - 1, {
       uvFn: (u, w) => { const k = at(u, w); return [uv[k * 2] * sx, uv[k * 2 + 1]]; },
       // occlusion as simulated: in the folds, under the hoops' edge, along
-      // the floor; and down the valleys of the sack's pleats
-      shade: (u, w, p) => (0.16 + 0.84 * ao[at(u, w)] / 255) * (1 - 0.6 * sackDrop(p).valley),
+      // the floor; and down the valleys of the sack's pleats and the folds
+      shade: (u, w, p) => (0.16 + 0.84 * ao[at(u, w)] / 255) * (1 - 0.6 * sackDrop(p).valley) * (1 - 0.6 * hang(u, p).valley),
     });
     g.userData.grid = { NA, NR };
     return g;
