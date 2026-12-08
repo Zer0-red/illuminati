@@ -5025,7 +5025,11 @@ function wigMaterial(H, color, tex = H.lock, fuzz = false) {
   // than a gentleman's, its hairs lying together, the strands' light and
   // dark evened out
   const dressed = H.key === 'f';
-  const even = dressed ? (tex === H.lock ? 0.4 : 0.72) : 0;
+  // (and powdered, the locks over the combed hair as even as it is: their
+  // texture's own light and dark, kept, drew each lock across a powdered
+  // crown as a darker, greyer blade, the whole pouf a bundle of straw)
+  const powder = dressed ? THREE.MathUtils.smoothstep(new THREE.Color(color).getHSL({}).l, 0.25, 0.45) : 0;
+  const even = dressed ? (tex === H.lock ? 0.4 + 0.32 * powder : 0.72) : 0;
   return cached(matCache, 'wig-' + color + (tex === H.lock ? '' : '-shell') + (fuzz ? '-fuzz' : '') + (dressed ? '-f' : ''), () => {
     const c = new THREE.Color(color);
     // (powder fills the gaps between a lady's hairs: at full relief her
@@ -5048,6 +5052,7 @@ function wigMaterial(H, color, tex = H.lock, fuzz = false) {
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uWigShine = { value: shine };
       shader.uniforms.uWigEven = { value: even };
+      shader.uniforms.uWigPowder = { value: globalThis.__wigPowder ?? powder };
       shader.uniforms.uWigR = { value: 0.2 + 0.4 * (1 - l) * (1 - l) };
       shader.uniforms.uWigEnv = { value: globalThis.__wigEnv ?? 3.0 };
       // how far each hair's highlight strays from its neighbours': a little
@@ -5084,7 +5089,7 @@ function wigMaterial(H, color, tex = H.lock, fuzz = false) {
     vWigThin = thin * smoothstep( 0.08, 0.2, thin );
     transformed += side * across * 0.5 * max( 0.0, want - w ) * step( 0.08, thin ) / sc;
   }`);
-      shader.fragmentShader = 'varying vec3 vStrand;\nvarying float vWigThin;\nuniform float uWigShine;\nuniform float uWigEven;\nuniform float uWigR;\nuniform float uWigEnv;\nuniform float uWigVar;\nuniform vec3 uWigKey;\nuniform vec4 uWigTune;\nuniform vec4 uWigTune2;\n' + shader.fragmentShader
+      shader.fragmentShader = 'varying vec3 vStrand;\nvarying float vWigThin;\nuniform float uWigShine;\nuniform float uWigEven;\nuniform float uWigPowder;\nuniform float uWigR;\nuniform float uWigEnv;\nuniform float uWigVar;\nuniform vec3 uWigKey;\nuniform vec4 uWigTune;\nuniform vec4 uWigTune2;\n' + shader.fragmentShader
         .replace('#include <lights_physical_pars_fragment>', WIG_LIGHT)
         // the groom's shade (deep among the locks, in the partings, down
         // the hollow of a curl) shuts out the room's reflection and the
@@ -5123,7 +5128,9 @@ function wigMaterial(H, color, tex = H.lock, fuzz = false) {
     float px = max( length( dFdx( vViewPosition ) ), length( dFdy( vViewPosition ) ) );
     gNear = smoothstep( 1.0, 2.5, log2( 0.01 / max( px, 1e-6 ) ) );
     gFine = mix( 0.5, gFine, gNear );
-    diffuseColor.rgb *= mix( 1.0, 0.86 + 0.28 * gFine, gNear );
+    // (powder settles between the hairs: a powdered head's single hairs
+    // differ less, light on light, than the dark gaps of bare hair)
+    diffuseColor.rgb *= mix( 1.0, mix( 0.86 + 0.28 * gFine, 0.93 + 0.14 * gFine, uWigPowder ), gNear );
     // (by distance alone: the strand directions' own change from pixel to
     // pixel is large even close to, where each lock is twisted, and
     // widening by it blunted the single hairs' glints in a close-up)
