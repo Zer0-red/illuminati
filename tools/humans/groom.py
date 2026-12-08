@@ -125,11 +125,13 @@ class Mesh:
         self.P, self.N, self.T, self.UV, self.C, self.I = [], [], [], [], [], []
         self.n = 0
 
-    def ribbon(self, pts, nrm, width, shade, alpha_tip=0.0, uscale=1.0, seed=0.0, vspan=(0.0, 1.0), alpha_root=1.0):
-        """A ribbon along pts (M,3) lying on the surface whose normals are nrm."""
+    def ribbon(self, pts, nrm, width, shade, alpha_tip=0.0, uscale=1.0, seed=0.0, vspan=(0.0, 1.0), alpha_root=1.0, shade_t=None):
+        """A ribbon along pts (M,3) lying on the surface whose normals are nrm
+        (shade_t: the direction its hairs are shaded along, if not its own)."""
         M = len(pts)
         t = np.gradient(pts, axis=0)
         t = norm(t)
+        st = t if shade_t is None else shade_t
         b = norm(np.cross(t, nrm))
         nn = norm(np.cross(b, t))
         seg = np.linalg.norm(np.diff(pts, axis=0), axis=1)
@@ -140,7 +142,7 @@ class Mesh:
                 self.P.append(pts[k] + b[k] * width[k] * 0.5 * side)
                 # a lock is round, not flat: its normals turn away across it
                 self.N.append(nn[k] * 0.93 + b[k] * 0.36 * side)
-                self.T.append(t[k])
+                self.T.append(st[k])
                 self.UV.append((s[k] * uscale / 0.05 + seed, vspan[0] + (vspan[1] - vspan[0]) * (0.5 + 0.5 * side)))
                 a = (1.0 - (1.0 - alpha_tip) * smooth(0.75, 1.0, s[k] / L)) * (alpha_root + (1.0 - alpha_root) * smooth(0.0, 0.35, s[k] / L))
                 self.C.append((shade[k], shade[k], shade[k], a))
@@ -842,6 +844,32 @@ def sheet_locks(skull, key, flow, lift, m, rs, n, nfly, under=None):
             continue
         M = len(pts)
         tt = np.linspace(0, 1, M)
+        # Shaded along the hair it lies in. A lock rising a millimetre or two
+        # off the combed hair and sinking back tilts its hairs four or five
+        # degrees out of it, and its wave sways them as much again, while the
+        # hairs' highlight is a band only three or four degrees wide: each
+        # lock caught the shine where the hair round it did not, or missed
+        # it where it did, and the head was patched with pale flakes and dark
+        # drips. Its hairs are shaded along the combed hair's slope instead,
+        # and nearly along the comb's own direction, its outline left as it lies.
+        sk = np.arange(M) * STEP * 0.45
+        bed = skull.point(nrms, np.array([lift(s0 + q, front) for q in sk]))
+        tb = norm(np.gradient(bed, axis=0))
+        up = np.sum(tb * nrms, -1, keepdims=True)
+        tp = tb - up * nrms
+        lp = np.linalg.norm(tp, axis=-1, keepdims=True)
+        comb = []
+        for p, d, q, t0 in zip(pts, nrms, sk, tp):
+            g = flow(p, d, q)
+            if g is not None:
+                g = g - np.dot(g, d) * d
+            comb.append(t0 if g is None or np.linalg.norm(g) < 1e-6 else norm(g) * np.linalg.norm(t0))
+        comb = np.array(comb)
+        tp = norm(0.2 * norm(tp) + 0.8 * norm(comb)) * lp
+        if not fly:
+            shade_t = norm(tp + up * nrms)
+        else:
+            shade_t = None
         # (shaded as the combed hair it lies on, a little lighter for lying
         # over it: a lock of a light colour laid over the darker roots or a
         # tress's parting stands out as a pale stroke with a cut end)
@@ -858,7 +886,7 @@ def sheet_locks(skull, key, flow, lift, m, rs, n, nfly, under=None):
             shade = base * ((0.96 + 0.08 * rs.random()) if dressed else (1.0 + 0.14 * rs.random()))
         # (it comes out of the hair a few hairs at a time, not as a lock cut
         # square at its root)
-        m.ribbon(pts, nrms, w, shade, alpha_tip=0.0 if fly else 0.1, seed=rs.random(), alpha_root=0.3)
+        m.ribbon(pts, nrms, w, shade, alpha_tip=0.0 if fly else 0.1, seed=rs.random(), alpha_root=0.3, shade_t=shade_t)
 
 
 def hairline_fuzz(skull, key, flow, lift, m, rs, n):
