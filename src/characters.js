@@ -4906,6 +4906,9 @@ export const WIG_KEY = { value: new THREE.Vector3(0, -1000, 0) };
 // hair it lies on, it reads as brown hair with a sheen on it.
 export const WIG_TUNE = { value: new THREE.Vector4(0.5, 180, 0.6, 0.8) };
 export const WIG_TUNE2 = { value: new THREE.Vector4(0.35, 0.85, 0.4, 0) };
+// The drawing buffer's height in pixels (main.js sets it on a resize): the
+// hairline's finest hairs are drawn no finer than a pixel.
+export const WIG_VIEW_H = { value: 720 };
 // (gNear: how far single hairs are resolved, 1 where a lock is many pixels
 // across, 0 where it is a stroke or two; gSpread: how much the hairs under
 // one pixel differ in direction, more the more of them it holds)
@@ -5056,9 +5059,32 @@ function wigMaterial(H, color, tex = H.lock, fuzz = false) {
       shader.uniforms.uWigTune2 = WIG_TUNE2;
       // (for the film tools: the live uniforms, to switch terms on and off)
       mat.userData.wigU = shader.uniforms;
-      shader.vertexShader = 'attribute vec3 strand;\nvarying vec3 vStrand;\n' + shader.vertexShader.replace(
-        '#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n  vStrand = normalMatrix * strand;');
-      shader.fragmentShader = 'varying vec3 vStrand;\nuniform float uWigShine;\nuniform float uWigEven;\nuniform float uWigR;\nuniform float uWigEnv;\nuniform float uWigVar;\nuniform vec3 uWigKey;\nuniform vec4 uWigTune;\nuniform vec4 uWigTune2;\n' + shader.fragmentShader
+      shader.uniforms.uWigViewH = WIG_VIEW_H;
+      shader.vertexShader = 'attribute vec3 strand;\nvarying vec3 vStrand;\nuniform float uWigViewH;\nvarying float vWigThin;\n' + shader.vertexShader.replace(
+        '#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n  vStrand = normalMatrix * strand;\n  vWigThin = 1.0;');
+      // The hairline's fine hairs are ribbons a third of a millimetre wide,
+      // finer than a pixel at speaking distance: drawn so, the multisampling
+      // caught each one here and there along its length, and the hairline
+      // was stippled with bright dots, a stubble. Each is widened instead to
+      // a pixel and a fifth, and made as much fainter as it was widened, so
+      // that it is a continuous faint hair; far off, where it would be a
+      // smear many times its width, it fades away into the combed edge.
+      // (groom.py's ribbons: v across each, (v0, v0 + 0.2) with v0 near 0
+      // or near 0.77)
+      if (fuzz) shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+  {
+    float side = ( uv.y > 0.9 || ( uv.y > 0.1 && uv.y < 0.5 ) ) ? 1.0 : -1.0;
+    vec3 across = cross( strand, objectNormal );
+    across *= inversesqrt( max( dot( across, across ), 1e-12 ) );
+    float sc = length( modelMatrix[ 0 ].xyz );
+    float zv = max( 0.01, -( modelViewMatrix * vec4( position, 1.0 ) ).z );
+    float px = 2.0 * zv / ( projectionMatrix[ 1 ][ 1 ] * uWigViewH );
+    float want = 1.2 * px, w = 0.0003 * sc;
+    float thin = w / max( w, want );
+    vWigThin = thin * smoothstep( 0.08, 0.2, thin );
+    transformed += side * across * 0.5 * max( 0.0, want - w ) * step( 0.08, thin ) / sc;
+  }`);
+      shader.fragmentShader = 'varying vec3 vStrand;\nvarying float vWigThin;\nuniform float uWigShine;\nuniform float uWigEven;\nuniform float uWigR;\nuniform float uWigEnv;\nuniform float uWigVar;\nuniform vec3 uWigKey;\nuniform vec4 uWigTune;\nuniform vec4 uWigTune2;\n' + shader.fragmentShader
         .replace('#include <lights_physical_pars_fragment>', WIG_LIGHT)
         // the groom's shade (deep among the locks, in the partings, down
         // the hollow of a curl) shuts out the room's reflection and the
@@ -5110,7 +5136,7 @@ function wigMaterial(H, color, tex = H.lock, fuzz = false) {
   // lies (by alpha to coverage), so that close to it is a faint hair and
   // not a bristle, and far off the hairs together shade the skin as much
   // as they would
-  float gEdgeA = ${fuzz ? 'diffuseColor.a * 0.28' : '-1.0'};` : `#include <color_fragment>
+  float gEdgeA = ${fuzz ? 'diffuseColor.a * 0.28 * vWigThin' : '-1.0'};` : `#include <color_fragment>
   float gEdgeA = -1.0;
   #ifdef USE_COLOR_ALPHA
   {

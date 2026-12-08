@@ -15,7 +15,7 @@ import { FloorReflection } from './reflect.js';
 import { LightManager } from './lights.js';
 import { Player, CameraRig, Input } from './player.js';
 import { NPCManager } from './npcs.js';
-import { setDissolve, CHAR_CLOCK, WIG_KEY } from './characters.js';
+import { setDissolve, CHAR_CLOCK, WIG_KEY, WIG_VIEW_H } from './characters.js';
 import { AudioEngine } from './audio.js';
 import { createComposer } from './postfx.js';
 import { createDust } from './dust.js';
@@ -289,6 +289,7 @@ class Game {
     this.post.setSize(w, h, pr);
     this.mirror.setSize(w * pr, h * pr);
     this.viewH = h * pr;
+    WIG_VIEW_H.value = this.viewH;
     this.lights.setViewport(this.viewH, this.camera.fov);
     this.dust.setViewport(this.viewH, this.camera.fov);
   }
