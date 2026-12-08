@@ -4209,7 +4209,10 @@ function humanSkin(H, color, hair = null, coif = false, age = 0) {
     gLipIn = vMouth.y;
     diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.24, 0.045, 0.05 ), gLipIn * 0.85 );
     roughnessFactor = mix( roughnessFactor, 0.3, gLipIn );
-    gSkinThin = max( gSkinThin, 0.7 * gLipIn );
+    // (soft to the light, but not thin: behind them is the mouth, not the
+    // room, and a candle behind the head lit them through as an ear is lit,
+    // a red spark in the parting)
+    gSkinThin = mix( gSkinThin, 0.3, gLipIn );
   }
   #include <emissivemap_fragment>`)
         .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>

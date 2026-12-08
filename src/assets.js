@@ -400,10 +400,20 @@ function mouthInside(g, info, face) {
     // parted lips)
     // (the cavity's walls lie within 3.5cm of the parting every way; any
     // wider, and the jaw's underside, under the mask's relief, went dark)
-    if (Math.abs(x) > 0.036 || Math.abs(y - m) > 0.036 || z < 0.03 || (Math.abs(y - m) > 0.025 && z > 0.125)) continue;
+    // (save the cheeks' inner walls, which face back in toward the middle
+    // and run out to four and a half: seen past the corners of the
+    // parting from the side, lit as skin, they were a pale crescent in the
+    // open mouth. Facing in, they are told from the jaw, which faces out.)
+    const inward = N.getX(i) * Math.sign(x) < -0.2;
+    if (Math.abs(x) > (inward ? 0.046 : 0.036) || Math.abs(y - m) > 0.036 || z < 0.03 || (Math.abs(y - m) > 0.025 && z > 0.125)) continue;
     const dd = grid(x, y) - z, side = Math.max(1 - sm(0.022, 0.034, Math.abs(x)), sm(0.008, 0.015, dd));
     out[i * 2] = (0.92 + 0.07 * sm(0.02, 0.05, dd)) * sm(0.003, 0.007, dd) * side;
-    out[i * 2 + 1] = sm(0.45, 0.85, Math.abs(N.getY(i))) * (1 - sm(0.0012, 0.0028, Math.abs(y - m))) * (1 - sm(0.017, 0.027, Math.abs(x)));
+    // (the parting is not level: it dips toward the corners, two
+    // millimetres lower at two and a half centimetres out, and runs to
+    // three; held to the line through the middle, the faces toward the
+    // corners were left the scan's pale pink, a sliver in the open mouth)
+    const yc = m - 0.0019 * sm(0.012, 0.027, Math.abs(x));
+    out[i * 2 + 1] = sm(0.45, 0.85, Math.abs(N.getY(i))) * (1 - sm(0.0015, 0.0032, Math.abs(y - yc))) * (1 - sm(0.027, 0.033, Math.abs(x)));
   }
   g.setAttribute('mouth', new THREE.BufferAttribute(out, 2));
   return g;
