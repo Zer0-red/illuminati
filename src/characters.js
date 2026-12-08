@@ -5112,6 +5112,7 @@ function wigMaterial(H, color, tex = H.lock, fuzz = false) {
       // (for the film tools: the live uniforms, to switch terms on and off)
       mat.userData.wigU = shader.uniforms;
       shader.uniforms.uWigViewH = WIG_VIEW_H;
+      shader.uniforms.uRollFray = { value: globalThis.__rollFray ?? 0.5 };
       shader.vertexShader = 'attribute vec3 strand;\nvarying vec3 vStrand;\nuniform float uWigViewH;\nvarying float vWigThin;\n' + shader.vertexShader.replace(
         '#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n  vStrand = normalMatrix * strand;\n  vWigThin = 1.0;');
       // The hairline's fine hairs are ribbons a third of a millimetre wide,
@@ -5136,7 +5137,7 @@ function wigMaterial(H, color, tex = H.lock, fuzz = false) {
     vWigThin = thin * smoothstep( 0.08, 0.2, thin );
     transformed += side * across * 0.5 * max( 0.0, want - w ) * step( 0.08, thin ) / sc;
   }`);
-      shader.fragmentShader = 'varying vec3 vStrand;\nvarying float vWigThin;\nuniform float uWigShine;\nuniform float uWigEven;\nuniform float uWigPowder;\nuniform float uWigR;\nuniform float uWigEnv;\nuniform float uWigVar;\nuniform vec3 uWigKey;\nuniform vec4 uWigTune;\nuniform vec4 uWigTune2;\n' + shader.fragmentShader
+      shader.fragmentShader = 'varying vec3 vStrand;\nvarying float vWigThin;\nuniform float uWigShine;\nuniform float uWigEven;\nuniform float uWigPowder;\nuniform float uWigR;\nuniform float uWigEnv;\nuniform float uWigVar;\nuniform vec3 uWigKey;\nuniform vec4 uWigTune;\nuniform vec4 uWigTune2;\nuniform float uRollFray;\n' + shader.fragmentShader
         .replace('#include <lights_physical_pars_fragment>', WIG_LIGHT)
         // the groom's shade (deep among the locks, in the partings, down
         // the hollow of a curl) shuts out the room's reflection and the
@@ -5235,6 +5236,46 @@ function wigMaterial(H, color, tex = H.lock, fuzz = false) {
       float body = diffuseColor.a / max( vColor.a, 0.01 );
       diffuseColor.a = mix( cov, body, smoothstep( 0.7, 0.98, e ) );
       gEdgeA = diffuseColor.a;
+    }
+    // The side rolls (their alpha a byte short of whole: groom.py's
+    // ROLL_ALPHA). Hair wound round a roll is not a solid: where it turns
+    // away from the eye the last of it is single hairs, some reaching
+    // further over the edge than others. Drawn to a clean edge, each roll
+    // was a pale foam roller or a pastry laid against the head. So, as the
+    // surface turns edge-on, the hairs across the roll (v) thin out one by
+    // one, each at its own reach, about two pixels wide however near.
+    if ( abs( vColor.a - 253.0 / 255.0 ) < 0.0015 ) {
+      // (a roll is a closed tube, its inside never to be seen: through the
+      // gaps between the frayed hairs it showed as dark specks)
+      if ( ! gl_FrontFacing ) discard;
+      float ndv = abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) );
+      float g = 1.0 - smoothstep( 0.05, uRollFray, ndv );
+      // (the body of the roll solid hair: the combed texture's own pinholes
+      // dotted it with dark specks in rows across it)
+      float cov = 1.0;
+      if ( g > 0.0 ) {
+        float lf = log2( 1.0 / max( fwidth( vMapUv.y ) * 2.0, 1e-6 ) );
+        float fr = 0.0;
+        for ( int k = 0; k < 2; k ++ ) {
+          float F = exp2( floor( lf ) + float( k ) );
+          float hv = vMapUv.y * F + 0.004 * F * sin( vMapUv.x * 9.0 + vMapUv.y * 3.0 );
+          float id = floor( hv ), f = fract( hv ) - 0.5;
+          vec3 hh = fract( vec3( id * 0.1031, id * 0.1030, id * 0.0973 ) + 0.37 );
+          hh += dot( hh, hh.yzx + 33.33 );
+          hh = fract( ( hh.xxy + hh.yzz ) * hh.zyx );
+          // (most of the hairs reach nearly to the edge, a few stop short
+          // and a few stray out to it: an even fringe reads as a comb)
+          float reach = 0.3 + 0.7 * pow( hh.x, 0.6 );
+          float c = 1.0 - smoothstep( reach - 0.18, reach, g );
+          // each a little to one side of its place, and finer toward its end
+          f += ( hh.z - 0.5 ) * 0.35;
+          c *= step( abs( f ), 0.5 * mix( 1.0, 0.4, g / max( reach, 0.01 ) ) );
+          fr = k == 0 ? c : mix( fr, c, fract( lf ) );
+        }
+        cov = mix( 1.0, fr, smoothstep( 0.0, 0.3, g ) );
+      }
+      diffuseColor.a = cov;
+      gEdgeA = cov;
     }
   }
   #endif`)

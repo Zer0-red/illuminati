@@ -797,6 +797,12 @@ def roll_shade(P, N, axes):
     return vis
 
 
+# The side rolls' tubes carry this alpha (253 of 255) as their mark: the wig
+# shader frays their outline into hairs where it finds it, and nothing else
+# in the wig is drawn at it.
+ROLL_ALPHA = 253 / 255
+
+
 def ends_dense(n):
     """n points from 0 to 1, crowded toward both ends."""
     t = np.linspace(0, 1, 4097)
@@ -982,7 +988,9 @@ def roll_tubes(skull, C, rolls):
                 face = np.broadcast_to((0.8 + 0.2 * np.clip(rb / 0.8, 0, 1) ** 0.7), (NA, NZ))
             shade = (0.92 - 0.42 * under) * face * (1 - 0.25 * smooth(0.75, 1.0, tz))[None, :] * groove
             shade = shade * (1 + (turn_shade - 1) * (1 - endw) * (1 - backw))
-            ms.grid(P, Nn, UV, shade, np.ones((NA, NZ)), T=Tw)
+            # (its alpha a byte short of whole: the mark by which the wig
+            # shader knows the roll, to fray its outline into hairs)
+            ms.grid(P, Nn, UV, shade, np.full((NA, NZ), ROLL_ALPHA), T=Tw)
             if dome:
                 continue
             # the hole: from the lip of the front end down into the roll, its
