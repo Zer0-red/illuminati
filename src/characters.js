@@ -6946,6 +6946,16 @@ export function createCharacter(opts = {}) {
         const c = cloneMat(coatMat);
         c.vertexColors = true;
         c.name = coatMat.name + '-sleeve';
+        // (the coat's crease map is drawn for cloth hanging from the
+        // shoulders, its folds running down the tile: wound twice round the
+        // arm they stood the sleeve in a corduroy of fine upright ribs. The
+        // sleeve's folds are in its own shape; the map only breaks its
+        // surface a little)
+        const hook = c.onBeforeCompile;
+        c.onBeforeCompile = (sh, r) => {
+          hook.call(c, sh, r);
+          if (sh.uniforms.uCrease) sh.uniforms.uCrease = { value: sh.uniforms.uCrease.value.clone().setY(0.07) };
+        };
         return c;
       }));
       sleeve.frustumCulled = false;
