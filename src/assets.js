@@ -101,9 +101,10 @@ export async function loadAssets(onProgress = () => {}) {
       tex(key + '_col.webp', true), tex(key + '_nrm.webp'), tex(key + '_rao.webp'), tex('skin_pores.webp', false, true), tex('skin_micro.webp', false, true),
       fetch(dir + 'hair_' + key + '.bin').then((r) => r.arrayBuffer()), tex('hair_lock.webp', true, true), tex('hair_shell.webp', true, true),
     ]).then(([bin, info, face, col, nrm, rao, pores, micro, hair, lock, shell]) => {
+      const hg = hairGeometry(hair);
       A.humans[key] = {
-        key, geometry: scalp(mouthInside(softenAlae(humanGeometry(bin, info), info), info, new Float32Array(face)), key), info, face: new Float32Array(face), col, nrm, rao, pores, micro,
-        hair: hairGeometry(hair), lock, shell,
+        key, geometry: scalp(mouthInside(softenAlae(humanGeometry(bin, info), info), info, new Float32Array(face)), key, hg.userData.headShade), info, face: new Float32Array(face), col, nrm, rao, pores, micro,
+        hair: hg, lock, shell,
       };
     }).catch((e) => console.warn('human', key, e)).finally(tick));
   }
@@ -289,6 +290,12 @@ function hairGeometry(buf) {
   if (first) g.addGroup(0, first, 0);
   g.addGroup(first, fuzz - first, 1);
   if (fuzz < ni) g.addGroup(fuzz, ni - fuzz, 2);
+  // (from 4, the light the side rolls leave each of the head's vertices)
+  if (version >= 4) {
+    const nh = new Uint32Array(buf.slice(o, o + 4))[0];
+    o += 4;
+    g.userData.headShade = take(Uint8Array, nh, 1);
+  }
   g.computeBoundingSphere();
   return g;
 }
@@ -424,7 +431,8 @@ function mouthInside(g, info, face) {
 // (tools/humans/groom.py, hairline_elev), fading through the fine hairs
 // below it, so that what shows between the combed strands is hair and not
 // skin; y: 1 everywhere a full mask does not cover (a hood's black coif
-// is worn under it), 0 on the face.
+// is worn under it), 0 on the face; z: the light the wig's side rolls
+// leave the skin under them (groom.py roll_shade), 1 in the open.
 const HAIRLINE = {
   f: [[0, 0.44], [0.25, 0.412], [0.5, 0.335], [0.9, 0.215], [1.08, 0.12], [1.2, 0.02], [1.3, -0.12], [1.37, -0.26], [1.43, -0.2], [1.5, -0.1], [1.65, -0.08], [1.8, -0.1], [1.95, -0.22], [2.05, -0.42], [2.3, -0.67], [2.6, -0.75], [2.9, -0.78], [Math.PI, -0.79]],
   m: [[0, 0.42], [0.5, 0.37], [0.9, 0.27], [1.15, 0.2], [1.55, 0.16], [1.85, 0.08], [2.05, -0.45], [2.35, -0.83], [2.8, -0.98], [Math.PI, -1.0]],
@@ -463,8 +471,10 @@ export function hairRootGLSL(key) {
     : `  e += 0.035 * exp( - pow( az / 0.12, 2.0 ) ) - 0.012 * exp( - pow( ( a - 0.75 ) / 0.18, 2.0 ) ) + 0.016 * sin( az * 23.0 + 0.7 ) + 0.011 * sin( az * 41.0 + 2.1 ) + 0.007 * sin( az * 67.0 );\n`;
   return s + '  return e - 0.03;\n}\n';
 }
-function scalp(g, key) {
-  const P = g.attributes.position, out = new Float32Array(P.count * 2);
+function scalp(g, key, shade) {
+  const P = g.attributes.position, out = new Float32Array(P.count * 3);
+  const sh = shade && shade.length === P.count ? shade : null;
+  for (let i = 0; i < P.count; i++) out[i * 3 + 2] = sh ? sh[i] / 255 : 1;
   const sm = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
   for (let i = 0; i < P.count; i++) {
     const x = P.getX(i), y = P.getY(i) - 1.64, z = P.getZ(i) - 0.01;
@@ -483,12 +493,12 @@ function scalp(g, key) {
     // and unevenly, the tint reaches further down the neck under its fine
     // hairs: groom.py's longer fade there)
     const nk = key === 'f' ? sm(2.2, 2.6, Math.abs(az)) : 0;
-    out[i * 2] = ear || y < -0.16 ? 0 : sm(root - 0.07 - 0.02 * back - 0.05 * nk, root + 0.035 + 0.04 * back - 0.025 * nk, el);
+    out[i * 3] = ear || y < -0.16 ? 0 : sm(root - 0.07 - 0.02 * back - 0.05 * nk, root + 0.035 + 0.04 * back - 0.025 * nk, el);
     // a full mask's outline (characters.js maskOutline), a little inside its edge
     const e = Math.hypot(x / 0.078, (y + 0.0065) / 0.1155);
-    out[i * 2 + 1] = Math.max(sm(0.9, 0.98, e), sm(0.075, 0.045, z));
+    out[i * 3 + 1] = Math.max(sm(0.9, 0.98, e), sm(0.075, 0.045, z));
   }
-  g.setAttribute('scalp', new THREE.BufferAttribute(out, 2));
+  g.setAttribute('scalp', new THREE.BufferAttribute(out, 3));
   return g;
 }
 

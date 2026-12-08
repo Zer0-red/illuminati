@@ -21,11 +21,14 @@ def smooth(a, b, x):
     return t * t * (3 - 2 * t)
 
 
-def load_head(key):
+def load_head(key, normals=False):
     b = open(os.path.join(D, key + '.bin'), 'rb').read()
     _, _, nv, _ = struct.unpack('<4I', b[:16])
     P = np.frombuffer(b, np.float32, nv * 3, 16).reshape(-1, 3) - HEAD
-    return P
+    if not normals:
+        return P
+    N = np.frombuffer(b, np.int16, nv * 3, 16 + nv * 12).reshape(-1, 3) / 32767.0
+    return P, N
 
 
 class Skull:
@@ -168,10 +171,12 @@ class Mesh:
         self.I += [i + self.n for i in o.I]
         self.n += o.n
 
-    def write(self, path, first=None, fuzz=None):
-        """'HAIR' v3: after the header, the count of indices drawn with the
+    def write(self, path, first=None, fuzz=None, head_vis=None):
+        """'HAIR' v4: after the header, the count of indices drawn with the
         combed-surface texture, then the index where the hairline's fine
-        hairs start (between them, the locks)."""
+        hairs start (between them, the locks); after the triangles, the
+        light the side rolls leave each of the head's vertices (a count,
+        then a byte each)."""
         P = np.array(self.P, np.float32); N = np.array(self.N); T = np.array(self.T)
         UV = np.array(self.UV, np.float32); C = np.clip(np.array(self.C), 0, 1)
         I = np.array(self.I, np.uint32).reshape(-1, 3)
@@ -185,7 +190,7 @@ class Mesh:
         I = I.reshape(-1)
         nv, ni = len(P), len(I)
         with open(path, 'wb') as f:
-            f.write(struct.pack('<4I', 0x52494148, 3, nv, ni))  # 'HAIR'
+            f.write(struct.pack('<4I', 0x52494148, 4 if head_vis is not None else 3, nv, ni))  # 'HAIR'
             f.write(struct.pack('<2I', ni if first is None else first, ni if fuzz is None else fuzz))
             f.write(P.tobytes())
             f.write((np.clip(N, -1, 1) * 32767).astype(np.int16).tobytes())
@@ -193,6 +198,9 @@ class Mesh:
             f.write(UV.tobytes())
             f.write((C * 255).round().astype(np.uint8).tobytes())
             f.write(I.astype(np.uint16 if nv < 65536 else np.uint32).tobytes())
+            if head_vis is not None:
+                f.write(struct.pack('<I', len(head_vis)))
+                f.write((np.clip(head_vis, 0, 1) * 255).round().astype(np.uint8).tobytes())
         print(os.path.basename(path), nv, 'verts', ni // 3, 'tris')
 
 
@@ -452,6 +460,48 @@ def roll_locks(skull, rolls, m, rs, n=16):
                 w = (0.002 + 0.002 * rs.random()) * (0.6 + 0.4 * np.sin(np.pi * np.linspace(0, 1, len(pts))))
                 shade = (0.88 + 0.12 * rs.random()) * (0.75 + 0.25 * np.clip(np.sum(rad * n0[idx[keep]], -1), 0, 1))
                 m.ribbon(pts, rad, w, np.full(len(pts), shade), alpha_tip=0.1, seed=rs.random(), alpha_root=0.3)
+
+
+def roll_axes(skull, rolls):
+    """The side rolls' axes and radii, both sides, for the shade they cast."""
+    tz = np.linspace(0, 1, 64)
+    out = []
+    for side in (-1, 1):
+        for (e0, a0, a1, R) in rolls:
+            axis, T, n0, b0, r = roll_axis(skull, side, e0, a0, a1, R, tz)
+            out.append((axis, r))
+    return out
+
+
+def roll_shade(P, N, axes):
+    """How much light reaches each point (P, its normals N) past the side
+    rolls: a roll lying on the hair shuts the sky out of the crease where it
+    meets the head, and off the hair and the top of the ear just below it,
+    the room's light coming mostly from above (unshaded, the rolls sat on
+    the head like pale tubes stuck to it, nothing under them in shadow).
+    The roll's own surface faces away from its axis and is left alone."""
+    P = np.asarray(P, float)
+    N = norm(np.asarray(N, float))
+    vis = np.ones(len(P))
+    for axis, r in axes:
+        lo, hi = axis.min(0) - 0.05, axis.max(0) + 0.05
+        idx = np.nonzero(np.all((P > lo) & (P < hi), 1))[0]
+        for c0 in range(0, len(idx), 4096):
+            ii = idx[c0:c0 + 4096]
+            q = P[ii]
+            d2 = np.sum((q[:, None, :] - axis[None]) ** 2, -1)
+            k = d2.argmin(1)
+            v = axis[k] - q
+            d = np.maximum(np.linalg.norm(v, axis=1), 1e-6)
+            v = v / d[:, None]
+            R = np.maximum(r[k], 1e-4)
+            facing = np.clip(np.sum(N[ii] * v, -1), 0, 1) ** 0.7
+            # (a long roll shuts out a band of the sky about R/d wide, not
+            # the (R/d)^2 of a ball; stronger below the roll than above it,
+            # as the light falls; none past a few radii)
+            occ = 1.2 * np.clip(R / d, 0, 1) * facing * (0.7 + 0.6 * np.clip(v[:, 1], 0, 1)) * smooth(5.0, 2.0, d / R)
+            vis[ii] *= 1 - np.minimum(0.75, occ)
+    return vis
 
 
 def ends_dense(n):
@@ -842,7 +892,15 @@ def groom(key):
     hairline_fuzz(skull, key, flow, lift, m, rs, 2400 if female else 1800)
 
     sheet.append(m)
-    sheet.write(os.path.join(D, 'hair_' + key + '.bin'), first, fuzz)
+    # the rolls' shade on the hair under them, and on the skin (the ear,
+    # the temple), which the skin shader takes from the head's vertices
+    axes = roll_axes(skull, ROLLS)
+    vis = roll_shade(sheet.P, sheet.N, axes)
+    sheet.C = [(c[0] * s, c[1] * s, c[2] * s, c[3]) for c, s in zip(sheet.C, vis)]
+    HP, HN = load_head(key, normals=True)
+    head_vis = roll_shade(HP, HN, axes)
+    print('  roll shade: hair', int((vis < 0.95).sum()), 'head', int((head_vis < 0.95).sum()), 'vertices')
+    sheet.write(os.path.join(D, 'hair_' + key + '.bin'), first, fuzz, head_vis)
 
 
 def shell_texture(W=512, H=512):

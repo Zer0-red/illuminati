@@ -4002,7 +4002,13 @@ function fabric(color, kind = 'velvet') {
   return cached(matCache, `${kind}-${color}`, () => {
     const c = new THREE.Color(color);
     const silky = kind === 'satin' || kind === 'damask';
-    const sheen = c.clone().lerp(new THREE.Color(0xffffff), silky ? 0.22 : 0.16);
+    // (a black velvet's sheen is all it shows of its folds: the pile at the
+    // grazing angle catches a cool, silvery light that the dye can't drink,
+    // so the darker the velvet, the paler its sheen against it)
+    const lum = c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722;
+    const dark = kind === 'velvet' ? 1 - THREE.MathUtils.smoothstep(lum, 0.004, 0.04) : 0;
+    const sheen = c.clone().lerp(new THREE.Color(0xffffff), silky ? 0.22 : 0.16)
+      .lerp(new THREE.Color(0xc4c8d6), 0.42 * dark);
     const brocade = kind === 'brocade';
     // (satin is smooth: no weave in its colour, only a whisper in its relief)
     const wool = kind === 'wool';
@@ -4459,7 +4465,7 @@ function humanSkin(H, color, hair = null, coif = false, age = 0) {
       shader.uniforms.uCoif = { value: coif ? 1 : 0 };
       const I = H.info;
       shader.uniforms.uLip = { value: new THREE.Vector4(I.ul[0], I.mouth[0], I.ll[0], H.key === 'f' ? 0.0235 : 0.0255) };
-      shader.fragmentShader = 'uniform sampler2D uPores, uMicro;\nuniform vec2 uPore;\nuniform vec4 uHair;\nuniform float uCoif;\nvarying vec2 vScalp;\n' + hairRootGLSL(H.key) + FINE_HASH + shader.fragmentShader
+      shader.fragmentShader = 'uniform sampler2D uPores, uMicro;\nuniform vec2 uPore;\nuniform vec4 uHair;\nuniform float uCoif;\nvarying vec3 vScalp;\n' + hairRootGLSL(H.key) + FINE_HASH + shader.fragmentShader
         .replace('#include <lights_physical_pars_fragment>', HSKIN_LIGHT.replace('SKIN_WARM', (globalThis.__skinWarm ?? 0.85).toFixed(3)))
         .replace('#include <color_fragment>', `#include <color_fragment>
   // the hair's roots, and the fine hairs at its edge, over the scalp; a
@@ -4534,6 +4540,17 @@ function humanSkin(H, color, hair = null, coif = false, age = 0) {
   }
   diffuseColor.rgb = mix( diffuseColor.rgb, uHair.rgb, gHair );
   diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.012, 0.011, 0.013 ), gCoif );`)
+        // the wig's side rolls shade the skin under them, the top of the
+        // ear and the temple (groom.py roll_shade): far too small for the
+        // shadow maps, and without it the rolls sat on the head unshadowed
+        .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+  {
+    float gRoll = mix( 1.0, vScalp.z, step( 0.001, uHair.a ) );
+    reflectedLight.indirectDiffuse *= gRoll;
+    reflectedLight.indirectSpecular *= gRoll;
+    reflectedLight.directDiffuse *= mix( 1.0, gRoll, 0.85 );
+    reflectedLight.directSpecular *= gRoll;
+  }`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
   gSkinThin = texture2D( roughnessMap, vRoughnessMapUv ).b * ( 1.0 - max( gHair, gCoif ) );
   roughnessFactor = mix( roughnessFactor, 0.62, max( gHair, gCoif ) );`)
@@ -4604,7 +4621,7 @@ function humanSkin(H, color, hair = null, coif = false, age = 0) {
         // the inside of the mouth, in shadow behind the lips (assets.js)
         .replace('#include <opaque_fragment>', 'outgoingLight *= ( 1.0 - vMouth.x ) * ( 1.0 - 0.7 * gLipIn );\n#include <opaque_fragment>');
       shader.fragmentShader = 'varying vec2 vMouth;\nfloat gLipIn = 0.0;\n' + LIP_CHUNK + shader.fragmentShader;
-      shader.vertexShader = 'attribute vec2 mouth;\nvarying vec2 vMouth;\nattribute vec2 scalp;\nvarying vec2 vScalp;\nvarying vec3 vLipQ;\n' + shader.vertexShader
+      shader.vertexShader = 'attribute vec2 mouth;\nvarying vec2 vMouth;\nattribute vec3 scalp;\nvarying vec3 vScalp;\nvarying vec3 vLipQ;\n' + shader.vertexShader
         .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vMouth = mouth;\n  vScalp = scalp;\n  vLipQ = position - vec3( 0.0, 1.64, 0.01 );');
       if (age) {
         // (the eyes in the mesh's frame: the head's, raised to the neck)
