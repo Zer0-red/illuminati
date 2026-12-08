@@ -2017,29 +2017,6 @@ function primitiveHand(curl = 0.45) {
   });
 }
 
-// a bell sleeve along a curve, flaring toward the cuff, with folds
-function sleeveGeometry(key, pts, r0, r1) {
-  return limbGeometry('sleeve-' + key, pts, (v, a) => r0 + (r1 - r0) * Math.pow(v, 1.6) + 0.006 * Math.sin(a * 6 + v * 3) * v);
-}
-
-// a tube along a Catmull-Rom curve with radius(v, angle), v in [0,1] (or [v0,v1])
-function limbGeometry(key, pts, radius, v0 = 0, v1 = 1) {
-  return geo(key, () => {
-    const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p)), false, 'centripetal');
-    const N = 32;
-    const frames = curve.computeFrenetFrames(N, false);
-    return gridSurface((u, v) => {
-      const t = v0 + (v1 - v0) * v;
-      const p = curve.getPointAt(t);
-      const i = Math.min(N, Math.round(t * N));
-      const Nn = frames.normals[i], B = frames.binormals[i];
-      const a = u * Math.PI * 2;
-      const r = radius(t, a);
-      return p.clone().addScaledVector(Nn, Math.cos(a) * r).addScaledVector(B, Math.sin(a) * r);
-    }, 20, 28, { uvScale: [2, 2] });
-  });
-}
-
 // The coat sleeve as one skinned length of cloth, in the arm's own frame
 // (the shoulder joint at the origin, the arm hanging down -y, the elbow at
 // 0.26 below): a rounded sleeve head that tucks under the coat's shoulder,
@@ -2049,9 +2026,48 @@ function limbGeometry(key, pts, radius, v0 = 0, v1 = 1) {
 // swings; the elbow blends over 8 cm. One morph target: the crook of the
 // elbow pushed into concertina folds and the point of the elbow drawn taut,
 // for the arm fully bent.
+// The folds a fitted wool sleeve keeps even with the arm at rest, as the
+// radial offset of the cloth at height y down the sleeve (0 at the shoulder
+// point, YE the elbow), on the side of the arm given by out (1 the outside of
+// the arm, -1 the side against the body) and fr (1 the front, -1 the back).
+// A smooth tube, the sleeve read as a rubber hose in close-up. A fold is a
+// broad round crest and a tight crease: (0.5 + 0.5cos)^0.55, less its mean.
+const foldProfile = (s) => Math.pow(0.5 + 0.5 * Math.cos(s), 0.55) - 0.63;
+function sleeveRestFolds(y, out, fr, YE) {
+  const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const ang = Math.atan2(fr, out); // 0 outside, pi/2 front, +-pi inside
+  // a slow wander, so that no two folds are struck from the same die
+  const wob = 0.5 * Math.sin(y * 37 + ang * 1.3) + 0.3 * Math.sin(y * 71 - ang * 2.1 + 1.7);
+  let f = 0;
+  // the crook of the elbow: a fan of creases across the inside of the
+  // arm, bowed up toward its sides (the bent arm's morph deepens them)
+  const front = Math.max(0, fr);
+  const crook = Math.exp(-(((y - YE - 0.006) / 0.055) ** 2)) * Math.pow(Math.max(0, fr + 0.35) / 1.35, 1.1);
+  f += 0.0045 * crook * (1 + 0.3 * wob) * foldProfile(((y - YE) / 0.021) * Math.PI * 2 + 2.4 * (ang - Math.PI / 2) ** 2 + 0.6 * wob);
+  // above the cuff the sleeve, cut long, settles into the cuff's mouth in
+  // two or three rings of folds, higher behind and outside than in front
+  const cuff = sm(-0.4, -0.372, y) * (1 - sm(-0.345, -0.305, y));
+  f += 0.005 * cuff * (0.75 + 0.25 * Math.max(0, -out) + 0.2 * wob) * foldProfile(((y + 0.011 * Math.sin(ang) - 0.007 * Math.cos(2 * ang)) / 0.0155) * Math.PI * 2 + 0.5 * wob);
+  // between the two, the forearm's twist: long diagonals from the inside
+  // of the elbow round toward the outside of the wrist
+  const twist = sm(-0.3, -0.285, y) * (1 - sm(-0.372, -0.36, y)) * (0.4 + 0.6 * front);
+  f += 0.003 * twist * foldProfile((y + 0.028 * ang) / 0.026 * Math.PI * 2 + wob);
+  // drag lines fanning down from the armpit over the inside of the upper
+  // sleeve, where the sleeve head's fullness is taken up by the arm
+  const ai = Math.atan2(fr, -out); // 0 against the body
+  const x = ai * 0.055, d = Math.hypot(x, y + 0.004);
+  const pit = Math.max(0, 0.3 - out) ** 0.8 * sm(0.025, 0.05, d) * (1 - sm(0.13, 0.2, d));
+  f += 0.004 * pit * foldProfile((Math.atan2(x, -y - 0.004) / 0.27) * Math.PI * 2 + 0.4 * wob);
+  // and down the outside and back of the upper arm, the cloth's own long
+  // soft hang, dying away toward the elbow
+  const hang = sm(-0.03, -0.08, y) * (1 - sm(-0.18, -0.24, y)) * Math.max(0, 0.35 + 0.65 * Math.cos(ang + 0.6));
+  f += 0.0035 * hang * foldProfile(ang * 4.5 + y * 7 + wob);
+  return f;
+}
+
 function skinnedSleeveGeometry(side) {
   return geo('skinnedSleeve' + side, () => {
-    const NU = 36, NV = 64;
+    const NU = 48, NV = 96;
     const curve = new THREE.CatmullRomCurve3([[0, 0, 0], [0, -0.14, 0.003], [0, -0.26, 0.008], [0, -0.38, 0.02], [0, -0.495, 0.034]]
       .map((p) => new THREE.Vector3(...p)), false, 'centripetal');
     const L = 0.495, DOME = 0.2; // the share of the rows in the sleeve head
@@ -2077,7 +2093,7 @@ function skinnedSleeveGeometry(side) {
     const tan = new THREE.Vector3(), nrm = new THREE.Vector3(), bin = new THREE.Vector3(), radial = new THREE.Vector3();
     const g = gridSurface((u, v) => {
       const a = u * Math.PI * 2;
-      let p, y, rad;
+      let p, y, rad, f = 0;
       if (v < DOME) {
         // the sleeve head: a dome over the top of the tube, its crown at the
         // shoulder point
@@ -2101,14 +2117,12 @@ function skinnedSleeveGeometry(side) {
         nrm.crossVectors(bin, tan).normalize();
         if (bin.z < 0) bin.negate();
         y = c.y;
-        // soft vertical folds in the cloth, fading out at the elbow and the head
-        const fold = 0.0035 * Math.sin(a * 5 + y * 9) * Math.min(1, -y / 0.08);
-        const r = R(y) + fold;
         radial.copy(nrm).multiplyScalar(Math.cos(a)).addScaledVector(bin, Math.sin(a));
-        p = c.clone().addScaledVector(radial, r);
+        f = sleeveRestFolds(y, radial.x * side, radial.z, YE);
+        p = c.clone().addScaledVector(radial, R(y) + f);
         rad = radial.clone();
       }
-      meta.push({ y, rad });
+      meta.push({ y, rad, f });
       return p;
     }, NU, NV, { uvScale: [2, 2] });
     // weights: 0 the body, 1 the upper arm, 2 the forearm
@@ -2116,8 +2130,12 @@ function skinnedSleeveGeometry(side) {
     const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
     const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
     const dPos = new Float32Array(n * 3);
+    // the folds' creases in shadow, as the coat's own baked occlusion is
+    // carried, in its vertex colours
+    const occ = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {
-      const { y, rad } = meta[i];
+      const { y, rad, f } = meta[i];
+      occ.fill(Math.min(1, Math.max(0.55, 1 + 120 * Math.min(0, f + 0.0006))), i * 3, i * 3 + 3);
       const wb = 0.55 * sm(-0.06, 0.02, y) + 0.35 * sm(0, HEAD, y);
       const we = sm(YE + 0.04, YE - 0.04, y);
       si.set([0, 1, 2, 0], i * 4);
@@ -2133,6 +2151,7 @@ function skinnedSleeveGeometry(side) {
     }
     g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
     g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(occ, 3));
     // the bent shape's normals, as differences from the straight one's
     const bent = new THREE.BufferGeometry();
     const bp = g.attributes.position.array.slice();
@@ -2176,6 +2195,39 @@ function bentSleeveGeometry(key, pts, radius, v1 = 1, nu = 40, nv = 52) {
       return p.clone().addScaledVector(radial, radius(t, a, radial));
     }, nu, nv, { uvScale: [2, 2] });
   });
+}
+
+// The sleeve of a figure whose hands are folded at the waist, the elbow bent
+// near square: flaring from the shoulder to a wide mouth at the wrist, the
+// cloth pushed up into a stack of folds in the crook of the elbow and fanning
+// round it, drawn taut over the point of the elbow, dragged in diagonals from
+// the armpit and twisting down the forearm. (A smooth bell, it read as a
+// stovepipe.)
+function foldedSleeveGeometry(key, pts, s) {
+  const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p)), false, 'centripetal');
+  const crookDir = curve.getTangentAt(0.62).sub(curve.getTangentAt(0.38)).normalize();
+  const crookSide = new THREE.Vector3().crossVectors(curve.getTangentAt(0.5), crookDir).normalize();
+  const pitDir = new THREE.Vector3(-s, -0.1, 0.15).normalize();
+  const outDir = new THREE.Vector3(s, 0, -0.2).normalize();
+  return bentSleeveGeometry('sleeveF-' + key, pts, (t, a, rad) => {
+    const inner = rad.dot(crookDir), across = rad.dot(crookSide);
+    const wob = 0.5 * Math.sin(t * 23 + a * 1.3 + s) + 0.3 * Math.sin(t * 47 - a * 2.1 + 1.7);
+    let r = 0.05 + 0.018 * Math.pow(t, 1.6);
+    // the crook: uneven ridges, slanting round the bend
+    const crook = Math.pow(Math.max(0, inner + 0.15) / 1.15, 1.4) * Math.exp(-(((t - 0.5) / 0.12) ** 2));
+    r += crook * (0.003 + 0.0075 * foldProfile((t - 0.5) * 92 + 4.2 * across + 1.4 * across * across + 1.5 * wob) * (0.7 + 0.3 * wob));
+    // the point of the elbow, drawn close
+    r -= 0.003 * Math.max(0, -inner) * Math.exp(-(((t - 0.5) / 0.09) ** 2));
+    // from the armpit, diagonals over the inside of the upper arm
+    const pit = Math.pow(Math.max(0, rad.dot(pitDir) + 0.2) / 1.2, 1.2) * smooth(0.02, 0.07, t) * (1 - smooth(0.24, 0.38, t));
+    r += 0.004 * pit * foldProfile(Math.atan2(across, rad.dot(pitDir)) * 3.5 - t * 55 + wob);
+    // the long soft hang down the outside of the upper arm
+    const out = Math.max(0, rad.dot(outDir) + 0.3) / 1.3;
+    r += 0.003 * out * (1 - smooth(0.3, 0.42, t)) * foldProfile(a * 5 + t * 9 + wob);
+    // and the forearm's twist, toward the mouth of the sleeve
+    r += 0.0035 * smooth(0.6, 0.7, t) * (1 - smooth(0.9, 0.98, t)) * foldProfile(t * 38 + 1.3 * Math.atan2(across, inner) + wob);
+    return r;
+  }, 1, 36, 72);
 }
 
 // orient a hand so its fingers continue `dir` and its back faces `up`
@@ -5468,7 +5520,7 @@ export function reachingArms(ch, { white = true, gripping = false, gripSide = 0 
 // its point. A robe's: on down the forearm to the cuff, loose and flaring.
 function reachSleeveGeometry(gown, L1, side = 1) {
   return geo('reachSleeve' + (gown ? 'G2' + side : 'R'), () => {
-    const NU = 32, NV = gown ? 48 : 64;
+    const NU = gown ? 40 : 32, NV = gown ? 64 : 64;
     const y0 = 0.03, y1 = gown ? -(L1 + 0.035) : -(L1 + 0.25);
     const rad = new THREE.Vector3();
     const meta = [];
@@ -5484,12 +5536,12 @@ function reachSleeveGeometry(gown, L1, side = 1) {
         // armpit toward the elbow
         const out = Math.max(0, sx);
         const pd = -0.97 * sx + 0.24 * rad.z;
-        const pit = Math.pow(Math.max(0, pd), 1.4) * smooth(0.0, 0.06, t) * (1 - smooth(0.15, 0.4, t));
+        const pit = Math.pow(Math.max(0, pd + 0.2) / 1.2, 1.4) * smooth(0.0, 0.06, t) * (1 - smooth(0.15, 0.42, t));
         const drag = Math.pow(Math.abs(Math.sin(Math.atan2(rad.z * 0.97 + sx * 0.24, pd) * 3.5 - t * 40)), 0.6) - 0.6;
         return 0.044 + 0.006 * Math.pow(t, 1.6) + 0.002 * Math.sin(a * 6 + t * 3) * t
-          + 0.0042 * out * Math.sin(a * 5 * side + t * 7) * (0.3 + t)
-          + pit * 0.0075 * drag
-          + crook * (0.003 + 0.0095 * ridge) - 0.002 * Math.max(0, -rad.z) * smooth(0.6, 0.9, t);
+          + 0.0055 * out * foldProfile(a * 5 * side + t * 7) * (0.35 + t)
+          + pit * 0.0095 * drag
+          + crook * (0.003 + 0.012 * ridge) - 0.002 * Math.max(0, -rad.z) * smooth(0.6, 0.9, t);
       }
       // the upper sleeve full, narrowing a little at the elbow, flaring to the
       // cuff in broad soft folds (a loose sleeve's mouth, not a stovepipe's)
@@ -6336,7 +6388,14 @@ export function createCharacter(opts = {}) {
       // the sleeve: one length of cloth from the sleeve head to the cuff,
       // skinned to the shoulder, the upper arm and the forearm (bound once
       // the figure is built, below)
-      const sleeve = new THREE.SkinnedMesh(skinnedSleeveGeometry(s), wool);
+      // (the sleeve carries its folds' occlusion in vertex colours of its
+      // own, as the coat does; the cuff below has none)
+      const sleeve = new THREE.SkinnedMesh(skinnedSleeveGeometry(s), cached(matCache, 'sleeveVC-' + coatMat.uuid, () => {
+        const c = cloneMat(coatMat);
+        c.vertexColors = true;
+        c.name = coatMat.name + '-sleeve';
+        return c;
+      }));
       sleeve.frustumCulled = false;
       // the crook of the elbow gathers into folds as the arm bends
       sleeve.onBeforeRender = () => { sleeve.morphTargetInfluences[0] = Math.min(1, Math.max(0, -elbow.rotation.x / 1.5)); };
@@ -6427,14 +6486,14 @@ export function createCharacter(opts = {}) {
         // a few folds, unevenly spaced and of uneven depth, slanting round
         const ph = t * 100 + 5 * Math.sin(t * 31 + s) + 4.5 * across + 1.2 * across * across;
         const ridge = (Math.pow(Math.abs(Math.sin(ph)), 0.5) - 0.62) * (0.55 + 0.45 * Math.sin(ph * 0.5 + 1.3 + s));
-        const pit = Math.pow(Math.max(0, rad.dot(pitDir)), 1.4) * smooth(0.0, 0.04, t) * (1 - smooth(0.1, 0.28, t));
+        const pit = Math.pow(Math.max(0, rad.dot(pitDir) + 0.25) / 1.25, 1.4) * smooth(0.0, 0.04, t) * (1 - smooth(0.12, 0.32, t));
         const drag = Math.pow(Math.abs(Math.sin(Math.atan2(rad.dot(crookSide), rad.dot(pitDir)) * 3.5 - t * 70)), 0.6) - 0.6;
         const out = Math.max(0, rad.dot(outDir));
         return 0.048 - 0.006 * t
-          + 0.0024 * out * Math.sin(a * 5 + t * 9) * (0.3 + t)
-          + crook * (0.003 + 0.0095 * ridge)
+          + 0.0034 * out * foldProfile(a * 5 + t * 9) * (0.4 + t)
+          + crook * (0.003 + 0.012 * ridge)
           - 0.0022 * Math.max(0, -inner) * smooth(0.3, 0.48, t)
-          + pit * 0.0042 * drag;
+          + pit * 0.0058 * drag;
       }, tE + 0.02, 48, 130), cloth));
       // the gloved forearm, straight from the elbow to the wrist
       const at = curve.getPointAt(tE), dir = curve.getTangentAt(tE);
@@ -6462,7 +6521,7 @@ export function createCharacter(opts = {}) {
     // forearms emerging from the cloak, gloved hands folded at the waist
     for (const s of [-1, 1]) {
       const pts = [[s * 0.185, 1.3, 0.0], [s * 0.195, 1.13, 0.11], [s * 0.075, 1.035, 0.235]];
-      const sl = new THREE.Mesh(sleeveGeometry('fold' + s, pts, 0.05, 0.068), cloth);
+      const sl = new THREE.Mesh(foldedSleeveGeometry('fold' + s, pts, s), cloth);
       body.add(sl);
       if (A.drape) {
         // the wide sleeve's mouth: a rolled edge, and the dark inside of it
