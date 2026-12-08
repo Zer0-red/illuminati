@@ -6130,7 +6130,7 @@ export function reachingArms(ch, { white = true, gripping = false, gripSide = 0 
 // the lace, bunched in ridges in the crook of the elbow and drawn taut over
 // its point. A robe's: on down the forearm to the cuff, loose and flaring.
 function reachSleeveGeometry(gown, L1, side = 1) {
-  return geo('reachSleeve' + (gown ? 'G2' + side : 'R'), () => {
+  return geo('reachSleeve' + (gown ? 'G3' + side : 'R'), () => {
     const NU = gown ? 40 : 32, NV = gown ? 64 : 64;
     const y0 = 0.03, y1 = gown ? -(L1 + 0.035) : -(L1 + 0.25);
     const rad = new THREE.Vector3();
@@ -6149,8 +6149,11 @@ function reachSleeveGeometry(gown, L1, side = 1) {
         const pd = -0.97 * sx + 0.24 * rad.z;
         const pit = Math.pow(Math.max(0, pd + 0.2) / 1.2, 1.4) * smooth(0.0, 0.06, t) * (1 - smooth(0.15, 0.42, t));
         const drag = Math.pow(Math.abs(Math.sin(Math.atan2(rad.z * 0.97 + sx * 0.24, pd) * 3.5 - t * 40)), 0.6) - 0.6;
+        const wob = 0.5 * Math.sin(t * 23 + a * 1.3 + side) + 0.3 * Math.sin(t * 47 - a * 2.1 + 1.7);
+        const bunch = smooth(0.45, 0.68, t) * (1 - smooth(0.88, 0.97, t)) * (0.45 + 0.55 * Math.max(0, rad.z + 0.3) / 1.3);
         return 0.044 + 0.006 * Math.pow(t, 1.6) + 0.002 * Math.sin(a * 6 + t * 3) * t
-          + 0.0055 * out * foldProfile(a * 5 * side + t * 7) * (0.35 + t)
+          + 0.0065 * (0.25 + out) * foldProfile(a * 5 * side + t * 7 + 0.8 * wob) * (0.35 + t)
+          + 0.0036 * bunch * foldProfile((t - 0.6) * 95 + 2.6 * sx + 1.3 * wob) * (0.8 + 0.2 * wob)
           + pit * 0.0095 * drag
           + crook * (0.003 + 0.012 * ridge) - 0.002 * Math.max(0, -rad.z) * smooth(0.6, 0.9, t);
       }
@@ -7127,7 +7130,7 @@ export function createCharacter(opts = {}) {
       const crookSide = new THREE.Vector3().crossVectors(curve.getTangentAt(0.5), crookDir).normalize();
       const pitDir = new THREE.Vector3(-s, -0.1, 0.25).normalize();
       const outDir = new THREE.Vector3(s, 0, -0.2).normalize();
-      body.add(new THREE.Mesh(bentSleeveGeometry('gownSleeve3' + s, pts, (t, a, rad) => {
+      body.add(new THREE.Mesh(bentSleeveGeometry('gownSleeve4' + s, pts, (t, a, rad) => {
         const inner = rad.dot(crookDir), across = rad.dot(crookSide);
         const crook = Math.pow(Math.max(0, inner + 0.05) / 1.05, 1.6) * smooth(0.32, 0.47, t);
         // a few folds, unevenly spaced and of uneven depth, slanting round
@@ -7136,8 +7139,15 @@ export function createCharacter(opts = {}) {
         const pit = Math.pow(Math.max(0, rad.dot(pitDir) + 0.25) / 1.25, 1.4) * smooth(0.0, 0.04, t) * (1 - smooth(0.12, 0.32, t));
         const drag = Math.pow(Math.abs(Math.sin(Math.atan2(rad.dot(crookSide), rad.dot(pitDir)) * 3.5 - t * 70)), 0.6) - 0.6;
         const out = Math.max(0, rad.dot(outDir));
+        // (and the silk worked down the arm and bunched above the elbow in
+        // soft slanting ripples, all round but most in front: at a few
+        // millimetres the folds above were lost in the satin's sheen, and
+        // the sleeve read as a smooth tube)
+        const wob = 0.5 * Math.sin(t * 23 + a * 1.3 + s) + 0.3 * Math.sin(t * 47 - a * 2.1 + 1.7);
+        const bunch = smooth(0.2, 0.36, t) * (1 - smooth(0.44, 0.5, t)) * (0.45 + 0.55 * Math.max(0, inner + 0.3) / 1.3);
         return 0.048 - 0.006 * t
-          + 0.0034 * out * foldProfile(a * 5 + t * 9) * (0.4 + t)
+          + 0.0058 * (0.25 + out) * foldProfile(a * 5 + t * 9 + 0.8 * wob) * (0.4 + t)
+          + 0.0036 * bunch * foldProfile((t - 0.36) * 150 + 2.6 * across + 1.3 * wob) * (0.8 + 0.2 * wob)
           + crook * (0.003 + 0.012 * ridge)
           - 0.0022 * Math.max(0, -inner) * smooth(0.3, 0.48, t)
           + pit * 0.0058 * drag;
