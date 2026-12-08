@@ -2804,8 +2804,11 @@ function hoodDrape(p) {
 }
 
 function hoodGeometry(R = 0.15, peakAmt = 0.045, key = 'hood') {
-  const drape = key === 'hood';
-  return geo(drape ? 'hood-draped' : key, () => {
+  // (the robes' hoods and a bauta's silk zendale fall in draped folds, with
+  // a flat turned-back hem round the face; smooth, with a rolled rim, the
+  // zendale read as a diver's rubber hood)
+  const drape = key === 'hood' || key === 'zendale-draped';
+  return geo(key === 'hood' ? 'hood-draped' : key, () => {
     const col = drape ? hoodColumns(5) : (u) => u * Math.PI * 2;
     // Spherical coordinates around +z (the face). The opening is the rim t=0,
     // an ellipse, and the cloth runs back over the head to the nape.
@@ -7232,7 +7235,7 @@ export function createCharacter(opts = {}) {
       // (the ribbon of the masks' ties: a glossy satin pillow under two
       // squashed balls read as a black plastic toy)
       const silk = blackRibbon();
-      const bag = new THREE.Mesh(geo('hairBag2', () => {
+      const bag = new THREE.Mesh(geo('hairBag5', () => {
         // a square pillow of silk, drawn in at the top on its string where
         // the hair enters, the gathers running down into it and dying out
         const g = new THREE.SphereGeometry(1, 48, 28);
@@ -7246,10 +7249,15 @@ export function createCharacter(opts = {}) {
           const gk = smooth(-0.35, 0.85, y);
           const fl = Math.sin(x * 21 + 0.6 * Math.sin(x * 7)) * 0.5 + 0.5;
           const zz = z * (1 - 0.35 * Math.abs(y)) * (1 + 0.3 * gk * (fl - 0.45));
-          p.setXYZ(i, x * 0.037 * w * (1 - 0.06 * gk * fl), y * 0.036, zz * 0.013);
+          p.setXYZ(i, x * 0.043 * w * (1 - 0.06 * gk * fl), y * 0.04, zz * 0.014);
         }
         g.computeVertexNormals();
-        return g.translate(0, -0.098, -0.1);
+        // hung from its string under the bow and laid back over the coat's
+        // collar, as a bag lies on the shoulders (hung plumb it fell inside
+        // the standing collar, and only the bow showed above it)
+        g.translate(0, -0.04, 0);
+        g.rotateX(0.25);
+        return g.translate(0, -0.054, -0.126);
       }), silk);
       // (hung from the bow, free to swing: gait.js swings it)
       bagPivot = new THREE.Group();
@@ -7267,7 +7275,7 @@ export function createCharacter(opts = {}) {
         m.computeBoundingSphere();
         return m;
       }), silk);
-      bow.position.set(0, -0.049, -0.106);
+      bow.position.set(0, -0.05, -0.12);
       hang(bow);
     }
   }
@@ -7284,7 +7292,14 @@ export function createCharacter(opts = {}) {
     dress.add(inner);
   }
   if (veiled) {
-    const z = new THREE.Mesh(hoodGeometry(0.126, 0, 'zendale'), fabric(0x050405, 'satin'));
+    // (a soft black silk, not the satin of the gowns: draped in folds, a
+    // mirror-bright satin read as latex)
+    const zsilk = cached(matCache, 'zendaleSilk', () => {
+      const m = cloneMat(fabric(0x050405, 'satin'));
+      m.roughness = 0.46; m.anisotropy = 0.45; m.specularIntensity = 0.55; m.envMapIntensity = 0.35;
+      return m;
+    });
+    const z = new THREE.Mesh(hoodGeometry(0.126, 0, 'zendale-draped'), zsilk);
     z.position.set(0, 0.005, -0.004);
     dress.add(z);
   }
