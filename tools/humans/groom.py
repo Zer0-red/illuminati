@@ -604,6 +604,157 @@ def roll_end_wisps(skull, rolls, m, seed, n=6):
                 m.ribbon(pts, nrm, w, shade, alpha_tip=0.0, seed=rs.random(), alpha_root=0.25)
 
 
+def dome_radius(axis, R, tz):
+    """A lady's roll's radius along it, both ends rounded over into a dome
+    the hair is wound into (her front end is not left open)."""
+    sl = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(axis, axis=0), axis=1))])
+    Rb = R * (1 - 0.14 * smooth(0.45, 0.9, tz))
+    se = np.clip((sl[-1] - sl) / Rb, 0, 1)
+    # (the front dome a little flatter than a half ball: a pointed nose
+    # read as a cone)
+    sf = np.clip(sl / (0.75 * R), 0, 1)
+    r = Rb * np.sqrt(np.clip(1 - (1 - se) ** 2, 0, 1)) ** 0.8 * np.sqrt(np.clip(1 - (1 - sf) ** 2, 0, 1)) ** 0.7
+    return np.maximum(r, 0.02 * R)
+
+
+def roll_fuzz(skull, rolls, m, seed, n_side, n_end):
+    """Single loose hairs over the side rolls, drawn at a hair's weight with
+    the hairline's: along the roll's side, wound round it with the rest a
+    little proud of the surface, some lying close their whole length, some
+    with a free end springing off it; and over the open front end, from the
+    rim part way round the spiral toward the hole. (Smooth, a roll is a
+    paper tube from the side and a roll of tape from the end; broad loose
+    locks over it read as bark or staples. Real dressed hair is never that
+    clean: single hairs break its outline and cross its turns.) Their own
+    random stream, so the rest of the groom is as it was."""
+    rs = np.random.default_rng(seed)
+    tz = np.linspace(0, 1, 400)
+    for side in (-1, 1):
+        for ri, (e0, a0, a1, R) in enumerate(rolls):
+            axis, T, n0, b0, r = roll_axis(skull, side, e0, a0, a1, R, tz)
+            dome = getattr(skull, 'roll_ear', False)
+            if dome:
+                r = dome_radius(axis, R, tz)
+            sl = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(axis, axis=0), axis=1))])
+            at = lambda q, X: np.stack([np.interp(q, sl, X[:, c]) for c in range(3)], -1)
+            # the roll's own surface, as roll_tubes lays it (its lumps, and
+            # pressed a little flat against the head), to lie just over it
+            def surf(q, ang):
+                t = np.interp(q, sl, tz)
+                lump = 1 + 0.05 * np.sin(3 * ang + 11 * t + side) + 0.03 * np.sin(7 * ang - 5 * t)
+                flat = 1 - 0.18 * np.clip(-np.cos(ang), 0, 1)
+                return np.interp(q, sl, r) * lump * flat
+            for k in range(n_side):
+                M = 26
+                tt = np.linspace(0, 1, M)
+                q0 = sl[-1] * (0.1 + 0.78 * rs.random())
+                a0_ = (rs.random() * 2 - 1) * 1.9
+                # (wound with the rest, the odd one across them)
+                dirn = 1.0 if rs.random() < 0.82 else -1.0
+                span = dirn * (0.45 + 1.0 * rs.random()) * np.pi
+                ang = a0_ + span * tt
+                q = np.clip(q0 + 0.15 * R * np.abs(span) * tt + 0.003 * (rs.random() - 0.5) * np.sin(np.pi * tt), 0.08 * sl[-1], 0.93 * sl[-1])
+                # never down between the roll and the head
+                ok = np.cos(ang) > -0.45
+                if ok.sum() < 7:
+                    continue
+                first_ok = np.argmax(ok)
+                run = ok[first_ok:]
+                last = first_ok + (np.argmin(run) if not run.all() else len(run))
+                sel = slice(first_ok, last)
+                ang, q, tt = ang[sel], q[sel], tt[sel]
+                if len(ang) < 7:
+                    continue
+                u = np.linspace(0, 1, len(ang))
+                ca, sa = np.cos(ang)[:, None], np.sin(ang)[:, None]
+                N0, B0 = at(q, n0), at(q, b0)
+                ring = norm(ca * N0 + sa * B0)
+                if rs.random() < 0.45:
+                    # a free end, springing off the roll
+                    lift = R * (0.03 + 0.03 * rs.random()) + R * (0.12 + 0.3 * rs.random()) * u ** 2.2
+                else:
+                    # lying over it, a little slack in the middle
+                    lift = R * (0.03 + 0.03 * rs.random() + (0.04 + 0.08 * rs.random()) * np.sin(np.pi * u))
+                rad = surf(q, ang) * (1 + 0.0) + 0.04 * R + lift
+                pts = at(q, axis) + ring * rad[:, None]
+                w = (0.00022 + 0.0001 * rs.random()) * (1 - 0.5 * u)
+                under = np.clip(-np.cos(ang), 0, 1)
+                shade = (0.84 + 0.14 * rs.random()) * (0.92 - 0.4 * under)
+                v0 = 0.02 * rs.random() if rs.random() < 0.5 else 0.76 + 0.02 * rs.random()
+                m.ribbon(pts, ring, w, shade, alpha_tip=0.0, seed=rs.random(), vspan=(v0, v0 + 0.2), alpha_root=0.2)
+            if dome:
+                # over the rounded front end, winding in toward its dimple
+                drdl = np.gradient(r) / np.maximum(np.gradient(sl), 1e-9)
+                Rb = np.max(r)
+                for k in range(n_end):
+                    th0 = (k + rs.random()) / n_end * 2 * np.pi
+                    if np.cos(th0) < -0.5:
+                        continue
+                    M = 26
+                    u = np.linspace(0, 1, M)
+                    qa = 0.75 * R + 0.002 + 0.006 * rs.random()
+                    qb = 0.75 * R * (0.08 + 0.45 * rs.random())
+                    q = qa + (qb - qa) * u ** 0.8
+                    span = (0.5 + 1.1 * rs.random()) * np.pi
+                    ang = th0 + side * span * u
+                    ca, sa = np.cos(ang)[:, None], np.sin(ang)[:, None]
+                    ring = norm(ca * at(q, n0) + sa * at(q, b0))
+                    nb = norm(ring - at(q, T) * np.interp(q, sl, drdl)[:, None])
+                    lift = R * (0.035 + 0.03 * rs.random()) + (R * (0.05 + 0.15 * rs.random()) * u ** 2 if rs.random() < 0.4 else 0.0)
+                    pts = at(q, axis) + ring * surf(q, ang)[:, None] + nb * np.broadcast_to(lift, u.shape)[:, None]
+                    w = (0.00022 + 0.0001 * rs.random()) * (1 - 0.5 * u)
+                    rbq = np.clip(np.interp(q, sl, r) / Rb, 0, 1)
+                    under = np.clip(-np.cos(ang), 0, 1)
+                    shade = (0.82 + 0.12 * rs.random()) * (0.8 + 0.2 * np.clip(rbq / 0.8, 0, 1)) * (0.92 - 0.4 * under)
+                    v0 = 0.02 * rs.random() if rs.random() < 0.5 else 0.76 + 0.02 * rs.random()
+                    m.ribbon(pts, nb, w, shade, alpha_tip=0.0, seed=rs.random(), vspan=(v0, v0 + 0.2), alpha_root=0.2)
+                continue
+            # over the open front end
+            i = int(round(0.07 * (len(tz) - 1)))
+            c, t, u_, v_ = axis[i], T[i], n0[i], b0[i]
+            RHO = 0.22 * R
+            for k in range(n_end):
+                th0 = (k + rs.random()) / n_end * 2 * np.pi
+                if np.cos(th0) < -0.6:
+                    continue
+                span = (0.4 + 0.9 * rs.random()) * np.pi
+                rho1 = 0.25 + 0.45 * rs.random()
+                lift = 0.0003 + 0.0006 * rs.random()
+                A, B, C = 5, 6, 18
+                pts, nrm = [], []
+                for j in range(A):
+                    qq = j / A
+                    th = th0 - side * 0.3 * (1 - qq)
+                    ring = np.cos(th) * u_ + np.sin(th) * v_
+                    fl = 1 - 0.18 * max(0.0, -np.cos(th))
+                    pts.append(c + t * (RHO + 0.007 * (1 - qq)) + ring * (R * fl * 1.04 + lift * (0.5 + 0.5 * qq)))
+                    nrm.append(ring)
+                for j in range(B):
+                    ph = (j + 0.5) / B * np.pi / 2
+                    ring = np.cos(th0) * u_ + np.sin(th0) * v_
+                    fl = 1 - 0.18 * max(0.0, -np.cos(th0))
+                    nr = ring * np.cos(ph) - t * np.sin(ph)
+                    pts.append(c + t * (RHO - RHO * np.sin(ph)) + ring * ((R * 1.04 - RHO) * fl + RHO * np.cos(ph)) + nr * lift)
+                    nrm.append(nr)
+                for j in range(C):
+                    qq = (j + 1) / C
+                    th = th0 + side * span * qq
+                    ring = np.cos(th) * u_ + np.sin(th) * v_
+                    fl = 1 - 0.18 * max(0.0, -np.cos(th))
+                    rho = 1 + (rho1 - 1) * qq ** 0.8
+                    # (the free end lifting off the face as it goes in)
+                    pts.append(c + ring * (R - RHO) * fl * rho - t * (lift + 0.0012 * qq ** 2 * rs.random()))
+                    nrm.append(-t)
+                pts, nrm = np.array(pts), np.array(nrm)
+                Mn = len(pts)
+                uu = np.linspace(0, 1, Mn)
+                w = (0.00022 + 0.0001 * rs.random()) * (1 - 0.5 * uu)
+                rr = np.concatenate([np.ones(A + B), 1 + (rho1 - 1) * (np.arange(1, C + 1) / C) ** 0.8])
+                shade = (0.8 + 0.12 * rs.random()) * (0.62 + 0.38 * np.clip((rr - 0.15) / 0.85, 0, 1) ** 1.3)
+                v0 = 0.02 * rs.random() if rs.random() < 0.5 else 0.76 + 0.02 * rs.random()
+                m.ribbon(pts, nrm, w, shade, alpha_tip=0.0, seed=rs.random(), vspan=(v0, v0 + 0.2), alpha_root=0.2)
+
+
 def roll_axes(skull, rolls):
     """The side rolls' axes and radii, both sides, for the shade they cast."""
     tz = np.linspace(0, 1, 64)
@@ -684,6 +835,14 @@ def roll_tubes(skull, C, rolls):
             # into the roll's side: cut square, it read as a sawn tube)
             RHO = 0.22 * R
             r = np.where(tz < 0.07, HOLE * R + (R - RHO - HOLE * R) * np.clip(tz / 0.07, 0, 1) ** 0.45, r)
+            # A lady's small curls are closed at the front as behind, rounded
+            # over, the hair wound into the end in a soft spiral that sinks
+            # to a shallow dimple. (Open, on her small pale curls the turns
+            # of the end and the dark hole in the middle read as the end of
+            # a roll of tape or paper, however they were shaded.)
+            dome = getattr(skull, 'roll_ear', False)
+            if dome:
+                r = dome_radius(axis, R, tz)
             ca, sa = np.cos(ang)[:, None, None], np.sin(ang)[:, None, None]
             ring = ca * n0[None] + sa * b0[None]                                   # (NA,NZ,3)
             sl = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(axis, axis=0), axis=1))])
@@ -695,6 +854,14 @@ def roll_tubes(skull, C, rolls):
             rb = np.clip(r / Rb, 0, 1)[None, :]
             spb = np.abs(np.sin(np.pi * (2.6 * rb + 0.12 * np.sin(3 * ang[:, None] + side) - side * ang[:, None] / (2 * np.pi)))) ** 0.6
             pit = backw * np.exp(-((rb / 0.2) ** 2))
+            if dome:
+                frontw = (1 - smooth(0.7 * Rb, 0.95 * Rb, sl))[None, :]
+                # (fewer, softer turns than behind, wandering: the front is
+                # the end that is looked at)
+                spf = np.abs(np.sin(np.pi * (2.2 * rb + 0.15 * np.sin(2 * ang[:, None] + 1.3 * side) + side * ang[:, None] / (2 * np.pi)))) ** 0.6
+                pitf = frontw * np.exp(-((rb / 0.16) ** 2))
+            else:
+                frontw, spf, pitf = np.zeros((1, NZ)), 1.0, 0.0
             # pressed a little flat against the head, and not quite even
             lump = 1 + 0.05 * np.sin(3 * ang[:, None] + 11 * tz[None, :] + side) + 0.03 * np.sin(7 * ang[:, None] - 5 * tz[None, :])
             flat = 1 - 0.18 * np.clip(-np.cos(ang), 0, 1)[:, None]
@@ -716,6 +883,8 @@ def roll_tubes(skull, C, rolls):
             # the open front end: the hair spiralling in, three turns from
             # the rim down to the hole, a groove between each
             endw = 1 - smooth(0.05, 0.075, tz)[None, :]
+            if dome:
+                endw = np.zeros_like(endw)
             rn = np.clip((r - HOLE * R) / (R - RHO - HOLE * R), 0, 1)[None, :]
             # (the turns not quite even: a hand-wound curl's spiral wanders,
             # its grooves deeper in one place than another)
@@ -739,6 +908,8 @@ def roll_tubes(skull, C, rolls):
             phi = np.clip(d / RHO, 0, np.pi / 2)
             fil_r = np.where(d < LF, RHO * (1 - np.sin(phi)), 0.0) * (tz >= 0.07)
             fil_a = np.where(d < LF, RHO * (1 - np.cos(phi)) - d, (RHO - LF) * (1 - smooth(LF, LF + 4 * RHO, d))) * (tz >= 0.07)
+            if dome:
+                fil_r, fil_a = np.zeros_like(fil_r), np.zeros_like(fil_a)
             rr = (r - fil_r)[None, :] * lump_e * flat * (1 + (1 - endw) * (1 - backw) * 0.035 * full * (band - 0.62))
             P = axis[None] + ring * rr[..., None] + T[None] * fil_a[None, :, None]
             # the end face brought back nearly flat, level with the outer
@@ -746,12 +917,14 @@ def roll_tubes(skull, C, rolls):
             # (left as the radius came, the inner turns stood out in a cone,
             # a roll of tape telescoped)
             fl = np.clip(sl_rim - sl, 0, None)[None, :] * 0.85 + endw * R * 0.1 * (1 - rn) ** 2
+            if dome:
+                fl = np.zeros_like(fl)
             # (the spiral's grooves sunk into the end, each turn rounded)
             P = P + T[None] * (fl + endw * 0.0008 * gd * (1 - sp))[..., None]
             # (and into the back end, along its dome; the dimple in its middle)
             drb = np.gradient(r) / np.maximum(np.linalg.norm(np.gradient(axis, axis=0), axis=-1), 1e-6)
             Nb = norm(ring - T[None] * drb[None, :, None])
-            P = P - Nb * (backw * 0.0013 * (1 - spb) + 0.1 * R * pit)[..., None]
+            P = P - Nb * (backw * 0.0013 * (1 - spb) + 0.1 * R * pit + frontw * 0.0009 * (1 - spf) * smooth(0.15, 0.45, rb) + 0.025 * R * pitf)[..., None]
             # normals from the surface itself, round the seam where the first
             # and last columns meet
             def wrapd(X):
@@ -782,12 +955,19 @@ def roll_tubes(skull, C, rolls):
             # a bright lip round the hole read as rings on a target)
             groove = (1 - endw) * (1 - 0.16 * full * (1 - band)) + endw * (0.8 + 0.2 * sp ** (1.0 / gd))
             groove = groove * (1 - backw) + backw * (0.68 + 0.32 * spb) * (1 - 0.3 * pit)
+            groove = groove * (1 - frontw) + frontw * (1 - (0.2 * (1 - spf)) * smooth(0.15, 0.45, rb)) * (1 - 0.15 * pitf)
             # (over the end, by how far out from the hole: by tz, most of the
             # end lay at its darkest and lightened only in a band at the rim,
             # a dark ring inside a light one)
             face = (0.6 + 0.4 * rn ** 1.3) * endw + (1 - endw) * (0.6 + 0.4 * smooth(0.0, 0.08, tz))[None, :]
+            if dome:
+                # (the dome a shade darker toward its middle, the hair wound
+                # tighter into it)
+                face = np.broadcast_to((0.8 + 0.2 * np.clip(rb / 0.8, 0, 1) ** 0.7), (NA, NZ))
             shade = (0.92 - 0.42 * under) * face * (1 - 0.25 * smooth(0.75, 1.0, tz))[None, :] * groove
             ms.grid(P, Nn, UV, shade, np.ones((NA, NZ)), T=Tw)
+            if dome:
+                continue
             # the hole: from the lip of the front end down into the roll, its
             # walls the innermost turns of hair, darkening as they go in, and
             # closed at the bottom
@@ -1088,6 +1268,7 @@ def groom(key):
     # the ribbon's)
     fuzz = first + len(m.I)
     hairline_fuzz(skull, key, flow, lift, m, rs, 2400 if female else 1800)
+    roll_fuzz(skull, ROLLS, m, 91, 70 if female else 60, 22 if female else 18)
 
     sheet.append(m)
     # the rolls' shade on the hair under them, and on the skin (the ear,
