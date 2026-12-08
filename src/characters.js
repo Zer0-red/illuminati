@@ -5021,10 +5021,14 @@ function wigMaterial(H, color, tex = H.lock, fuzz = false) {
   const even = dressed ? (tex === H.lock ? 0.4 : 0.72) : 0;
   return cached(matCache, 'wig-' + color + (tex === H.lock ? '' : '-shell') + (fuzz ? '-fuzz' : '') + (dressed ? '-f' : ''), () => {
     const c = new THREE.Color(color);
+    // (powder fills the gaps between a lady's hairs: at full relief her
+    // powdered pouf was ruled with dark lines between the strands, a straw
+    // broom rather than dressed hair; pomaded dark hair keeps more of it)
+    const flatten = dressed ? 1 - 0.6 * c.getHSL({}).l : 1;
     const mat = new THREE.MeshPhysicalMaterial({
       // (the hair textures are mid-grey: lift dark hair, less so powdered)
       color: c.clone().multiplyScalar(1.7 - 0.7 * c.getHSL({}).l), map: tex, vertexColors: true,
-      alphaTest: 0.45, alphaToCoverage: true, bumpMap: tex, bumpScale: (tex === H.lock ? 0.8 : 0.4) * (1 - 0.8 * even),
+      alphaTest: 0.45, alphaToCoverage: true, bumpMap: tex, bumpScale: (tex === H.lock ? 0.8 : 0.4) * (1 - 0.8 * even) * flatten,
       side: THREE.DoubleSide, roughness: 0.7, specularIntensity: 0.12,
       // (the soft edge-light in the hair's own colour: greyed toward white, it
       // frosted dark hair at every grazing edge)
