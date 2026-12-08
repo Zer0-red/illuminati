@@ -422,7 +422,7 @@ def roll_axis(skull, side, e0, a0, a1, R, tz):
     return axis, T, n0, b0, r
 
 
-def roll_locks(skull, rolls, m, rs):
+def roll_locks(skull, rolls, m, rs, n=16):
     """Locks wound round the side rolls, lying a little loose over them so
     that the roll is not a smooth tube: each turns once or so round it,
     creeping along it as it goes."""
@@ -430,7 +430,9 @@ def roll_locks(skull, rolls, m, rs):
     for side in (-1, 1):
         for (e0, a0, a1, R) in rolls:
             axis, T, n0, b0, r = roll_axis(skull, side, e0, a0, a1, R, tz)
-            for k in range(46):
+            # (a few, narrow and close: forty-odd broad ones, each its own
+            # shade, stacked the roll into strips like a bandage)
+            for k in range(n):
                 M = 30
                 tt = np.linspace(0, 1, M)
                 z0 = 0.12 + 0.72 * rs.random()
@@ -441,14 +443,14 @@ def roll_locks(skull, rolls, m, rs):
                 ca, sa = np.cos(ang)[:, None], np.sin(ang)[:, None]
                 rad = ca * n0[idx] + sa * b0[idx]
                 # never down between the roll and the head
-                lift = r[idx] * (1.04 + 0.04 * rs.random() + 0.035 * np.sin(np.pi * tt))
+                lift = r[idx] * (1.015 + 0.02 * rs.random() + 0.025 * np.sin(np.pi * tt))
                 pts = axis[idx] + rad * lift[:, None]
                 keep = np.cos(ang) > -0.55
                 if keep.sum() < 8:
                     continue
                 pts, rad, tk = pts[keep], rad[keep], tt[keep]
-                w = (0.0045 + 0.004 * rs.random()) * (0.6 + 0.4 * np.sin(np.pi * np.linspace(0, 1, len(pts))))
-                shade = (0.8 + 0.2 * rs.random()) * (0.75 + 0.25 * np.clip(np.sum(rad * n0[idx[keep]], -1), 0, 1))
+                w = (0.002 + 0.002 * rs.random()) * (0.6 + 0.4 * np.sin(np.pi * np.linspace(0, 1, len(pts))))
+                shade = (0.88 + 0.12 * rs.random()) * (0.75 + 0.25 * np.clip(np.sum(rad * n0[idx[keep]], -1), 0, 1))
                 m.ribbon(pts, rad, w, np.full(len(pts), shade), alpha_tip=0.1, seed=rs.random(), alpha_root=0.3)
 
 
@@ -480,7 +482,10 @@ def roll_tubes(skull, C, rolls):
             # the roll is open down its middle, the hairs spiralling into a
             # shadowed hole (closed, it reads as a sawn log)
             HOLE = 0.28
-            r = np.where(tz < 0.07, R * (HOLE + (1 - HOLE) * np.clip(tz / 0.07, 0, 1) ** 0.45), r)
+            # (the rim rounded over, a quarter round of RHO from the end face
+            # into the roll's side: cut square, it read as a sawn tube)
+            RHO = 0.22 * R
+            r = np.where(tz < 0.07, HOLE * R + (R - RHO - HOLE * R) * np.clip(tz / 0.07, 0, 1) ** 0.45, r)
             ca, sa = np.cos(ang)[:, None, None], np.sin(ang)[:, None, None]
             ring = ca * n0[None] + sa * b0[None]                                   # (NA,NZ,3)
             sl = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(axis, axis=0), axis=1))])
@@ -513,7 +518,7 @@ def roll_tubes(skull, C, rolls):
             # the open front end: the hair spiralling in, three turns from
             # the rim down to the hole, a groove between each
             endw = 1 - smooth(0.05, 0.075, tz)[None, :]
-            rn = np.clip((r / R - HOLE) / (1 - HOLE), 0, 1)[None, :]
+            rn = np.clip((r - HOLE * R) / (R - RHO - HOLE * R), 0, 1)[None, :]
             # (the turns not quite even: a hand-wound curl's spiral wanders,
             # its grooves deeper in one place than another)
             # (low lobes only: three- and five-fold wobbles drew the turns
@@ -524,13 +529,22 @@ def roll_tubes(skull, C, rolls):
             # (the end's outline round: the lumps along the roll, carried out
             # over its end, cut its rim into facets)
             lump_e = 1 + (lump - 1) * (1 - 0.8 * endw)
-            rr = r[None, :] * lump_e * flat * (1 + (1 - endw) * (1 - backw) * 0.035 * full * (band - 0.62))
-            P = axis[None] + ring * rr[..., None]
+            # the rim: the rows just behind the end face carried round a
+            # quarter circle of RHO, by length along it (the radius rising
+            # from the face's to the roll's, the rows drawn forward to the
+            # face), then eased back to their own places along the roll
+            sl_rim = np.interp(0.07, tz, sl)
+            d = np.clip(sl - sl_rim, 0, None)
+            LF = RHO * np.pi / 2
+            phi = np.clip(d / RHO, 0, np.pi / 2)
+            fil_r = np.where(d < LF, RHO * (1 - np.sin(phi)), 0.0) * (tz >= 0.07)
+            fil_a = np.where(d < LF, RHO * (1 - np.cos(phi)) - d, (RHO - LF) * (1 - smooth(LF, LF + 4 * RHO, d))) * (tz >= 0.07)
+            rr = (r - fil_r)[None, :] * lump_e * flat * (1 + (1 - endw) * (1 - backw) * 0.035 * full * (band - 0.62))
+            P = axis[None] + ring * rr[..., None] + T[None] * fil_a[None, :, None]
             # the end face brought back nearly flat, level with the outer
             # turn, the innermost turns sinking a little toward the hollow
             # (left as the radius came, the inner turns stood out in a cone,
             # a roll of tape telescoped)
-            sl_rim = np.interp(0.07, tz, sl)
             fl = np.clip(sl_rim - sl, 0, None)[None, :] * 0.85 + endw * R * 0.1 * (1 - rn) ** 2
             # (the spiral's grooves sunk into the end, each turn rounded)
             P = P + T[None] * (fl + endw * 0.0014 * gd * (1 - sp))[..., None]
@@ -554,8 +568,12 @@ def roll_tubes(skull, C, rolls):
             Nn = norm(Nn + 0.25 * N0)
             # the hairs run round the roll, wound a little along it
             Tw = norm(-sa * n0[None] + ca * b0[None] + 0.15 * T[None])
+            # (across the hairs, the texture laid along their helix, a tile
+            # to each turn of the wind, its clumps a millimetre or so: laid
+            # square to the roll a tile to 3 cm, its clumps stacked into
+            # rings, a ribbed hose)
             UV = np.stack([np.broadcast_to(ang[:, None] / (2 * np.pi) + sl[None, :] / 0.05, (NA, NZ)),
-                           np.broadcast_to(sl[None, :] / 0.03, (NA, NZ))], -1)
+                           sl[None, :] / BW - ang[:, None] / (2 * np.pi)], -1)
             # in shadow where it lies against the head and down its underside,
             # in the grooves, and deep in the spiral of its front end
             under = np.clip(-np.cos(ang), 0, 1)[:, None]
@@ -814,7 +832,9 @@ def groom(key):
         # (the rope in the combed surface's texture, its loose locks in m)
         sheet.append(chignon(skull, G, m, rs))
     first = len(sheet.I)
-    roll_locks(skull, ROLLS, m, rs)
+    # (more over a lady's: her dressed hair is evened out, and with few the
+    # rolls were smooth white pipes)
+    roll_locks(skull, ROLLS, m, rs, 26 if female else 16)
     sheet_locks(skull, key, flow, lift, m, rs, 200 if female else 260, 30 if female else 30, under)
     # (the fine hairs last, their own group: drawn at a hair's weight, not
     # the ribbon's)
