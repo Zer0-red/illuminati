@@ -6228,6 +6228,8 @@ function normaliseForMerge(g, colors) {
   return out;
 }
 
+const CHOKER_Y = globalThis.__chokerY ?? 1.506;
+
 // What is worn close round the throat (a lady's velvet choker, its cameo)
 // takes the neck's own skin weights, the body's, the head's and the jaw's
 // from the nearest points of the sculpted skin under it: held to the
@@ -6574,16 +6576,26 @@ export function createCharacter(opts = {}) {
     }), fabric(0x050405, 'velvet'));
     choker.position.set(0, 1.53, 0);
     if (H) {
-      // round the sculpted throat, a little above its base
-      const ring = neckRing(H, 1.485);
+      // round the sculpted throat, a little above its base (where the neck
+      // is still a column: lower, its ring took in the slope of the
+      // shoulders, and the ribbon stood out from the neck either side like
+      // a collar stud's bar)
+      const ring = neckRing(H, CHOKER_Y);
       // a flat velvet ribbon, a centimetre and a half deep, lying on the
       // skin: its section a thin rounded slab
-      choker.geometry = geo('chokerH2', () => {
+      // (square to the neck, which leans forward: lower at the throat than
+      // at the nape, from the girth at each height; level, it sat on the
+      // neck like a ring on a post)
+      const TILT = 0.0045;
+      const lo = neckRing(H, CHOKER_Y - TILT), hi = neckRing(H, CHOKER_Y + TILT);
+      choker.geometry = geo('chokerH3', () => {
         const pts = [];
         for (let k = 0; k < ring.n; k++) {
           const a = (k / ring.n) * Math.PI * 2;
-          const r = ring.r[k] + 0.0008;
-          pts.push(new THREE.Vector3(ring.cx + Math.sin(a) * r, 0, ring.cz + Math.cos(a) * r));
+          const w = 0.5 - 0.5 * Math.cos(a);
+          const cx = lo.cx + (hi.cx - lo.cx) * w, cz = lo.cz + (hi.cz - lo.cz) * w;
+          const r = lo.r[k] + (hi.r[k] - lo.r[k]) * w + 0.0008;
+          pts.push(new THREE.Vector3(cx + Math.sin(a) * r, -TILT * Math.cos(a), cz + Math.cos(a) * r));
         }
         const curve = new THREE.CatmullRomCurve3(pts, true);
         const g = gridSurface((u, v) => {
@@ -6596,15 +6608,15 @@ export function createCharacter(opts = {}) {
         }, 144, 16, { uvScale: [10, 1] });
         return g;
       });
-      choker.position.set(0, 1.485, 0);
+      choker.position.set(0, CHOKER_Y, 0);
     }
     body.add(choker);
     if (H) neckWorn.push(choker);
     const cameo = cameoBrooch(m.gold);
     cameo.position.set(0, 1.518, 0.052);
     if (H) {
-      const ring = neckRing(H, 1.485);
-      cameo.position.set(ring.cx, 1.485, ring.cz + ring.r[0] + 0.0045);
+      const ring = neckRing(H, CHOKER_Y - 0.0045);
+      cameo.position.set(ring.cx, CHOKER_Y - 0.0045, ring.cz + ring.r[0] + 0.0045);
       neckWorn.push(cameo);
     }
     body.add(cameo);
