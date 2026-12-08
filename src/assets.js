@@ -177,8 +177,10 @@ function legsAsset(buf) {
   g.setAttribute('uv', new THREE.BufferAttribute(take(Float32Array, nv * 2), 2));
   g.setAttribute('skinIndex', new THREE.BufferAttribute(take(Uint8Array, nv * 4), 4));
   g.setAttribute('skinWeight', new THREE.BufferAttribute(take(Float32Array, nv * 4), 4));
-  g.setIndex(new THREE.BufferAttribute(take(Uint32Array, head.indices), 1));
+  const I = take(Uint32Array, head.indices);
+  g.setIndex(new THREE.BufferAttribute(I, 1));
   head.ranges.forEach((r, i) => g.addGroup(r.start, r.count, i));
+  shoeLast(g.attributes.position, I, head.ranges);
   // the breeches were cut over the bare body; under a waistcoat and a coat
   // whose fronts lie close over the belly they are drawn in, so that their
   // waistband does not show through the coat as a belt
@@ -192,6 +194,57 @@ function legsAsset(buf) {
   g.computeTangents();
   g.computeBoundingSphere();
   return { geometry: g, parts: head.ranges.map((r) => r.name), joints: head.joints, buckles: head.buckles };
+}
+
+// The shoes were made on a last taken from the body's foot, which is slender
+// across the ball (some 5 cm) and wide only at the ankle bones: the shoe
+// narrowed from the buckle to a point, a blade or a wedge seen from the
+// third-person camera. A gentleman's shoe of the 1760s keeps its width, a
+// third of its length, from the ball nearly to the end, where the toe is
+// rounded off square. Each section in front of the buckle (the upper and the
+// sole alike, so the welt stays round it) is widened about the foot's own
+// line to that plan; behind it, and at the buckle's seat, nothing moves.
+function shoeLast(P, I, ranges) {
+  const inShoe = new Uint8Array(P.count);
+  for (const r of ranges) if (r.name === 'shoe' || r.name === 'sole') for (let k = r.start; k < r.start + r.count; k++) inShoe[I[k]] = 1;
+  const Z0 = -0.08, DZ = 0.01, NB = 32;
+  for (const side of [1, -1]) {
+    const lo = new Float32Array(NB).fill(1e9), hi = new Float32Array(NB).fill(-1e9);
+    let zmax = -1e9;
+    for (let i = 0; i < P.count; i++) {
+      if (!inShoe[i] || P.getX(i) * side <= 0) continue;
+      const x = P.getX(i) * side, z = P.getZ(i), b = Math.min(NB - 1, Math.max(0, Math.round((z - Z0) / DZ)));
+      lo[b] = Math.min(lo[b], x); hi[b] = Math.max(hi[b], x); zmax = Math.max(zmax, z);
+    }
+    // each section's width and middle (a bin the rings missed takes its
+    // neighbour's), smoothed along the foot
+    let w = [], c = [];
+    for (let b = 0, lw = 0, lc = 0; b < NB; b++) {
+      if (hi[b] > lo[b]) { lw = hi[b] - lo[b]; lc = (hi[b] + lo[b]) / 2; }
+      w.push(lw); c.push(lc);
+    }
+    for (let p = 0; p < 2; p++) {
+      const sm = (a) => a.map((v, b) => (a[Math.max(0, b - 1)] + 2 * v + a[Math.min(NB - 1, b + 1)]) / 4);
+      c = sm(c); w = sm(w);
+    }
+    const at = (a, z) => { const f = Math.min(NB - 1.001, Math.max(0, (z - Z0) / DZ)), b = Math.floor(f); return a[b] + (a[b + 1] - a[b]) * (f - b); };
+    const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    for (let i = 0; i < P.count; i++) {
+      if (!inShoe[i] || P.getX(i) * side <= 0) continue;
+      const z = P.getZ(i);
+      const s = ss(0.065, 0.105, z);
+      if (s <= 0) continue;
+      // the plan: 7.7 cm across the ball, a little less toward the toe,
+      // rounded off over the last 4 cm
+      const zt = zmax - 0.04;
+      const round = z > zt ? Math.sqrt(Math.max(0, 1 - ((z - zt) / 0.046) ** 2)) : 1;
+      const want = (0.077 - 0.004 * ss(0.08, 0.16, z)) * round;
+      const cw = Math.max(at(w, z), 1e-3);
+      const k = 1 + (Math.max(1, want / cw) - 1) * s;
+      const cx = at(c, z);
+      P.setX(i, side * (cx + (P.getX(i) * side - cx) * k));
+    }
+  }
 }
 
 function handPoses(buf) {

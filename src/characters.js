@@ -1978,7 +1978,7 @@ function footGeometry() {
 
 // The skinned legs' materials, by part: silk stockings, the breeches and
 // their knee bands in the coat's wool, shoes of polished black calf on a
-// sole and stacked heel of brown leather.
+// sole of brown leather and a stacked heel dyed red.
 function legMaterials(breeches, m, J) {
   return cached(matCache, 'legs', () => {
     const knit = silkKnit();
@@ -2053,13 +2053,17 @@ function legMaterials(breeches, m, J) {
       normalMap: leather.normalMap ? rep(leather.normalMap, 2) : null,
       normalScale: new THREE.Vector2(0.35, 0.35),
       roughness: 0.42,
-      // blacked and boned to a shine
-      clearcoat: 0.7,
-      clearcoatRoughness: 0.22,
-      envMapIntensity: 0.9,
+      // blacked and boned to a shine, but a soft one: leather, not a mirror
+      // (at a hard clearcoat each shoe flashed one long white streak, and
+      // read as patent or lacquered wood)
+      clearcoat: 0.45,
+      clearcoatRoughness: 0.34,
+      envMapIntensity: 0.8,
     });
     const sole = new THREE.MeshStandardMaterial({ color: 0x4a2f20, roughness: 0.75, envMapIntensity: 0.4 });
-    return { stocking, breeches, band: breeches, shoe: calf, sole, heel: sole };
+    // the heels dyed red, the court's mark of a man of birth (talons rouges)
+    const heel = new THREE.MeshStandardMaterial({ color: 0x3e0806, roughness: 0.55, envMapIntensity: 0.4 });
+    return { stocking, breeches, band: breeches, shoe: calf, sole, heel };
   });
 }
 
