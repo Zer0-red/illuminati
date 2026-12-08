@@ -1361,40 +1361,55 @@ function gownGeometry(seed) {
       } }));
     }
     // the petticoat seen through the opening, with three gathered flounces:
-    // each is sewn on flat along its top and stands out to its hem, under
-    // which the petticoat steps back in shadow
+    // each is sewn on flat along its top, springs out over the first
+    // centimetre or two and then hangs straight in fine, deep gathers, set
+    // unevenly by hand, to a hem that dips under each crest; under the hem a
+    // dark gap where the petticoat steps back (a flounce that swelled out to
+    // its hem read as a stack of cushions)
     const FLOUNCES = [[0.035, 0.13], [0.29, 0.12], [0.53, 0.11]];
+    const flounce = (t, y, fy, h) => {
+      const q = (y - fy) / h; // 0 at the flounce's hem, 1 where it is sewn on
+      const ph = t * 126 + fy * 31 + 0.9 * Math.sin(t * 23 + fy * 7) + 0.5 * Math.sin(t * 53 + fy * 3);
+      // round crests, narrow valleys
+      const prof = Math.pow(0.5 + 0.5 * Math.sin(ph), 0.6);
+      return { q, prof, qh: q + 0.05 * prof };
+    };
+    const petT = (u, y) => { const w = robeOpening(y) + PETTICOAT_EDGE * 0.85; return -w + u * 2 * w; };
     const pet = gridSurface((u, v) => {
       const y = v * 1.0;
       const open = robeOpening(y);
-      const w = open + PETTICOAT_EDGE * 0.85;
-      const t = -w + u * 2 * w;
+      const t = petT(u, y);
       const p = gownPoint(t, y, seed, true);
       const r = Math.hypot(p.x, p.z);
       // the flounces run under the edges of the robe
       const under = 1 - smooth(open - 0.1, open - 0.015, Math.abs(t));
       let off = -0.006 * r;
       for (const [fy, h] of FLOUNCES) {
-        const q = (y - fy) / h; // 0 at the flounce's hem, 1 where it is sewn on
-        if (q < -0.15 || q > 1) continue;
-        const stand = q >= 0 ? Math.pow(1 - q, 0.75) : Math.max(0, 1 + q / 0.1);
-        const gather = 1 + 0.4 * Math.sin(p.x * 140 + fy * 31) * (1 - Math.max(0, q));
-        off += 0.034 * stand * gather * under;
+        const { q, prof, qh } = flounce(t, y, fy, h);
+        if (qh < -0.04 || q > 1) continue;
+        const hang = qh >= 0 ? smooth(1.0, 0.8, q) : Math.max(0, 1 + qh / 0.035);
+        // the gathers open out toward the hem
+        const open2 = 0.3 + 0.7 * (1 - Math.max(0, q));
+        off += (0.024 + 0.008 * (1 - Math.max(0, q)) + 0.016 * (prof - 0.5) * open2) * hang * under;
       }
       const k = 1 + off / r;
       return new THREE.Vector3(p.x * k, y + (v < 0.02 ? 0.012 : 0), p.z * k);
-    }, 48, 150, {
+    }, 112, 150, {
       uvFn: (u, v, p) => [p.x * 2.6, p.y * 2.6],
       // the shadow under each flounce's hem, in the valleys of its gathers,
       // under the edges of the robe and along the floor
       shade: (u, v, p) => {
         const y = v, open = robeOpening(y);
-        const t = -(open + PETTICOAT_EDGE * 0.85) + u * 2 * (open + PETTICOAT_EDGE * 0.85);
+        const t = petT(u, y);
         let a = (0.6 + 0.4 * smooth(0.0, 0.2, y)) * (1 - 0.45 * smooth(open - 0.1, open, Math.abs(t)));
         for (const [fy, h] of FLOUNCES) {
-          const q = (y - fy) / h;
-          if (q < 0 && q > -0.6) a *= 1 - 0.55 * Math.pow(1 + q / 0.6, 2);
-          if (q >= 0 && q <= 1) a *= (0.86 + 0.14 * (0.5 + 0.5 * Math.sin(p.x * 140 + fy * 31))) * (1 - 0.15 * smooth(0.7, 1, q));
+          const { q, prof, qh } = flounce(t, y, fy, h);
+          if (qh < 0 && qh > -0.6) a *= 1 - 0.62 * Math.pow(1 + qh / 0.6, 2);
+          if (qh >= 0 && q <= 1) {
+            const deep = 1 - Math.max(0, q);
+            // (and a fine line of shadow under the gathered heading)
+            a *= (1 - (0.12 + 0.3 * deep) * (1 - prof)) * (1 - 0.22 * smooth(0.86, 0.97, q) * smooth(1.0, 0.985, q));
+          }
         }
         return a;
       },
