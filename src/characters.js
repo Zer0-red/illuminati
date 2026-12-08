@@ -871,6 +871,50 @@ function gownFit(H) {
   return g;
 }
 
+// The man's sculpted shoulders drawn in to lie inside a sleeved coat,
+// whose armholes are cut high into the shoulder points (the sculpt runs out
+// over the top of the shoulders, which the coat's full width had hidden).
+function coatFit(H) {
+  if (H.coatFit) return H.coatFit;
+  const Y0 = 1.34, DY = 0.005, NY = 33, NA = 360, N = 1440;
+  const R = new Float32Array(NY * NA);
+  for (let j = 0; j < NY; j++) {
+    const y = Y0 + j * DY, row = [];
+    for (let i = 0; i < N; i++) {
+      const [x, z] = coatPoint((i / N) * Math.PI * 2, y, true);
+      row.push([((Math.atan2(x, z) / (Math.PI * 2)) * NA + NA) % NA, Math.hypot(x, z)]);
+    }
+    row.sort((a, b) => a[0] - b[0]);
+    for (let k = 0, m = 0; k < NA; k++) {
+      while (m < row.length - 1 && row[m + 1][0] <= k) m++;
+      const a = row[m], b = row[Math.min(m + 1, row.length - 1)];
+      R[j * NA + k] = b[0] > a[0] ? a[1] + (b[1] - a[1]) * Math.min(1, Math.max(0, (k - a[0]) / (b[0] - a[0]))) : a[1];
+    }
+  }
+  const g = H.geometry.clone();
+  const pos = g.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    if (y > Y0 + (NY - 1) * DY) continue;
+    const r = Math.hypot(x, z);
+    if (r < 1e-5) continue;
+    const fa = ((Math.atan2(x, z) / (Math.PI * 2)) * NA + NA) % NA, a0 = Math.floor(fa) % NA, a1 = (a0 + 1) % NA, ta = fa - Math.floor(fa);
+    const fj = Math.min(NY - 1.001, Math.max(0, (y - Y0) / DY)), j0 = Math.floor(fj), tj = fj - j0;
+    const at = (j, a) => R[j * NA + a];
+    const rb = (at(j0, a0) * (1 - ta) + at(j0, a1) * ta) * (1 - tj) + (at(j0 + 1, a0) * (1 - ta) + at(j0 + 1, a1) * ta) * tj;
+    // (a little inside the cloth, its folds and seams sunk a few mm)
+    const lim = rb - 0.009;
+    if (r <= lim - 0.004) continue;
+    // eased in over the last few millimetres, not cut flat
+    const over = r - (lim - 0.004);
+    const nr = lim - 0.004 + 0.004 * Math.tanh(over / 0.004);
+    pos.setXYZ(i, (x * nr) / r, y, (z * nr) / r);
+  }
+  g.computeBoundingSphere();
+  H.coatFit = g;
+  return g;
+}
+
 // What a low neckline bares, which the sculpt left smooth as a shop
 // dummy's: the collarbones running out from the throat to the points of
 // the shoulders, rising a little and bowed, their heads either side of the
@@ -1408,7 +1452,14 @@ export function coatPoint(theta, y, armed = false) {
   const e = 2 / (2 + sq * 1.4);
   const s = Math.sin(theta), c = Math.cos(theta);
   let x = Math.sign(s) * Math.pow(Math.abs(s), e) * a;
-  if (armed) x -= Math.sign(s) * COAT_ARMHOLE * smooth(1.0, 1.2, y) * (1 - smooth(1.36, 1.47, y)) * Math.abs(s) ** 3;
+  if (armed) {
+    x -= Math.sign(s) * COAT_ARMHOLE * smooth(1.0, 1.2, y) * (1 - smooth(1.36, 1.47, y)) * Math.abs(s) ** 3;
+    // the armhole cut high and deep at the shoulder point, so that the
+    // slope of the shoulder runs straight on into the sleeve head set in
+    // it (cut square, the coat stood as a wall three centimetres above the
+    // sleeve, and the sleeve hung against its side like a tube)
+    x -= Math.sign(s) * 0.02 * smooth(1.36, 1.42, y) * (1 - smooth(1.45, 1.5, y)) * Math.abs(s) ** 4;
+  }
   return [x, Math.sign(c) * Math.pow(Math.abs(c), e) * b, s, c];
 }
 
@@ -2076,7 +2127,9 @@ function skinnedSleeveGeometry(side) {
     // (no higher than the shoulder itself, and its crown leaning in toward
     // the neck, so the line of the shoulder runs on down over it: standing
     // up as a dome it was a lady's puffed sleeve)
-    const HEAD = 0.05;
+    // (its crown just under the coat's shoulder, in the armhole: the coat's
+    // slope runs on over it and down round the shoulder point)
+    const HEAD = 0.058, LEAN = 0.024;
     const YE = -0.26;
     // the cloth's distance from the arm down its length
     const R = (y) => {
@@ -2104,7 +2157,7 @@ function skinnedSleeveGeometry(side) {
         // (a little fuller than an ellipsoid: a rounded shoulder, not a
         // bullet's nose)
         const sp = Math.pow(Math.sin(phi), 0.85);
-        p = new THREE.Vector3(sx * r0 * sp - side * 0.032 * Math.cos(phi), HEAD * Math.cos(phi), sz * r0 * sp * (1 - 0.1 * Math.cos(phi)) + 0.004 * Math.cos(phi));
+        p = new THREE.Vector3(sx * r0 * sp - side * LEAN * Math.cos(phi), HEAD * Math.cos(phi), sz * r0 * sp * (1 - 0.1 * Math.cos(phi)) + 0.004 * Math.cos(phi));
         y = p.y;
         rad = radial.clone();
       } else {
@@ -6628,7 +6681,7 @@ export function createCharacter(opts = {}) {
     jaw = new THREE.Object3D();
     jaw.position.fromArray(JAW_PIVOT);
     head.add(jaw);
-    let hg = o.build === 'gown' ? gownFit(H) : H.geometry;
+    let hg = o.build === 'gown' ? gownFit(H) : o.arms && o.build === 'coat' ? coatFit(H) : H.geometry;
     if (o.age) hg = agedFace(H, hg, o.age);
     human = new THREE.SkinnedMesh(hg, humanSkin(H, o.skin, hooded || veiled ? null : o.hair, hooded, o.age || 0));
     human.castShadow = true;
