@@ -237,6 +237,7 @@ export class Gait {
     // ---- coat skirts: pushed by the knees, trailing in a run, swinging out in a turn
     const sw = ch.sway;
     if (sw) {
+      fitThighs(ch);
       const left = ch.legs[0].position.x < 0 ? 0 : 1;
       sw.legs.value.x = this.feet[left].z * 0.6;
       sw.legs.value.y = this.feet[1 - left].z * 0.6;
@@ -281,7 +282,11 @@ export class Gait {
       // figure in an A, a mannequin's arms)
       const rest = 1 - w;
       arm.rotation.x = swing - cr * 0.42 + rest * (Math.sin(t * 1.35 + i) * 0.015 - 0.05) + (ka > 0 ? 0.05 : 0.06) * ka;
-      arm.rotation.z = side * (0.16 - rest * 0.055 * (1 - cr) + run * 0.08 + cr * 0.1 + w * mw * cap('armA', qa, g, 1));
+      // (and swinging back, it is carried out round the skirt's flare: the
+      // capture, taken in breeches, draws the arm in to the hip as it goes
+      // back, which sank the gloved hand into a coat's flared skirt)
+      const clear = w * (1 - run) * Math.max(0, swing) * (globalThis.__armClear ?? 0.45);
+      arm.rotation.z = side * (0.16 - rest * 0.055 * (1 - cr) + run * 0.08 + cr * 0.1 + w * mw * cap('armA', qa, g, 1) + clear);
       arm.position.y = this.armBase[i].y + (1 - w) * breath * 0.0035;
       const elbow = arm.userData.elbow;
       const elP = 0.18 + rest * 0.12 * (1 - cr) + w * (0.12 + Math.max(0, -swing) * 0.6) + run * 1.25 + cr * 0.7;
@@ -371,4 +376,29 @@ export class Gait {
     knee.rotation.x = Math.PI - inner;
     ankle.rotation.x = pitch - this.ch.body.rotation.x - leg.rotation.x - knee.rotation.x;
   }
+}
+
+// The thighs for the skirt to ride over (characters.js swayMaterial): for
+// each leg a capsule from the seat, behind and a little above the hip's
+// pivot, to the back of the knee, in the body's frame, as posed and as it
+// stands at rest. (Only a coat's
+// skirt hangs close enough over the seat to need it.)
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _m = new THREE.Matrix4();
+export function fitThighs(ch) {
+  const th = ch.sway && ch.sway.thighs;
+  if (!th || ch.opts.build !== 'coat') return;
+  const [back, rH, rK, up] = globalThis.__thigh || [0.06, 0.13, 0.085, 0.05];
+  ch.legs.forEach((leg, i) => {
+    const knee = leg.userData.knee;
+    if (!knee) return;
+    leg.updateMatrix();
+    for (const rest of [0, 1]) {
+      // (at rest: hung straight from the hip)
+      const M = rest ? _m.makeTranslation(leg.position) : leg.matrix;
+      _a.set(0, up, -back).applyMatrix4(M);
+      _b.copy(knee.position).add(_t.set(0, 0.02, -0.01)).applyMatrix4(M);
+      th.value[4 * rest + 2 * i].set(_a.x, _a.y, _a.z, rH);
+      th.value[4 * rest + 2 * i + 1].set(_b.x, _b.y, _b.z, rK);
+    }
+  });
 }

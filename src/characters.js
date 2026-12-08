@@ -1175,8 +1175,13 @@ function throatRing(H, y, n, cz) {
 // where the jabot falls from it; a few soft folds run round it, and its
 // edges roll over. (Without it a strip of bare, lit neck stood between the
 // wig and the coat collar, the brightest thing on the figure from behind.)
-function stockGeometry(H) {
-  return geo('stock-' + H.key, () => {
+// With `ribbon`, the solitaire over it instead: the black silk ribbon that
+// ran from the bag's bow round the stock, at its top edge behind (beside
+// the bag, the white of the stock showed as two bright flecks either side
+// of it from the camera behind the player) and down over its middle in
+// front, where it was tied.
+function stockGeometry(H, ribbon = false) {
+  return geo((ribbon ? 'solitaire-' : 'stock-') + H.key, () => {
     const n = 64, cz = 0.03;
     const ys = [];
     for (let y = 1.496; y <= 1.584; y += 0.008) ys.push(y);
@@ -1191,6 +1196,23 @@ function stockGeometry(H) {
     const lo = (a) => 1.502 - 0.006 * (0.5 + 0.5 * Math.cos(a));
     const hi = (a) => 1.574 - 0.034 * Math.pow(0.5 + 0.5 * Math.cos(a), 1.6);
     const fold = (a, v) => Math.sin(v * Math.PI * 4.2 + 0.7 * Math.sin(a * 2 + 0.4) + 0.3 * Math.sin(a * 5));
+    if (ribbon) {
+      const W = 0.024;
+      return gridSurface((u, v) => {
+        const a = u * Math.PI * 2;
+        const back = 0.5 - 0.5 * Math.cos(a);
+        // its top edge just under the stock's rolled top behind, falling to
+        // the middle of the stock in front
+        const top = hi(a) - 0.004 - (1 - back) * 0.016;
+        const y = top - W * (1 - v) * (0.85 + 0.15 * back);
+        const vs = (y - lo(a)) / (hi(a) - lo(a));
+        const edge = Math.pow(Math.abs(vs - 0.5) * 2, 6);
+        // lying on the stock's folds, the silk's own edges turned a little
+        // in to it
+        const r = radius(y, a) + 0.0032 + 0.0012 * fold(a, vs) + 0.0016 * edge + 0.0011 - 0.0006 * Math.pow(Math.abs(v - 0.5) * 2, 4);
+        return new THREE.Vector3(Math.sin(a) * r, y, cz + Math.cos(a) * r);
+      }, 128, 6, { uvFn: (u, v) => [u * 6, v] });
+    }
     return gridSurface((u, v) => {
       const a = u * Math.PI * 2;
       const y = lo(a) + (hi(a) - lo(a)) * v;
@@ -1593,10 +1615,14 @@ function coatDisp(d, y) {
   let dr = skirt * 0.018 * fo * (1 - inPleat);
   const pl = coatPleats(ad, y);
   dr += pl.r;
-  // seams pull a shallow crease into the cloth
+  // seams pull a shallow crease into the cloth: the centre back's runs
+  // down a column of the mesh; the side-back seams, which cross its
+  // columns on the slant, are drawn only in the shading (coatSeams), as a
+  // crease of a cell's width laid over the grid was cut into a staircase
+  // of dark notches, a quilted line from each armhole to the waist
   const seamW = 0.0045;
   const back = y > COAT_VENT - 0.01 ? Math.exp(-(((d * 0.15) / seamW) ** 2)) : 0;
-  const side = y > 0.97 && y < 1.4 ? Math.exp(-((((ad - sideSeam(y)) * 0.18) / seamW) ** 2)) : 0;
+  const side = globalThis.__meshSideSeam && y > 0.97 && y < 1.4 ? Math.exp(-((((ad - sideSeam(y)) * 0.18) / seamW) ** 2)) : 0;
   dr -= 0.0018 * (back + side);
   // the vent's edges turn in a little
   const ventEdge = y < COAT_VENT ? smooth(0.09, 0.0, ad) : 0;
@@ -1767,11 +1793,13 @@ function coatSeams(mat, vest = null) {
   mat.onBeforeCompile = (sh, r) => {
     prev(sh, r);
     sh.uniforms.uVest = { value: vest ? vest.clone() : new THREE.Color(0) };
+    sh.uniforms.uWrinkleScreen = { value: globalThis.__wrinkleScreen ? 1 : 0 };
     sh.vertexShader = 'varying vec2 vCoatUv;\nvarying vec3 vCoatP;\nvarying vec3 vCoatN;\n' + sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n  vCoatUv = uv;\n  vCoatP = position;\n  vCoatN = normal;');
     sh.fragmentShader = `varying vec2 vCoatUv;
       varying vec3 vCoatP;
       varying vec3 vCoatN;
       uniform vec3 uVest;
+      uniform float uWrinkleScreen;
       float gVestIn = 0.0, gVestSilk = 0.0, gDust = 0.0;
       ${VEST_WORK}
       // slope of the seam's relief across it (s, metres from its line)
@@ -1844,15 +1872,29 @@ function coatSeams(mat, vest = null) {
         vec2 tilt = vec2(k1, 0.0) + gr2 * k2;
         normal = normalize(normal - tbn * vec3(tilt, 0.0));
         diffuseColor.rgb *= 1.0 - 0.45 * max(g1 * on1, g2 * on2);
-        // the fine wrinkles, bent into the normal from the height's change
-        // across the pixel
-        float wCav;
-        float wH = coatWrinkles(d * R, yy, wCav);
-        vec2 wdH = vec2(dFdx(wH), dFdy(wH));
+        // the fine wrinkles, bent into the normal by the height's slope over
+        // the cloth, round and up, taken across a couple of millimetres of
+        // it (from the height's change across the pixel, as the screen
+        // reckons it, the slope held one value over each block of four
+        // pixels, and every slanting crease came out as a staircase of
+        // little squares from across the room)
+        float wCav, wC2;
+        float wx = d * R;
+        float wH = coatWrinkles(wx, yy, wCav);
         vec3 wsp = -vViewPosition, wsX = dFdx(wsp), wsY = dFdy(wsp);
-        vec3 wR1 = cross(wsY, normal), wR2 = cross(normal, wsX);
-        float wdet = dot(wsX, wR1) * faceDirection;
-        normal = normalize(abs(wdet) * normal - sign(wdet) * (wdH.x * wR1 + wdH.y * wR2));
+        if (uWrinkleScreen > 0.5) {
+          vec2 wdH = vec2(dFdx(wH), dFdy(wH));
+          vec3 wR1 = cross(wsY, normal), wR2 = cross(normal, wsX);
+          float wdet = dot(wsX, wR1) * faceDirection;
+          normal = normalize(abs(wdet) * normal - sign(wdet) * (wdH.x * wR1 + wdH.y * wR2));
+        } else {
+          // (wider where the pixel covers more cloth, so what is finer
+          // than a pixel averages away rather than glittering)
+          float wE = clamp(0.5 * length(fwidth(vec2(wx, yy))), 0.0015, 0.012);
+          float gx = (coatWrinkles(wx + wE, yy, wC2) - coatWrinkles(wx - wE, yy, wC2)) / (2.0 * wE);
+          float gy = (coatWrinkles(wx, yy + wE, wC2) - coatWrinkles(wx, yy - wE, wC2)) / (2.0 * wE);
+          normal = normalize(normal - normalize(tbn[0]) * gx - normalize(tbn[1]) * gy);
+        }
         diffuseColor.rgb *= 1.0 - 0.3 * min(wCav, 1.0);
         // no broadcloth is one even colour: the dye and the fulling vary over
         // spans of a hand or two, and the tops of the shoulders, where the
@@ -5895,6 +5937,7 @@ function gloveHandMaterial(glove) {
 // simulation of it did (vat, vatInfo: cloth.js), and is kept out of a dance
 // partner standing in front (lag.w: the furthest the hem may reach).
 const NO_ARMS = { value: new THREE.Vector3(0, 0, 0) };
+const NO_THIGHS = { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) };
 const NO_MIX = { value: 0 };
 const NO_VAT = { get value() { return noCloth(); } };
 let blankVat;
@@ -5915,7 +5958,7 @@ function swayMaterial(base, u, band = null) {
   const uBand = { value: band ? new THREE.Vector3(...band) : new THREE.Vector3(0, 0, -1) };
   m.onBeforeCompile = (sh, r) => {
     hook.call(base, sh, r);
-    Object.assign(sh.uniforms, { uLag: u.lag, uLegs: u.legs, uRipple: u.ripple, uHip: u.hip, uDyn: u.dyn, uVat: u.vat, uVatInfo: u.vatInfo, uVatRun: u.vatRun || NO_VAT, uVatMix: u.vatMix || NO_MIX, uBand, uArms: u.arms || NO_ARMS });
+    Object.assign(sh.uniforms, { uLag: u.lag, uLegs: u.legs, uRipple: u.ripple, uHip: u.hip, uDyn: u.dyn, uVat: u.vat, uVatInfo: u.vatInfo, uVatRun: u.vatRun || NO_VAT, uVatMix: u.vatMix || NO_MIX, uBand, uArms: u.arms || NO_ARMS, uThigh: u.thighs || NO_THIGHS });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
         uniform vec4 uLag;
@@ -5927,6 +5970,21 @@ function swayMaterial(base, u, band = null) {
         // the arms' swing (radians, + back), the +x arm's and the other's, and
         // z the depth of the folds they pull in a coat's body (0: none)
         uniform vec3 uArms;
+        // the thighs, as tapered capsules in the body's frame, the hip end
+        // then the knee end of each (xyz, w its radius; w = 0: none), set
+        // by the gait (fitThighs): as posed, then as they stand at rest
+        uniform vec4 uThigh[8];
+        // how far a thigh presses into the cloth at p, and which way
+        float thighPress(vec3 p, vec4 A, vec4 B, out vec3 dir) {
+          vec3 ab = B.xyz - A.xyz;
+          float t = clamp(dot(p - A.xyz, ab) / dot(ab, ab), 0.0, 1.0);
+          vec3 dv = p - (A.xyz + ab * t);
+          float dl = max(length(dv), 1e-4);
+          dir = dv / dl;
+          float x = mix(A.w, B.w, t) - dl;
+          const float K = 0.02;
+          return x >= K ? x : x > -K ? (x + K) * (x + K) / (4.0 * K) : 0.0;
+        }
         vec3 foldN;
         float foldH;
         // As an arm goes back, the cloth of the back crowds into its armhole
@@ -6023,6 +6081,8 @@ function swayMaterial(base, u, band = null) {
         transformed += clothD + foldN * foldH;
         {
           bool skirt = uBand.z < 0.0;
+          // (the thighs press on the skirt from just under the waist)
+          float w0 = skirt ? 1.0 - smoothstep(uHip - 0.01, uHip + 0.05, position.y) : 0.0;
           float w = skirt ? smoothstep(uHip, 0.0, transformed.y) : smoothstep(uBand.x, uBand.y, transformed.y);
           w *= skirt ? w : w * uBand.z;
           // the momentum of the cloth (cloth.js): the hem twisted about the
@@ -6059,6 +6119,22 @@ function swayMaterial(base, u, band = null) {
             transformed.x += wb * a * 0.016 * sin(ph - 0.6);
             transformed.y += wb * wb * a * 0.011 * cos(2.0 * ph);
             transformed.xz += radial * wb * a * 0.007 * (0.5 + 0.5 * cos(2.0 * ph - 1.2));
+          }
+          // the thighs bear the skirt out where they press against it: a leg
+          // drawn back carries the cloth behind it out over the seat and the
+          // back of the thigh, rather than through it (without, the dark
+          // breeches broke through the coat's skirt at every stride), the
+          // contact eased in over a couple of centimetres so the cloth
+          // rounds over it instead of creasing at its edge
+          // (only by as much more than the leg standing straight presses
+          // into the coat as it was cut, so the coat at rest is as made)
+          if (skirt && uThigh[0].w > 0.0) {
+            for (int L = 0; L < 2; L++) {
+              vec3 dir, dir0;
+              float now = thighPress(transformed, uThigh[2 * L], uThigh[2 * L + 1], dir);
+              float rest = thighPress(position, uThigh[4 + 2 * L], uThigh[5 + 2 * L], dir0);
+              transformed += dir * max(0.0, now - rest) * w0;
+            }
           }
           if (uLag.w > 0.0 && transformed.z > uLag.w) {
             float k = smoothstep(0.0, 0.25, w);
@@ -6917,6 +6993,12 @@ export function createCharacter(opts = {}) {
       stock.castShadow = true;
       body.add(stock);
       neckWorn.push(stock);
+      // (the bag wig's solitaire, with the bag)
+      if (o.headwear !== 'hood' && o.headwear !== 'bun' && !globalThis.__noSolitaire) {
+        const sol = new THREE.Mesh(stockGeometry(H, true), blackRibbon());
+        body.add(sol);
+        neckWorn.push(sol);
+      }
     }
     // waistcoat glimpsed between the coat skirts, brass buttons, lace jabot
     const vest = new THREE.Mesh(geo('vest', () => {
@@ -7325,7 +7407,25 @@ export function createCharacter(opts = {}) {
     }
     if (LJ) {
       const mats = legMaterials(breeches, m, LJ);
-      legMesh = new THREE.SkinnedMesh(A.legs.geometry, A.legs.parts.map((p) => mats[p] || breeches));
+      // (the seat of the breeches, always under the coat's skirts, drawn in
+      // a little: skinned whole to the thigh, it swung up and back with a
+      // leg drawn behind into the coat's close-cut waist, where the skirt
+      // cannot be pushed out of its way, and broke through it)
+      const hipY = dims.thigh + dims.shin + dims.ankle;
+      const legGeo = globalThis.__fullSeat ? A.legs.geometry : geo('legsSeat', () => {
+        const g = A.legs.geometry.clone();
+        const p = g.attributes.position;
+        const k = globalThis.__seatK ?? 0.4;
+        for (let i = 0; i < p.count; i++) {
+          const z = p.getZ(i);
+          if (z >= 0) continue;
+          const f = k * smooth(hipY - 0.16, hipY - 0.02, p.getY(i));
+          p.setZ(i, z * (1 - f));
+        }
+        g.computeBoundingSphere();
+        return g;
+      });
+      legMesh = new THREE.SkinnedMesh(legGeo, A.legs.parts.map((p) => mats[p] || breeches));
       legMesh.frustumCulled = false;
       body.add(legMesh);
       // a gilt buckle on each shoe, over the instep, and a smaller one on the
@@ -7818,6 +7918,9 @@ export function createCharacter(opts = {}) {
     hip: { value: o.build === 'coat' ? 1.0 : o.build === 'gown' ? 1.02 : 1.15 },
     // a sleeved coat's body creased by the arms' swing (gait.js)
     arms: { value: new THREE.Vector3(0, 0, o.arms && o.build === 'coat' ? 0.007 : 0) },
+    // the thighs the skirt rides over (gait.js fitThighs; none until set:
+    // radius 0, not a Vector4's default w of 1)
+    thighs: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) },
   };
   const swayMat = swayMaterial(garment, sway);
   // a draped cloak's deep folds turn over as it swings: its cloth has two sides
