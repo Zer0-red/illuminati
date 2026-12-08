@@ -4556,6 +4556,21 @@ function wigMaterial(H, color, tex = H.lock, fuzz = false) {
         '#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n  vStrand = normalMatrix * strand;');
       shader.fragmentShader = 'varying vec3 vStrand;\nuniform float uWigShine;\nuniform float uWigEven;\nuniform float uWigR;\nuniform float uWigEnv;\nuniform float uWigVar;\nuniform vec3 uWigKey;\nuniform vec4 uWigTune;\nuniform vec4 uWigTune2;\n' + shader.fragmentShader
         .replace('#include <lights_physical_pars_fragment>', WIG_LIGHT)
+        // the groom's shade (deep among the locks, in the partings, down
+        // the hollow of a curl) shuts out the room's reflection and the
+        // sheen as well as the light: unoccluded, every hollow of a
+        // powdered head glowed with a pale pink sheen
+        .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+        #ifdef USE_COLOR_ALPHA
+        {
+          float wigSO = smoothstep( 0.05, 0.75, vColor.r );
+          reflectedLight.indirectSpecular *= wigSO;
+          #ifdef USE_SHEEN
+            sheenSpecularDirect *= wigSO;
+            sheenSpecularIndirect *= wigSO;
+          #endif
+        }
+        #endif`)
         .replace('#include <map_fragment>', `#include <map_fragment>
   gLock = sampledDiffuseColor.r;
   diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.6 ) / max( sampledDiffuseColor.rgb, vec3( 0.05 ) ), uWigEven );

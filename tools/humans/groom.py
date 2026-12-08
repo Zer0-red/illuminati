@@ -470,7 +470,7 @@ def roll_tubes(skull, C, rolls):
     ms = Mesh()
     for side in (-1, 1):
         for (e0, a0, a1, R) in rolls:
-            NA, NZ = 40, 130
+            NA, NZ = 64, 130
             ang = np.linspace(0, 2 * np.pi, NA)
             # (closer together at the ends, the open spiral at the front and
             # the rounded end behind)
@@ -514,11 +514,26 @@ def roll_tubes(skull, C, rolls):
             # the rim down to the hole, a groove between each
             endw = 1 - smooth(0.05, 0.075, tz)[None, :]
             rn = np.clip((r / R - HOLE) / (1 - HOLE), 0, 1)[None, :]
-            sp = np.abs(np.sin(np.pi * (2.6 * rn + 0.12 * np.sin(3 * ang[:, None] + side) + side * ang[:, None] / (2 * np.pi)))) ** 0.6
-            rr = r[None, :] * lump * flat * (1 + (1 - endw) * (1 - backw) * 0.035 * full * (band - 0.62))
+            # (the turns not quite even: a hand-wound curl's spiral wanders,
+            # its grooves deeper in one place than another)
+            # (low lobes only: three- and five-fold wobbles drew the turns
+            # as polygons, a nut rather than a curl)
+            sph = 3.0 * rn + 0.1 * np.sin(ang[:, None] + side) + 0.06 * np.sin(2 * ang[:, None] + 2.0 * side) + side * ang[:, None] / (2 * np.pi)
+            sp = np.abs(np.sin(np.pi * sph)) ** 0.6
+            gd = 0.75 + 0.25 * np.sin(2 * ang[:, None] + 1.0 + side)
+            # (the end's outline round: the lumps along the roll, carried out
+            # over its end, cut its rim into facets)
+            lump_e = 1 + (lump - 1) * (1 - 0.8 * endw)
+            rr = r[None, :] * lump_e * flat * (1 + (1 - endw) * (1 - backw) * 0.035 * full * (band - 0.62))
             P = axis[None] + ring * rr[..., None]
-            # (the spiral's grooves sunk a little into the end)
-            P = P + T[None] * (endw * 0.0006 * (1 - sp))[..., None]
+            # the end face brought back nearly flat, level with the outer
+            # turn, the innermost turns sinking a little toward the hollow
+            # (left as the radius came, the inner turns stood out in a cone,
+            # a roll of tape telescoped)
+            sl_rim = np.interp(0.07, tz, sl)
+            fl = np.clip(sl_rim - sl, 0, None)[None, :] * 0.85 + endw * R * 0.1 * (1 - rn) ** 2
+            # (the spiral's grooves sunk into the end, each turn rounded)
+            P = P + T[None] * (fl + endw * 0.0014 * gd * (1 - sp))[..., None]
             # (and into the back end, along its dome; the dimple in its middle)
             drb = np.gradient(r) / np.maximum(np.linalg.norm(np.gradient(axis, axis=0), axis=-1), 1e-6)
             Nb = norm(ring - T[None] * drb[None, :, None])
@@ -544,7 +559,7 @@ def roll_tubes(skull, C, rolls):
             # in shadow where it lies against the head and down its underside,
             # in the grooves, and deep in the spiral of its front end
             under = np.clip(-np.cos(ang), 0, 1)[:, None]
-            groove = (1 - endw) * (1 - 0.16 * full * (1 - band)) + endw * (0.75 + 0.25 * sp)
+            groove = (1 - endw) * (1 - 0.16 * full * (1 - band)) + endw * (0.58 + 0.42 * sp ** (1.0 / gd)) * (0.7 + 0.3 * rn)
             groove = groove * (1 - backw) + backw * (0.68 + 0.32 * spb) * (1 - 0.3 * pit)
             shade = (0.92 - 0.42 * under) * (0.55 + 0.45 * smooth(0.0, 0.08, tz))[None, :] * (1 - 0.25 * smooth(0.75, 1.0, tz))[None, :] * groove
             ms.grid(P, Nn, UV, shade, np.ones((NA, NZ)), T=Tw)
@@ -556,12 +571,13 @@ def roll_tubes(skull, C, rolls):
             rh = R * HOLE * np.clip((1.5 - dd) / 0.35, 0, 1) ** 0.5
             # (the hole wanders off the axis a little, as a hand-rolled curl's does)
             off = (n0[0] * 0.08 + b0[0] * 0.06 * side) * R
-            Ph = axis[0][None, None] + T[0][None, None] * (dd * R)[None, :, None] + ring[:, :1] * rh[None, :, None] + off * smooth(0.0, 1.5, dd)[None, :, None]
+            lip = sl_rim * 0.85 + R * 0.1
+            Ph = axis[0][None, None] + T[0][None, None] * (lip + dd * R)[None, :, None] + ring[:, :1] * rh[None, :, None] + off * smooth(0.0, 1.5, dd)[None, :, None]
             Nh = np.broadcast_to(-ring[:, :1], Ph.shape).copy()
             Twh = np.broadcast_to(Tw[:, :1], Ph.shape)
             # (the spiral: the hairs creep round as they go in)
             UVh = np.stack([ang[:, None] / (2 * np.pi) + dd[None, :] * 0.35, np.broadcast_to(-dd[None, :] * R / 0.03, (NA, K))], -1)
-            shh = np.broadcast_to((0.06 + 0.5 * (1 - smooth(0.0, 1.0, dd)) ** 1.5)[None, :], (NA, K))
+            shh = np.broadcast_to((0.05 + 0.36 * (1 - smooth(0.0, 1.0, dd)) ** 1.5)[None, :], (NA, K))
             ms.grid(Ph, Nh, UVh, shh, np.ones((NA, K)), T=Twh)
     return ms
 
