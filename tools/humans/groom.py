@@ -462,6 +462,65 @@ def roll_locks(skull, rolls, m, rs, n=16):
                 m.ribbon(pts, rad, w, np.full(len(pts), shade), alpha_tip=0.1, seed=rs.random(), alpha_root=0.3)
 
 
+def roll_end_wisps(skull, rolls, m, seed, n=6):
+    """A few locks at each roll's open front end, come loose from its outer
+    turn: out of the hair along its side, over the rounded rim and part way
+    round the spiral toward the hole, lying a little proud of the turns
+    under them. (Without them the end is a perfect spiral, every turn
+    concentric, and reads as a roll of tape or a target.) Their own random
+    stream, so the rest of the groom is as it was."""
+    rs = np.random.default_rng(seed)
+    tz = np.linspace(0, 1, 400)
+    for side in (-1, 1):
+        for (e0, a0, a1, R) in rolls:
+            axis, T, n0, b0, r = roll_axis(skull, side, e0, a0, a1, R, tz)
+            i = int(round(0.07 * (len(tz) - 1)))
+            c, t, u, v = axis[i], T[i], n0[i], b0[i]
+            RHO = 0.22 * R
+            for k in range(n):
+                th0 = (k + 0.3 + 0.5 * rs.random()) / n * 2 * np.pi
+                span = (0.7 + 0.8 * rs.random()) * np.pi
+                rho1 = 0.3 + 0.35 * rs.random()
+                lift = 0.00035 + 0.0005 * rs.random()
+                A, B, C = 6, 6, 20
+                pts, nrm = [], []
+                # along the roll's side, coming out of its hair
+                for j in range(A):
+                    q = j / A
+                    th = th0 - side * 0.25 * (1 - q)
+                    ring = np.cos(th) * u + np.sin(th) * v
+                    fl = 1 - 0.18 * max(0.0, -np.cos(th))
+                    pts.append(c + t * (RHO + 0.006 * (1 - q)) + ring * (R * fl + lift * q))
+                    nrm.append(ring)
+                # over the rim, a quarter round
+                for j in range(B):
+                    ph = (j + 0.5) / B * np.pi / 2
+                    ring = np.cos(th0) * u + np.sin(th0) * v
+                    fl = 1 - 0.18 * max(0.0, -np.cos(th0))
+                    nr = ring * np.cos(ph) - t * np.sin(ph)
+                    pts.append(c + t * (RHO - RHO * np.sin(ph)) + ring * ((R - RHO) * fl + RHO * np.cos(ph)) + nr * lift)
+                    nrm.append(nr)
+                # round the end, winding in toward the hole
+                for j in range(C):
+                    q = (j + 1) / C
+                    th = th0 + side * span * q
+                    ring = np.cos(th) * u + np.sin(th) * v
+                    fl = 1 - 0.18 * max(0.0, -np.cos(th))
+                    rho = 1 + (rho1 - 1) * q ** 0.8
+                    pts.append(c + ring * (R - RHO) * fl * rho - t * lift * (1 - 0.6 * q))
+                    nrm.append(-t)
+                pts, nrm = np.array(pts), np.array(nrm)
+                M = len(pts)
+                tt = np.linspace(0, 1, M)
+                w = (0.0008 + 0.0007 * rs.random()) * (0.5 + 0.5 * np.sin(np.pi * np.clip(tt * 1.15, 0, 1)) ** 0.6)
+                # (of a tone with the turns they lie on, darkening as they go
+                # in: pale, they were flecks of paper on the end)
+                rr = np.concatenate([np.ones(A + B), 1 + (rho1 - 1) * (np.arange(1, C + 1) / C) ** 0.8])
+                lo = np.array([1 - 0.42 / 0.92 * max(0.0, -np.cos(th0 + side * span * q)) for q in np.concatenate([np.zeros(A + B), np.arange(1, C + 1) / C])])
+                shade = (0.8 + 0.1 * rs.random()) * (0.62 + 0.38 * np.clip((rr - 0.15) / 0.85, 0, 1) ** 1.3) * lo
+                m.ribbon(pts, nrm, w, shade, alpha_tip=0.0, seed=rs.random(), alpha_root=0.25)
+
+
 def roll_axes(skull, rolls):
     """The side rolls' axes and radii, both sides, for the shade they cast."""
     tz = np.linspace(0, 1, 64)
@@ -531,7 +590,9 @@ def roll_tubes(skull, C, rolls):
             # the front end is not closed: the hair was wound on a paper, and
             # the roll is open down its middle, the hairs spiralling into a
             # shadowed hole (closed, it reads as a sawn log)
-            HOLE = 0.2
+            # (a fifth of the roll across, ringed by a bright lip, it read as
+            # the bore of a loudspeaker)
+            HOLE = 0.15
             # (the rim rounded over, a quarter round of RHO from the end face
             # into the roll's side: cut square, it read as a sawn tube)
             RHO = 0.22 * R
@@ -573,7 +634,9 @@ def roll_tubes(skull, C, rolls):
             # its grooves deeper in one place than another)
             # (low lobes only: three- and five-fold wobbles drew the turns
             # as polygons, a nut rather than a curl)
-            sph = 3.0 * rn + 0.1 * np.sin(ang[:, None] + side) + 0.06 * np.sin(2 * ang[:, None] + 2.0 * side) + side * ang[:, None] / (2 * np.pi)
+            # (five fine turns, not three broad ones: three grooves a few
+            # millimetres apart, evenly dark, ringed the end like a target)
+            sph = 5.0 * rn + 0.16 * np.sin(ang[:, None] + side) + 0.08 * np.sin(2 * ang[:, None] + 2.0 * side) + 0.05 * np.sin(7 * rn + 3 * ang[:, None]) + side * ang[:, None] / (2 * np.pi)
             sp = np.abs(np.sin(np.pi * sph)) ** 0.6
             gd = 0.75 + 0.25 * np.sin(2 * ang[:, None] + 1.0 + side)
             # (the end's outline round: the lumps along the roll, carried out
@@ -597,7 +660,7 @@ def roll_tubes(skull, C, rolls):
             # a roll of tape telescoped)
             fl = np.clip(sl_rim - sl, 0, None)[None, :] * 0.85 + endw * R * 0.1 * (1 - rn) ** 2
             # (the spiral's grooves sunk into the end, each turn rounded)
-            P = P + T[None] * (fl + endw * 0.0014 * gd * (1 - sp))[..., None]
+            P = P + T[None] * (fl + endw * 0.0008 * gd * (1 - sp))[..., None]
             # (and into the back end, along its dome; the dimple in its middle)
             drb = np.gradient(r) / np.maximum(np.linalg.norm(np.gradient(axis, axis=0), axis=-1), 1e-6)
             Nb = norm(ring - T[None] * drb[None, :, None])
@@ -627,9 +690,16 @@ def roll_tubes(skull, C, rolls):
             # in shadow where it lies against the head and down its underside,
             # in the grooves, and deep in the spiral of its front end
             under = np.clip(-np.cos(ang), 0, 1)[:, None]
-            groove = (1 - endw) * (1 - 0.16 * full * (1 - band)) + endw * (0.58 + 0.42 * sp ** (1.0 / gd)) * (0.7 + 0.3 * rn)
+            # (the end darkening evenly from its rim into the hole, the turns
+            # only a faint groove each: darker turns between lighter ones and
+            # a bright lip round the hole read as rings on a target)
+            groove = (1 - endw) * (1 - 0.16 * full * (1 - band)) + endw * (0.8 + 0.2 * sp ** (1.0 / gd))
             groove = groove * (1 - backw) + backw * (0.68 + 0.32 * spb) * (1 - 0.3 * pit)
-            shade = (0.92 - 0.42 * under) * (0.55 + 0.45 * smooth(0.0, 0.08, tz))[None, :] * (1 - 0.25 * smooth(0.75, 1.0, tz))[None, :] * groove
+            # (over the end, by how far out from the hole: by tz, most of the
+            # end lay at its darkest and lightened only in a band at the rim,
+            # a dark ring inside a light one)
+            face = (0.6 + 0.4 * rn ** 1.3) * endw + (1 - endw) * (0.6 + 0.4 * smooth(0.0, 0.08, tz))[None, :]
+            shade = (0.92 - 0.42 * under) * face * (1 - 0.25 * smooth(0.75, 1.0, tz))[None, :] * groove
             ms.grid(P, Nn, UV, shade, np.ones((NA, NZ)), T=Tw)
             # the hole: from the lip of the front end down into the roll, its
             # walls the innermost turns of hair, darkening as they go in, and
@@ -645,7 +715,9 @@ def roll_tubes(skull, C, rolls):
             Twh = np.broadcast_to(Tw[:, :1], Ph.shape)
             # (the spiral: the hairs creep round as they go in)
             UVh = np.stack([ang[:, None] / (2 * np.pi) + dd[None, :] * 0.35, np.broadcast_to(-dd[None, :] * R / 0.03, (NA, K))], -1)
-            shh = np.broadcast_to((0.16 + 0.3 * (1 - smooth(0.0, 1.0, dd)) ** 1.5)[None, :], (NA, K))
+            # (its lip as dark as the end round it, and darker going in, on
+            # the side against the head as the end is)
+            shh = (0.92 - 0.42 * under[:, :1]) / 0.92 * (0.2 + 0.36 * (1 - smooth(0.0, 1.0, dd)) ** 1.2)[None, :]
             ms.grid(Ph, Nh, UVh, shh, np.ones((NA, K)), T=Twh)
     return ms
 
@@ -885,6 +957,7 @@ def groom(key):
     # (more over a lady's: her dressed hair is evened out, and with few the
     # rolls were smooth white pipes)
     roll_locks(skull, ROLLS, m, rs, 26 if female else 16)
+    roll_end_wisps(skull, ROLLS, m, 71 if female else 72)
     sheet_locks(skull, key, flow, lift, m, rs, 200 if female else 260, 30 if female else 30, under)
     # (the fine hairs last, their own group: drawn at a hair's weight, not
     # the ribbon's)
