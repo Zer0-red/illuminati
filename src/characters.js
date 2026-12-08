@@ -5,7 +5,6 @@
 // eye openings, bevelled edges and painted gilding.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { TessellateModifier } from 'three/addons/modifiers/TessellateModifier.js';
 import { featherTexture, creaseNormal, heightToNormal, broadcloth, flowerSilk, silkKnit, gownDamask } from './textures.js';
 import { materials } from './materials.js';
 import { texView, A, JAW_PIVOT, hairRootGLSL } from './assets.js';
@@ -3090,16 +3089,141 @@ function maskRibbon(H) {
   });
 }
 
+// The mask's board, flat, before it is pressed to the face: the outline
+// with its eye holes, its faces triangulated over an even net of points
+// (Delaunay, the outlines walked in steps finer than the net so that every
+// edge of them is one of the triangulation's) and its edge rounded front and
+// back. (Extruded and then cut up by halving long edges, it came out in
+// slivers, and its neighbours were halved differently: once the relief was
+// pressed in, the seams opened and the slivers caught the light as streaks
+// across the eyes and down the nose, on the gilt masks like scratches.)
+function maskBoard(shape, depth, bt, bs, h) {
+  const ex = shape.extractPoints(18);
+  const area = (L) => { let a = 0; for (let i = 0; i < L.length; i++) { const p = L[i], q = L[(i + 1) % L.length]; a += p.x * q.y - q.x * p.y; } return a / 2; };
+  // each loop closed, its long segments divided, its doubled points dropped;
+  // the outline anticlockwise and the holes clockwise, so that the outward
+  // side of the material is on the right of the way round
+  const loop = (L, ccw) => {
+    let Q = L.map((v) => [v.x, v.y]);
+    if (Q.length > 1 && Math.hypot(Q[0][0] - Q[Q.length - 1][0], Q[0][1] - Q[Q.length - 1][1]) < 1e-7) Q.pop();
+    if ((area(L) > 0) !== ccw) Q.reverse();
+    const out = [];
+    for (let i = 0; i < Q.length; i++) {
+      const a = Q[i], b = Q[(i + 1) % Q.length];
+      const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / (0.55 * h)));
+      for (let k = 0; k < n; k++) out.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]);
+    }
+    return out.filter((v, i) => { const w = out[(i + 1) % out.length]; return Math.hypot(w[0] - v[0], w[1] - v[1]) > 0.08 * h; });
+  };
+  const loops = [loop(ex.shape, true), ...ex.holes.map((H) => loop(H, false))];
+  const pip = (L, x, y) => {
+    let c = false;
+    for (let i = 0, j = L.length - 1; i < L.length; j = i++) {
+      const [xi, yi] = L[i], [xj, yj] = L[j];
+      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c;
+    }
+    return c;
+  };
+  const inside = (x, y) => pip(loops[0], x, y) && !loops.slice(1).some((L) => pip(L, x, y));
+  const segDist = (x, y) => {
+    let d = 1e9;
+    for (const L of loops) for (let i = 0; i < L.length; i++) {
+      const [ax, ay] = L[i], [bx, by] = L[(i + 1) % L.length];
+      const dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
+      d = Math.min(d, Math.hypot(x - ax - dx * t, y - ay - dy * t));
+    }
+    return d;
+  };
+  // the points: the outlines', then a triangular net over the inside, kept
+  // clear of the outlines (jittered a little, so that no four are cocircular)
+  const P = [];
+  for (const L of loops) for (const v of L) P.push(v);
+  const rnd = mulberry32(911);
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  for (const [x, y] of P) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  const dy = h * 0.866;
+  for (let j = 0, y = y0 + dy * 0.5; y < y1; j++, y += dy) {
+    for (let x = x0 + (j % 2 ? h * 0.5 : 0); x < x1; x += h) {
+      const px = x + (rnd() - 0.5) * 0.12 * h, py = y + (rnd() - 0.5) * 0.12 * h;
+      if (inside(px, py) && segDist(px, py) > 0.6 * h) P.push([px, py]);
+    }
+  }
+  // Bowyer-Watson
+  const N = P.length;
+  const S = Math.max(x1 - x0, y1 - y0) * 20, mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+  P.push([mx - S, my - S], [mx + S, my - S], [mx, my + S]);
+  const circ = (a, b, c) => {
+    const [ax, ay] = P[a], [bx, by] = P[b], [cx, cy] = P[c];
+    const d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by));
+    const ux = ((ax * ax + ay * ay) * (by - cy) + (bx * bx + by * by) * (cy - ay) + (cx * cx + cy * cy) * (ay - by)) / d;
+    const uy = ((ax * ax + ay * ay) * (cx - bx) + (bx * bx + by * by) * (ax - cx) + (cx * cx + cy * cy) * (bx - ax)) / d;
+    return [a, b, c, ux, uy, (ax - ux) ** 2 + (ay - uy) ** 2];
+  };
+  let T = [circ(N, N + 1, N + 2)];
+  for (let i = 0; i < N; i++) {
+    const [px, py] = P[i];
+    const keep = [], edges = new Map();
+    for (const t of T) {
+      if ((px - t[3]) ** 2 + (py - t[4]) ** 2 < t[5]) {
+        for (const [u, v] of [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]]) {
+          const k = u < v ? u + ',' + v : v + ',' + u;
+          if (edges.has(k)) edges.delete(k); else edges.set(k, [u, v]);
+        }
+      } else keep.push(t);
+    }
+    for (const [u, v] of edges.values()) keep.push(circ(u, v, i));
+    T = keep;
+  }
+  // the triangles of the board itself, each turned to face forward
+  const tri = [];
+  for (const t of T) {
+    if (t[0] >= N || t[1] >= N || t[2] >= N) continue;
+    const [a, b, c] = t;
+    if (!inside((P[a][0] + P[b][0] + P[c][0]) / 3, (P[a][1] + P[b][1] + P[c][1]) / 3)) continue;
+    const cr = (P[b][0] - P[a][0]) * (P[c][1] - P[a][1]) - (P[b][1] - P[a][1]) * (P[c][0] - P[a][0]);
+    tri.push(cr > 0 ? [a, b, c] : [a, c, b]);
+  }
+  // front and back faces, then the rounded edge round each outline: a
+  // quarter round off the front, the side standing a little proud of the
+  // outline (bs), a quarter round on to the back
+  const pos = [], idx = [];
+  const vert = (x, y, z) => (pos.push(x, y, z), pos.length / 3 - 1);
+  const front = P.slice(0, N).map(([x, y]) => vert(x, y, depth + bt));
+  const back = P.slice(0, N).map(([x, y]) => vert(x, y, -bt));
+  for (const [a, b, c] of tri) { idx.push(front[a], front[b], front[c]); idx.push(back[a], back[c], back[b]); }
+  const SEG = 2, prof = [];
+  for (let j = 0; j <= SEG; j++) { const t = (j / SEG) * Math.PI / 2; prof.push([bs * Math.sin(t), depth + bt * Math.cos(t)]); }
+  for (let j = SEG; j >= 0; j--) { const t = (j / SEG) * Math.PI / 2; prof.push([bs * Math.sin(t), -bt * Math.cos(t)]); }
+  let base = 0;
+  for (const L of loops) {
+    const n = L.length, ring = [];
+    for (let i = 0; i < n; i++) {
+      const a = L[(i - 1 + n) % n], b = L[i], c = L[(i + 1) % n];
+      // outward: the right of the way round, averaged over the two sides
+      let nx = (b[1] - a[1]) / Math.hypot(b[0] - a[0], b[1] - a[1]) + (c[1] - b[1]) / Math.hypot(c[0] - b[0], c[1] - b[1]);
+      let ny = -(b[0] - a[0]) / Math.hypot(b[0] - a[0], b[1] - a[1]) - (c[0] - b[0]) / Math.hypot(c[0] - b[0], c[1] - b[1]);
+      const l = Math.hypot(nx, ny) || 1; nx /= l; ny /= l;
+      ring.push(prof.map(([o, z], j) => j === 0 ? front[base + i] : j === prof.length - 1 ? back[base + i] : vert(b[0] + nx * o, b[1] + ny * o, z)));
+    }
+    for (let i = 0; i < n; i++) {
+      const A = ring[i], B = ring[(i + 1) % n];
+      for (let j = 0; j < prof.length - 1; j++) idx.push(A[j], A[j + 1], B[j], B[j], A[j + 1], B[j + 1]);
+    }
+    base += n;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  return g;
+}
+
 function maskGeometry(type, H = null) {
   return geo('mask-' + type + (H ? '-' + H.key : ''), () => {
     const kind = MASK_KIND[type] || 'full';
     const shape = maskOutline(kind);
     if (type !== 'sleeper') shape.holes.push(eyeHole(-1), eyeHole(1));
     const depth = 0.0028;
-    let g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelThickness: 0.0012, bevelSize: 0.0011, bevelSegments: 2, curveSegments: 18 });
-    g = new TessellateModifier(0.0065, 24).modify(g.index ? g.toNonIndexed() : g);
-    g.deleteAttribute('normal');
-    g.deleteAttribute('uv');
+    let g = maskBoard(shape, depth, 0.0012, 0.0011, 0.0042);
     const p = g.attributes.position;
     // a half mask's wings wrap back round the temples, over the hair
     const W = kind === 'half' && H ? headWrap(H) : null, X0 = 0.042;
@@ -3646,9 +3770,10 @@ function maskMaps(type, mouthY = -0.082) {
           // crazed in patches, where the varnish was thickest or most handled
           const cr = crack[j * S + i] * CRACK * (0.35 + 0.65 * smooth(0.3, 0.7, B(i / 55 + 5.3, j / 55 + 2.1)));
           const mot = B(i / 40, j / 40) - 0.5, fine = B(i / 7 + 3.1, j / 7 + 1.7) - 0.5;
-          // brushed gesso: long strokes across the face
+          // brushed gesso: long strokes across the face (none under leaf:
+          // the gesso was burnished smooth before it was gilt)
           const brush = Math.sin(j * 0.9 + Math.sin(i * 0.05) * 6 + B(i / 20, j / 3) * 5) * 0.5;
-          const grain = LEATHER ? (B(i / 2.3, j / 2.3) - 0.5) * 2 + (B(i / 9, j / 9) - 0.5) : brush * 0.35 + fine * 0.8;
+          const grain = LEATHER ? (B(i / 2.3, j / 2.3) - 0.5) * 2 + (B(i / 9, j / 9) - 0.5) : brush * (metalBase ? 0 : 0.35) + fine * 0.8;
           // the gilt (metal in blue, where the base is not metal) wears thin
           const gilt = !metalBase && md[q + 2] > 128;
           let k = 1 - cr * (gilt ? 0.2 : 0.3) + mot * 0.1 + fine * 0.05;
