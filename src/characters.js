@@ -3113,21 +3113,46 @@ function maskRibbon(H) {
         nrm.push(out.clone()); side.push(new THREE.Vector3(Math.sin(t) * sd * 0.3, Math.cos(t), 0).normalize());
       }
       strip(pts, side, nrm, 0.0085);
-      // an end, falling down the back of the head and away from it
-      const tp = [], tn = [], ts = [];
-      for (let k = 0; k <= 16; k++) {
-        const t = k / 16;
-        tp.push(knot.clone().add(new THREE.Vector3(sd * (0.004 + 0.012 * t), -0.075 * t, -0.004 - 0.012 * t * t)));
-        tn.push(new THREE.Vector3(sd * 0.25, 0.1, -1).normalize());
-        ts.push(new THREE.Vector3(1, 0.12 * sd, 0).normalize());
-      }
-      strip(tp, ts, tn, (t) => 0.0085 * (1 - 0.15 * t));
     }
     const kn = new THREE.SphereGeometry(0.0055, 14, 10).scale(1, 0.8, 0.6);
     kn.translate(knot.x, knot.y, knot.z - 0.002);
     const m = mergeGeometries(parts.map((g) => g.toNonIndexed()).concat([kn.toNonIndexed()]));
     m.computeBoundingSphere();
+    // the two ends hang from the knot on their own (maskRibbonTail), so
+    // that they swing as the head turns and the wearer walks
+    m.userData.knot = [knot.x, knot.y, knot.z];
     return m;
+  });
+}
+
+// One end of a half mask's ribbon, falling from the knot of its bow (the
+// origin) down the back of the head and a little away from it, its end cut
+// in a V; `sd` the side it hangs to.
+function maskRibbonTail(sd) {
+  return geo('maskRibbonTail' + sd, () => {
+    const N = 16, pos = [], nor = [], uv = [], idx = [];
+    for (let k = 0; k <= N; k++) {
+      const t = k / N;
+      const c = new THREE.Vector3(sd * (0.004 + 0.012 * t), -0.075 * t, -0.004 - 0.012 * t * t);
+      const n = new THREE.Vector3(sd * 0.25, 0.1, -1).normalize();
+      const side = new THREE.Vector3(1, 0.12 * sd, 0).normalize();
+      const w = 0.0085 * (1 - 0.15 * t);
+      for (const e of [-0.5, 0.5]) {
+        // the V cut into the end
+        const notch = k === N ? 0.005 * (0.5 - Math.abs(e)) * 2 : 0;
+        const p = c.clone().addScaledVector(side, e * w);
+        p.y += notch;
+        pos.push(p.x, p.y, p.z); nor.push(n.x, n.y, n.z); uv.push(t * 3.75, e + 0.5);
+      }
+      if (k) { const a = 2 * k - 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    g.computeBoundingSphere();
+    return g;
   });
 }
 
@@ -7180,6 +7205,15 @@ export function createCharacter(opts = {}) {
     })));
     tie.position.copy(mask.position);
     head.add(tie);
+    // its two ends, each a pendulum from the knot, a little out of step
+    const kn = tie.geometry.userData.knot;
+    if (kn) for (const sd of [-1, 1]) {
+      const end = new THREE.Group();
+      end.position.set(kn[0], kn[1] + mask.position.y, kn[2]);
+      head.add(end);
+      end.add(new THREE.Mesh(maskRibbonTail(sd), tie.material));
+      swingers.push([end, { mode: 'hang', len: sd < 0 ? 0.034 : 0.04, damping: 0.14 }]);
+    }
   }
   if (H) {
     // the sculpt is the face
