@@ -2,7 +2,7 @@
 // light sources nearest the player, and every flame in the castle is drawn as
 // a single flickering point sprite batch per room.
 import * as THREE from 'three';
-import { lightDecay } from './arealight.js';
+import { lightDecay, pointRoom, POINT_ROOM_MAX } from './arealight.js';
 
 // Soft shadows without the per-pixel noise. three's PCF turns a five-tap
 // disc by an interleaved-gradient noise for a temporal AA to average away;
@@ -276,6 +276,13 @@ export class LightManager {
         slot.light.distance = slot.src.range;
         slot.light.decay = slot.src.decay;
       }
+      // each lamp lights its own room (arealight.js)
+      this.pool.forEach((slot, i) => {
+        if (i >= POINT_ROOM_MAX) return;
+        const R = slot.src && this.rooms[slot.src.room];
+        if (R) pointRoom.set([R.x0, R.z0, R.x1, R.z1], i * 4);
+        else pointRoom.set([-1e4, -1e4, 1e4, 1e4], i * 4);
+      });
     }
     const flick = (s) => {
       const p = s.phase;

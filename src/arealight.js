@@ -49,3 +49,34 @@ C.lights_physical_pars_fragment = swap(C.lights_physical_pars_fragment,
   `PhysicalMaterial ccMat = material;
 		ccMat.clearcoatRoughness = sqrt( min( 1.0, pow2( material.clearcoatRoughness ) + srcSpread ) );
 		clearcoatSpecularDirect += ccIrradiance * BRDF_GGX_Clearcoat( directLight.direction, geometryViewDir, geometryClearcoatNormal, ccMat );`);
+
+// Lamps that light only their own room. The pooled point lights throw no
+// shadows, so a lamp near a wall lit whatever stood on the far side of it:
+// a ballroom sconce a stride behind the foyer wall laid a hot streak of
+// gloss along the foyer console's polished top, and a figure there was lit
+// from inside the wall. Each point light carries the box of its source's
+// room (x0, z0, x1, z1, in the world's plan; its slot in the pool is its
+// index here, the pool being the scene's only point lights, added in
+// order), and its light dies out a short way past the walls, a little
+// spilling through a doorway. Shared by every lit material.
+export const POINT_ROOM_MAX = 8;
+export const pointRoom = new Float32Array(POINT_ROOM_MAX * 4);
+for (let i = 0; i < POINT_ROOM_MAX; i++) pointRoom.set([-1e4, -1e4, 1e4, 1e4], i * 4);
+C.lights_pars_begin += `
+#define POINT_ROOM_MAX ${POINT_ROOM_MAX}
+uniform vec4 pointLightRoom[ POINT_ROOM_MAX ];
+float pointRoomClip( const in vec4 bx, const in vec3 viewPos ) {
+	vec3 wp = ( viewPos - viewMatrix[ 3 ].xyz ) * mat3( viewMatrix );
+	float past = max( max( bx.x - wp.x, wp.x - bx.z ), max( bx.y - wp.z, wp.z - bx.w ) );
+	return 1.0 - smoothstep( 0.0, 0.35, past );
+}
+`;
+C.lights_fragment_begin = swap(C.lights_fragment_begin,
+  'getPointLightInfo( pointLight, geometryPosition, directLight );',
+  `getPointLightInfo( pointLight, geometryPosition, directLight );
+		#if UNROLLED_LOOP_INDEX < POINT_ROOM_MAX
+		directLight.color *= pointRoomClip( pointLightRoom[ i ], geometryPosition );
+		#endif`);
+for (const id of ['standard', 'physical', 'lambert', 'phong', 'toon']) {
+  if (THREE.ShaderLib[id]) THREE.ShaderLib[id].uniforms.pointLightRoom = { value: pointRoom };
+}
