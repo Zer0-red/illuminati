@@ -1709,7 +1709,15 @@ class Game {
       this.rimLight.target.updateMatrixWorld();
     }
     this.rimLight.intensity = kf && kb > 0.001 ? 7 * kb : 0;
-    this.playerLight.intensity = 6 - 3.6 * kb;
+    // (walking, and seen from behind, strong enough over the room's warm
+    // bounce light to model the coat's back: the blades, the gathers over
+    // the waist, the seams; at 6 the dark wool still read as a flat grey
+    // slab from close behind. Seen from the front, where the white mask,
+    // jabot and stockings need no help, it stays at 6. In conversation it
+    // eases to the face's key, as before)
+    const pf = this.player.facing;
+    const behind = THREE.MathUtils.smoothstep(-(Math.sin(pf) * cx + Math.cos(pf) * cz) / cl, -0.2, 0.6);
+    this.playerLight.intensity = (6 + 5 * behind) * (1 - kb) + 2.4 * kb;
     // and the room's own soft fill eased off behind the speaker, so the
     // face's shade side stays a shade
     this.scene.environmentIntensity = 0.45 * (1 - 0.3 * kb);
