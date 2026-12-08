@@ -13,6 +13,10 @@ import { damp, dampAngle, wrapAngle, mulberry32 } from './util.js';
 import { clothStep, clothWalk } from './cloth.js';
 
 const clampAbs = (x, m) => Math.max(-m, Math.min(m, x));
+// how far another guest's body or dress keeps you off: a hooped gown's
+// half-width, a cloak's, a coat's
+const SPACE = { gown: 0.62, robe: 0.36 };
+const personalSpace = (n) => SPACE[n.char.opts.build] || 0.3;
 const ease = (a, b, x) => { const u = Math.max(0, Math.min(1, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
 const ROBES = [0x1a1820, 0x3a1018, 0x141c30, 0x261a30, 0x2a2219, 0x4a0a10, 0x1e1e1e, 0x16261c];
 // gowns are where the colour of the ball is: jewel tones under the candles
@@ -410,18 +414,51 @@ export class NPCManager {
   // Walk toward a mark: turn to it first, ease into the pace and, at the
   // last mark of a path (`arrive`), ease out onto it, always moving the
   // way the figure faces rather than sliding sideways.
+  // A walker keeps a civil distance from the other guests: a gown's hoops
+  // stand a yard and a half across, and nobody walks through them. Returns a
+  // steer away from, and round, whoever stands ahead along (ax, az).
+  giveWay(n, ax, az) {
+    const rn = personalSpace(n);
+    let rx = 0, rz = 0;
+    for (const m of this.all) {
+      if (m === n || m.room !== n.room || m.hidden || m.dancer || !m.char.root.visible) continue;
+      const ox = n.pos.x - m.pos.x, oz = n.pos.z - m.pos.z;
+      const od = Math.hypot(ox, oz), R = rn + personalSpace(m);
+      if (od > R + 0.9 || od < 1e-4) continue;
+      // (only those ahead, or alongside)
+      const ahead = -(ox * ax + oz * az) / od;
+      if (ahead < -0.3) continue;
+      const w = Math.min(1.5, (R + 0.9 - od) / 0.9 * 1.2) * (0.4 + 0.6 * Math.max(0, ahead));
+      // round them on the side the walker already favours
+      const side = ox * az - oz * ax >= 0 ? 1 : -1;
+      rx += (ox / od) * w * 0.7 + az * side * w * 0.8;
+      rz += (oz / od) * w * 0.7 - ax * side * w * 0.8;
+    }
+    return [rx, rz];
+  }
+
   walkTo(n, target, speed, dt, arrive = true) {
     const dx = target.x - n.pos.x, dz = target.z - n.pos.z;
     const d = Math.hypot(dx, dz);
     if (d < 0.15) return true;
-    const want = Math.atan2(dx, dz);
+    // the way to go, bent round whoever stands ahead
+    let ax = dx / d, az = dz / d;
+    if (!n.dancer) {
+      const [rx, rz] = this.giveWay(n, ax, az);
+      // (arriving beside someone on purpose, the bend fades out)
+      const k = Math.min(1, d / 1.2);
+      ax += rx * k; az += rz * k;
+      const al = Math.hypot(ax, az) || 1;
+      ax /= al; az /= al;
+    }
+    const want = Math.atan2(ax, az);
     n.facing = dampAngle(n.facing, want, 6, dt);
     const off = Math.abs(wrapAngle(want - n.facing));
     let goal = speed * Math.max(0.15, Math.min(1, 1.2 - off));
     if (arrive) goal = Math.min(goal, 0.3 + d * 1.5);
     n.vel = damp(n.vel || 0, goal, goal > (n.vel || 0) ? 4 : 7, dt);
     const step = Math.min(d, n.vel * dt);
-    const mx = Math.sin(n.facing) * 0.6 + (dx / d) * 0.4, mz = Math.cos(n.facing) * 0.6 + (dz / d) * 0.4;
+    const mx = Math.sin(n.facing) * 0.6 + ax * 0.4, mz = Math.cos(n.facing) * 0.6 + az * 0.4;
     const ml = Math.hypot(mx, mz) || 1;
     const old = { x: n.pos.x, z: n.pos.z };
     moveCircle(n.pos, (mx / ml) * step, (mz / ml) * step, 0.3);
