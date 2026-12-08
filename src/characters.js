@@ -7265,11 +7265,14 @@ export function createCharacter(opts = {}) {
     // band across dark hair, and at less it was a flat black cut-out)
     // (a dull gleam: at a satin gown's gloss the narrow band read as a
     // steel hoop round the head)
+    // (the gowns' woven relief, a tile to a few millimetres, drew the
+    // narrow ends as twisted cord: spread out here past seeing)
     const tie = new THREE.Mesh(maskRibbon(H), cached(matCache, 'maskTie', () => {
       const m = Object.assign(cloneMat(fabric(0x0d0c10, 'satin')), {
         side: THREE.DoubleSide, roughness: 0.42, specularIntensity: 0.45, envMapIntensity: 0.3, anisotropy: 0.5,
       });
       m.specularColor = new THREE.Color(0x8a8794);
+      if (m.normalMap) { m.normalMap = m.normalMap.clone(); m.normalMap.repeat.set(0.04, 0.04); m.normalMap.needsUpdate = true; }
       return m;
     }));
     tie.position.copy(mask.position);
