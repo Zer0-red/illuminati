@@ -256,6 +256,18 @@ function handPoses(buf) {
   for (let k = 0; k < np; k++) poses.push([take(Float32Array, nv * 3, 4), take(Int16Array, nv * 3, 2)]);
   const uv = take(Uint16Array, nv * 2, 2);
   const idx = take(Uint16Array, ni, 2);
+  // (tools/humans/hand_ao.py) how shut in each point is by the rest of the
+  // hand, a byte a vertex for every pose, if it was baked
+  const occ = buf.byteLength >= o + nv * np ? new Uint8Array(buf, o, nv * np) : null;
+  // the occlusion as an attribute of four, one a pose (a hand drawn in one
+  // pose only has that pose's in all four)
+  const occAttr = (pose) => {
+    const a = new Float32Array(nv * 4);
+    for (let i = 0; i < nv; i++) {
+      for (let c = 0; c < 4; c++) a[i * 4 + c] = occ[Math.min(pose < 0 ? c : pose, np - 1) * nv + i] / 255;
+    }
+    return new THREE.BufferAttribute(a, 4);
+  };
   // one pose into the game's frame, mirrored for a left hand
   const convert = (pose, left) => {
     const [P, N] = poses[Math.min(pose, np - 1)];
@@ -292,6 +304,7 @@ function handPoses(buf) {
     poses: np,
     geometry(pose, left) {
       const g = build(...convert(pose, left), left);
+      if (occ) g.setAttribute('handOcc', occAttr(Math.min(pose, np - 1)));
       g.computeBoundingSphere();
       return g;
     },
@@ -309,6 +322,7 @@ function handPoses(buf) {
       }
       g.morphAttributes.position = mp;
       g.morphAttributes.normal = mn;
+      if (occ) g.setAttribute('handOcc', occAttr(-1));
       g.morphTargetsRelative = true;
       // (bounds wide enough for the open hand's reach)
       g.computeBoundingSphere();

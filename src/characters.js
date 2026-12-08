@@ -5466,7 +5466,19 @@ function featherFlutter(mat) {
     // (a vane seen edge-on is its barbs end-on, a few fine lines: not the
     // whole texture squeezed into a pale bar)
     if (mat.isMeshStandardMaterial) sh.fragmentShader = sh.fragmentShader.replace('#include <alphamap_fragment>', `#include <alphamap_fragment>
-      diffuseColor.a *= smoothstep( 0.04, 0.32, abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) ) );`);
+      diffuseColor.a *= smoothstep( 0.04, 0.32, abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) ) );`)
+      // A white plume is a haze of barbs thinner than a hair: the candles
+      // behind it shine through. Lit only on the side it turns to a light,
+      // a lady's crest seen against the candlelit wall in conversation (the
+      // speaker's key set for her face, the plumes above it in shade) came
+      // out a dark brown smoke over the bright wall behind, not the white
+      // froth it is. Light falling on the far side of a barb reaches the eye
+      // through it, a little less than half as bright.
+      .replace('#include <lights_physical_pars_fragment>', THREE.ShaderChunk.lights_physical_pars_fragment.replace(
+        'float dotNL = saturate( dot( geometryNormal, directLight.direction ) );',
+        `float dotNLs = dot( geometryNormal, directLight.direction );
+        float dotNL = saturate( dotNLs );
+        reflectedLight.directDiffuse += saturate( - dotNLs * 0.7 + 0.3 ) * directLight.color * BRDF_Lambert( material.diffuseColor ) * ${(globalThis.__featherThru ?? 0.6).toFixed(3)};`));
   };
   mat.customProgramCacheKey = () => 'flutter-' + mat.type;
   return mat;
@@ -5948,8 +5960,38 @@ function gloveHandMaterial(glove) {
     const g = glove.clone();
     g.onBeforeCompile = (sh) => {
       sh.uniforms.gloveDetail = { value: A.gloveDetail };
-      sh.vertexShader = 'varying vec2 vGloveUv;\n' + sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n  vGloveUv = uv;');
-      sh.fragmentShader = 'varying vec2 vGloveUv;\nuniform sampler2D gloveDetail;\n' + sh.fragmentShader
+      sh.uniforms.handOccK = { value: globalThis.__handOccK ?? 1.5 };
+      // (the occlusion baked for each of the hand's poses, tools/humans/
+      // hand_ao.py, blended as the morphs blend the poses' shapes)
+      sh.vertexShader = 'varying vec2 vGloveUv;\nattribute vec4 handOcc;\nvarying float vHandOcc;\n' + sh.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>
+        vGloveUv = uv;
+        #if defined( USE_MORPHTARGETS ) && ! defined( USE_INSTANCING_MORPH ) && MORPHTARGETS_COUNT >= 3
+          float hm0 = morphTargetInfluences[ 0 ], hm1 = morphTargetInfluences[ 1 ], hm2 = morphTargetInfluences[ 2 ];
+          vHandOcc = handOcc.x * max( 0.0, 1.0 - hm0 - hm1 - hm2 ) + handOcc.y * hm0 + handOcc.z * hm1 + handOcc.w * hm2;
+        #else
+          vHandOcc = handOcc.x;
+        #endif`);
+      sh.fragmentShader = 'varying vec2 vGloveUv;\nvarying float vHandOcc;\nuniform float handOccK;\nuniform sampler2D gloveDetail;\n' + sh.fragmentShader
+        .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+        {
+          // Between the fingers, in the crook of the thumb and under a
+          // curled hand, the kid is shut in by the hand itself. A shadow
+          // map is far too coarse to cast one finger on the next, so
+          // without this the hand was lit evenly all over, a row of smooth
+          // bright tubes: a shop dummy's. The room's light is shut out in
+          // proportion; the candles' and the key's, which come from one
+          // side, rather less.
+          float hOcc = clamp( vHandOcc * handOccK, 0.0, 1.0 );
+          float hAo = 1.0 - hOcc;
+          reflectedLight.indirectDiffuse *= hAo;
+          reflectedLight.indirectSpecular *= hAo * hAo;
+          reflectedLight.directDiffuse *= 1.0 - 0.8 * hOcc;
+          reflectedLight.directSpecular *= hAo * hAo;
+          #ifdef USE_SHEEN
+            sheenSpecularDirect *= hAo;
+            sheenSpecularIndirect *= hAo;
+          #endif
+        }`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
           vec3 gDet = texture2D( gloveDetail, vGloveUv ).rgb;
           float gPts = max( 0.0, gDet.b * 2.0 - 1.0 ), gCav = max( 0.0, 1.0 - gDet.b * 2.0 );
@@ -6507,10 +6549,10 @@ const spineGeoCache = new WeakMap();
 const _inv = new THREE.Matrix4();
 const _rel = new THREE.Matrix4();
 
-function normaliseForMerge(g, colors) {
+function normaliseForMerge(g, colors, extra) {
   let out = g.index ? g.toNonIndexed() : g.clone();
   for (const k of Object.keys(out.attributes)) {
-    if (k !== 'position' && k !== 'normal' && k !== 'uv' && !(colors && k === 'color')) out.deleteAttribute(k);
+    if (k !== 'position' && k !== 'normal' && k !== 'uv' && !(colors && k === 'color') && !(extra && extra.includes(k))) out.deleteAttribute(k);
   }
   if (!out.attributes.normal) out.computeVertexNormals();
   if (!out.attributes.uv) out.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(out.attributes.position.count * 2), 2));
@@ -6609,9 +6651,12 @@ function bake(group, keep) {
     }).join('|');
     let g = bakeCache.get(key);
     if (!g) {
+      // (the gloved hands keep their baked occlusion, when all of them
+      // under this material have it)
+      const extra = meshes.every((m) => m.geometry.attributes.handOcc) ? ['handOcc'] : null;
       const parts = meshes.map((m) => {
         _rel.multiplyMatrices(_inv, m.matrixWorld);
-        return normaliseForMerge(m.geometry, mat.vertexColors).applyMatrix4(_rel);
+        return normaliseForMerge(m.geometry, mat.vertexColors, extra).applyMatrix4(_rel);
       });
       g = mergeGeometries(parts);
       bakeCache.set(key, g);
