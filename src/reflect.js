@@ -22,18 +22,25 @@ export const MIRROR_PASS = { value: 0 };
 export class FloorReflection {
   constructor(renderer) {
     this.renderer = renderer;
+    // the mirrored scene's depth, kept so each floor pixel knows how far
+    // its reflected ray runs on past the floor to what it shows
+    this.depth = new THREE.DepthTexture(16, 16);
+    this.depth.minFilter = this.depth.magFilter = THREE.NearestFilter;
     this.target = new THREE.WebGLRenderTarget(16, 16, {
       type: THREE.HalfFloatType,
       minFilter: THREE.LinearMipmapLinearFilter,
       magFilter: THREE.LinearFilter,
       generateMipmaps: true,
       depthBuffer: true,
+      depthTexture: this.depth,
     });
     this.camera = new THREE.PerspectiveCamera();
     this.camera.matrixAutoUpdate = true;
     this.uniforms = {
       tReflect: { value: this.target.texture },
+      tReflDepth: { value: this.depth },
       uReflMatrix: { value: new THREE.Matrix4() },
+      uReflInv: { value: new THREE.Matrix4() }, // mirror NDC to world
       uReflOn: { value: 0 },
       uReflTexel: { value: new THREE.Vector2(1 / 16, 1 / 16) },
     };
@@ -84,6 +91,7 @@ export class FloorReflection {
     p[6] = _clip.y;
     p[10] = _clip.z + 1;
     p[14] = _clip.w;
+    u.uReflInv.value.copy(rc.projectionMatrix).invert().premultiply(rc.matrixWorld);
 
     const r = this.renderer;
     const was = [];
@@ -119,7 +127,8 @@ export const PLANAR_VERT = /* glsl */ `
 `;
 
 export const PLANAR_PARS = /* glsl */ `
-  uniform sampler2D tReflect;
+  uniform sampler2D tReflect, tReflDepth;
+  uniform mat4 uReflInv;
   uniform float uReflOn;
   uniform vec2 uReflTexel;
   uniform float uReflGain;
@@ -225,7 +234,15 @@ export const PLANAR_FRAG = /* glsl */ `
     ruv += wn.xz * 0.06;
     // each square of a tiled floor throws the room back a little askew
     ruv += gTileTilt * 0.006;
-    float lod = clamp( log2( 1.0 + material.roughness * uReflBlur ), 0.0, 7.0 );
+    // Polish blurs a reflection by how far the ray runs on past the floor
+    // to what it shows, against how far it came: a gown's hem is sharp
+    // where it stands on the marble, its shoulders soften, the far wall
+    // and its candles are a haze, as on real stone.
+    float zr = texture( tReflDepth, ruv ).r;
+    vec4 rw = uReflInv * vec4( vec3( ruv, zr ) * 2.0 - 1.0, 1.0 );
+    float after = zr < 1.0 ? distance( rw.xyz / rw.w, vProbeWorld ) : 40.0;
+    float spread = after / ( length( vViewPosition ) + after );
+    float lod = clamp( log2( 1.0 + material.roughness * uReflBlur * ( 0.15 + 4.5 * spread ) ), 0.0, 7.0 );
     vec2 o = uReflTexel * exp2( lod ) * 0.7;
     vec4 rc = textureLod( tReflect, ruv + vec2( o.x, o.y * 0.3 ), lod ) + textureLod( tReflect, ruv - vec2( o.x, o.y * 0.3 ), lod )
             + textureLod( tReflect, ruv + vec2( -o.x * 0.3, o.y ), lod ) + textureLod( tReflect, ruv + vec2( o.x * 0.3, -o.y ), lod );
@@ -242,6 +259,12 @@ export const PLANAR_FRAG = /* glsl */ `
     // (the black squares keep the polish: the depth there is the marble's)
     float pale = smoothstep( 0.12, 0.5, dot( material.diffuseColor, vec3( 0.2126, 0.7152, 0.0722 ) ) );
     gain = mix( gain, 1.0 + ( gain - 1.0 ) * 0.22, pale );
+    // ...and never past what polished stone gives back: the lift is for
+    // looking down, where Fresnel alone loses the mirror, and carried on
+    // to the middle distance it made the black squares a better mirror
+    // than glass, each gown standing on its own image at full strength
+    float F = 0.04 + 0.96 * pow( 1.0 - nv, 5.0 );
+    gain = max( 1.0, min( gain, mix( 0.7, 0.28, pale ) / F ) );
     // ...but only the dim: the polish that brings up the room's shadows
     // would turn every white mask and glove into a lamp on the floor
     vec3 refl = rc.rgb / max( rc.a, 1e-3 );
