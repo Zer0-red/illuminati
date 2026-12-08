@@ -4494,6 +4494,44 @@ float ageHeight( vec3 q, out float cav, out float brow, out float shade ) {
 }
 `;
 
+// What a low back to the gown bares, which the woman's sculpt left as
+// smooth as a shop dummy's (lit evenly it read as a pale panel): the
+// furrow of the spine between the long muscles either side of it, rising
+// to the knuckle of the last vertebra of the neck and the one below it;
+// the spines of the shoulder blades running out and up to the points of
+// the shoulders, the hollows above them, and the inner edges of the
+// blades going down under the gown. Too fine for the sculpt's vertices
+// (a centimetre and more apart there), so a relief of the shading, in
+// metres in the figure's frame, its slope taken across the pixels as the
+// lips' creases are; and a little shade down in its hollows.
+const BACK_RELIEF = (k) => `{
+    vec3 bq = vLipQ + vec3( 0.0, 1.64, 0.01 );
+    float bax = abs( bq.x );
+    float bk = smoothstep( -0.03, -0.05, bq.z ) * smoothstep( 1.3, 1.33, bq.y ) * ( 1.0 - smoothstep( 1.49, 1.51, bq.y ) ) * ( 1.0 - smoothstep( 0.16, 0.19, bax ) );
+    // (broad and soft: drawn narrow, the furrow read as a scar and the
+    // vertebra as a button sewn on)
+    float bw = smoothstep( 1.3, 1.34, bq.y ) * ( 1.0 - smoothstep( 1.42, 1.46, bq.y ) );
+    float bh = - 0.0018 * exp( - pow2( bq.x / 0.012 ) ) * bw;
+    bh += 0.0012 * exp( - pow2( ( bax - 0.027 ) / 0.016 ) ) * bw;
+    bh += 0.0018 * exp( - pow2( bq.x / 0.011 ) - pow2( ( bq.y - 1.462 ) / 0.01 ) );
+    bh += 0.001 * exp( - pow2( bq.x / 0.009 ) - pow2( ( bq.y - 1.441 ) / 0.008 ) );
+    float bs = ( bax - 0.05 ) / 0.1;
+    float bsw = smoothstep( - 0.15, 0.15, bs ) * ( 1.0 - smoothstep( 0.85, 1.1, bs ) );
+    float bys = 1.41 + 0.035 * bs;
+    bh += 0.0012 * exp( - pow2( ( bq.y - bys ) / 0.009 ) ) * bsw;
+    bh -= 0.0012 * exp( - pow2( ( bq.y - bys - 0.021 ) / 0.012 ) ) * smoothstep( 0.0, 0.25, bs ) * ( 1.0 - smoothstep( 0.6, 0.9, bs ) );
+    float bxm = 0.054 + 0.006 * ( 1.41 - bq.y ) / 0.1;
+    bh += 0.0012 * exp( - pow2( ( bax - bxm ) / 0.014 ) ) * smoothstep( 1.3, 1.34, bq.y ) * ( 1.0 - smoothstep( 1.39, 1.42, bq.y ) );
+    bh *= bk * ${k.toFixed(2)};
+    vec2 dB = vec2( dFdx( bh ), dFdy( bh ) );
+    vec3 sp = - vViewPosition, sX = dFdx( sp ), sY = dFdy( sp );
+    vec3 R1 = cross( sY, normal ), R2 = cross( normal, sX );
+    float det = dot( sX, R1 ) * faceDirection;
+    normal = normalize( abs( det ) * normal - sign( det ) * ( dB.x * R1 + dB.y * R2 ) );
+    diffuseColor.rgb *= 1.0 - 0.1 * clamp( - bh / 0.002, 0.0, 1.0 );
+  }
+`;
+
 // The lips, found in the head's own frame from the sculpt's landmarks
 // (tools/humans: the upper lip's crest, the parting, the lower lip's, as
 // [y, z]): the vermilion of each lip, the upper drawn up into the bow at
@@ -4742,7 +4780,7 @@ function humanSkin(H, color, hair = null, coif = false, age = 0) {
   mapN.xy += pA.xy * uPore.y + pB.xy * uPore.y * 0.5;
   roughnessFactor = clamp( roughnessFactor + ( length( pA.xy ) + 0.7 * length( pB.xy ) ) * 0.3, 0.0, 1.0 );`) + '\n  gSkinGeo = nonPerturbedNormal;')
         // the lips (LIP_CHUNK)
-        .replace('#include <emissivemap_fragment>', `{
+        .replace('#include <emissivemap_fragment>', `${H.key === 'f' ? BACK_RELIEF(globalThis.__backRelief ?? 1.6) : ''}{
     // court rouge, laid high on the apple of each cheek and drawn up
     // toward the temple under the mask: frank on the ladies, a touch on
     // the men (without it the powdered faces read as unpainted porcelain)
