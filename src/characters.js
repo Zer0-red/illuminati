@@ -3220,10 +3220,15 @@ function maskBoard(shape, depth, bt, bs, h) {
 function maskGeometry(type, H = null) {
   return geo('mask-' + type + (H ? '-' + H.key : ''), () => {
     const kind = MASK_KIND[type] || 'full';
-    const shape = maskOutline(kind);
-    if (type !== 'sleeper') shape.holes.push(eyeHole(-1), eyeHole(1));
     const depth = 0.0028;
-    let g = maskBoard(shape, depth, 0.0012, 0.0011, 0.0042);
+    // (the flat board is the same for every mask of a cut: triangulated
+    // once for each, then pressed to each face)
+    const holes = type !== 'sleeper';
+    let g = geo('maskboard-' + kind + (holes ? '' : '-closed'), () => {
+      const shape = maskOutline(kind);
+      if (holes) shape.holes.push(eyeHole(-1), eyeHole(1));
+      return maskBoard(shape, depth, 0.0012, 0.0011, 0.0042);
+    }).clone();
     const p = g.attributes.position;
     // a half mask's wings wrap back round the temples, over the hair
     const W = kind === 'half' && H ? headWrap(H) : null, X0 = 0.042;
