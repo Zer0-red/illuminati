@@ -391,11 +391,17 @@ def roll_axis(skull, side, e0, a0, a1, R, tz):
     # level, dipping a little where it passes over the ear
     el = e0 - 0.035 * np.sin(np.pi * tz)
     d = from_angles(az, el)
-    # full at the front, thinning behind, its end sunk into the hair
-    r = R * np.clip(tz / 0.07, 0, 1) ** 0.35 * (1 - 0.6 * smooth(0.6, 1.0, tz))
-    r = np.maximum(r, 1e-4)
-    h = R * 0.78 + 0.0035 - 0.75 * R * smooth(0.72, 1.0, tz)
+    # full at the front, a little thinner behind, and its end half sunk into
+    # the hair combed back over it
+    h = R * 0.78 + 0.0035 - 0.45 * R * smooth(0.72, 1.0, tz)
     axis = skull.point(d, h)
+    # the back end rounded off, the hair wound into it: a dome a roll's
+    # radius long (tapered to a point, it read as a paper cone)
+    sl = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(axis, axis=0), axis=1))])
+    Rb = R * (1 - 0.14 * smooth(0.45, 0.9, tz))
+    se = np.clip((sl[-1] - sl) / Rb, 0, 1)
+    r = Rb * np.clip(tz / 0.07, 0, 1) ** 0.35 * np.sqrt(np.clip(1 - (1 - se) ** 2, 0, 1)) ** 0.8
+    r = np.maximum(r, 0.02 * R)
     T = norm(np.gradient(axis, axis=0))
     n0 = norm(d - T * np.sum(d * T, -1, keepdims=True))
     b0 = np.cross(T, n0)
@@ -432,19 +438,29 @@ def roll_locks(skull, rolls, m, rs):
                 m.ribbon(pts, rad, w, np.full(len(pts), shade), alpha_tip=0.1, seed=rs.random(), alpha_root=0.3)
 
 
+def ends_dense(n):
+    """n points from 0 to 1, crowded toward both ends."""
+    t = np.linspace(0, 1, 4097)
+    dens = 1 + 8 * np.exp(-((t / 0.07) ** 2)) + 6 * np.exp(-(((1 - t) / 0.1) ** 2))
+    cdf = np.concatenate([[0], np.cumsum(0.5 * (dens[1:] + dens[:-1]))])
+    return np.interp(np.linspace(0, cdf[-1], n), cdf, t)
+
+
 def roll_tubes(skull, C, rolls):
     """A man's side curls: rolls of hair lying along the head over the ears,
     following its curve round from the temple to behind the ear, the hairs
     wound round each (one tile of the texture round, a little helically).
-    The front end is a full, rounded spiral; behind, the roll thins and
-    tucks into the hair combed back over it."""
+    The front end is a full, open spiral; behind, the roll thins a little
+    and closes in a rounded end, the hair wound into it, half sunk into the
+    hair combed back over it."""
     ms = Mesh()
     for side in (-1, 1):
         for (e0, a0, a1, R) in rolls:
-            NA, NZ = 40, 100
+            NA, NZ = 40, 130
             ang = np.linspace(0, 2 * np.pi, NA)
-            # (closer together toward the front, where the spiral is)
-            tz = np.linspace(0, 1, NZ) ** 1.5
+            # (closer together at the ends, the open spiral at the front and
+            # the rounded end behind)
+            tz = ends_dense(NZ)
             axis, T, n0, b0, r = roll_axis(skull, side, e0, a0, a1, R, tz)
             # the front end is not closed: the hair was wound on a paper, and
             # the roll is open down its middle, the hairs spiralling into a
@@ -454,6 +470,14 @@ def roll_tubes(skull, C, rolls):
             ca, sa = np.cos(ang)[:, None, None], np.sin(ang)[:, None, None]
             ring = ca * n0[None] + sa * b0[None]                                   # (NA,NZ,3)
             sl = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(axis, axis=0), axis=1))])
+            # the rounded back end: the hair wound into it in a spiral, its
+            # turns grooved, closing on a small dimple where the end of the
+            # hair was tucked in
+            Rb = np.max(r)
+            backw = (1 - smooth(0.8 * Rb, 1.05 * Rb, sl[-1] - sl))[None, :]
+            rb = np.clip(r / Rb, 0, 1)[None, :]
+            spb = np.abs(np.sin(np.pi * (2.6 * rb + 0.12 * np.sin(3 * ang[:, None] + side) - side * ang[:, None] / (2 * np.pi)))) ** 0.6
+            pit = backw * np.exp(-((rb / 0.2) ** 2))
             # pressed a little flat against the head, and not quite even
             lump = 1 + 0.05 * np.sin(3 * ang[:, None] + 11 * tz[None, :] + side) + 0.03 * np.sin(7 * ang[:, None] - 5 * tz[None, :])
             flat = 1 - 0.18 * np.clip(-np.cos(ang), 0, 1)[:, None]
@@ -477,10 +501,14 @@ def roll_tubes(skull, C, rolls):
             endw = 1 - smooth(0.05, 0.075, tz)[None, :]
             rn = np.clip((r / R - HOLE) / (1 - HOLE), 0, 1)[None, :]
             sp = np.abs(np.sin(np.pi * (2.6 * rn + 0.12 * np.sin(3 * ang[:, None] + side) + side * ang[:, None] / (2 * np.pi)))) ** 0.6
-            rr = r[None, :] * lump * flat * (1 + (1 - endw) * 0.035 * full * (band - 0.62))
+            rr = r[None, :] * lump * flat * (1 + (1 - endw) * (1 - backw) * 0.035 * full * (band - 0.62))
             P = axis[None] + ring * rr[..., None]
             # (the spiral's grooves sunk a little into the end)
             P = P + T[None] * (endw * 0.0006 * (1 - sp))[..., None]
+            # (and into the back end, along its dome; the dimple in its middle)
+            drb = np.gradient(r) / np.maximum(np.linalg.norm(np.gradient(axis, axis=0), axis=-1), 1e-6)
+            Nb = norm(ring - T[None] * drb[None, :, None])
+            P = P - Nb * (backw * 0.0013 * (1 - spb) + 0.1 * R * pit)[..., None]
             # normals from the surface itself, round the seam where the first
             # and last columns meet
             def wrapd(X):
@@ -503,6 +531,7 @@ def roll_tubes(skull, C, rolls):
             # in the grooves, and deep in the spiral of its front end
             under = np.clip(-np.cos(ang), 0, 1)[:, None]
             groove = (1 - endw) * (1 - 0.16 * full * (1 - band)) + endw * (0.75 + 0.25 * sp)
+            groove = groove * (1 - backw) + backw * (0.68 + 0.32 * spb) * (1 - 0.3 * pit)
             shade = (0.92 - 0.42 * under) * (0.55 + 0.45 * smooth(0.0, 0.08, tz))[None, :] * (1 - 0.25 * smooth(0.75, 1.0, tz))[None, :] * groove
             ms.grid(P, Nn, UV, shade, np.ones((NA, NZ)), T=Tw)
             # the hole: from the lip of the front end down into the roll, its
