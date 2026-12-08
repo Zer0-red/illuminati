@@ -5540,8 +5540,11 @@ function cameoBrooch(gold) {
   return grp;
 }
 
-function laceMaterial(hang = false) {
-  return cached(matCache, 'lace' + (hang ? '-hang' : ''), () => {
+// (down: the way a ruffle of its own hangs, in the world, swung off the
+// plumb by the arm's movements: swingingLace)
+const LACE_DOWN = { value: new THREE.Vector3(0, -1, 0) };
+function laceMaterial(hang = false, down = null) {
+  const make = () => {
     const m = new THREE.MeshPhysicalMaterial({
       // (old linen thread, ivory rather than paper white: in candlelight a
       // near-white lace was the brightest thing on a figure)
@@ -5577,13 +5580,21 @@ function laceMaterial(hang = false) {
       // the glove. (A ruffle merged into a figure's body has the body's
       // frame: there the arm hangs, gravity is down the lace, and only its
       // length changes.)
+      if (hang) sh.uniforms.uLaceDown = down || LACE_DOWN;
       if (hang) sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
+        uniform vec3 uLaceDown;
         vec3 gLaceP;
         vec3 laceTurn(vec3 v, vec3 k, float c, float s) { return v * c + cross(k, v) * s + k * dot(k, v) * (1.0 - c); }`).replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
         {
           vec3 p = position;
           float t = clamp(1.0 - uv.y, 0.0, 1.0);
-          vec3 dn = normalize(transpose(mat3(modelMatrix)) * vec3(0.0, -1.0, 0.0));
+          vec3 dn = normalize(transpose(mat3(modelMatrix)) * uLaceDown);
+          // (merged into a figure's body, a metre and more above its feet,
+          // the ruffle's own frame is lost: swung, its lace is carried
+          // aside and up from where it hangs, the more toward the hem)
+          float bodyFrame = step(0.3, p.y);
+          vec3 swing = vec3(dn.x, 1.0 + dn.y, dn.z) * 0.09 * pow(t, 1.3) * bodyFrame;
+          dn = mix(dn, vec3(0.0, -1.0, 0.0), bodyFrame);
           vec3 h = normalize(vec3(0.0, -0.6, 0.0) + dn);
           vec3 k = vec3(-h.z, 0.0, h.x);
           float kl = length(k);
@@ -5601,13 +5612,69 @@ function laceMaterial(hang = false) {
           rn *= sign(dot(objectNormal, rn) + 1e-4);
           objectNormal = normalize(mix(objectNormal, rn, 0.55));
           objectNormal = laceTurn(objectNormal, k, c, s);
-          gLaceP = p;
+          gLaceP = p + swing;
         }`).replace('#include <begin_vertex>', `#include <begin_vertex>
         transformed = gLaceP;`);
     };
     m.customProgramCacheKey = () => 'lace-mip' + (hang ? '-hang' : '');
     return m;
-  });
+  };
+  return down ? make() : cached(matCache, 'lace' + (hang ? '-hang' : ''), make);
+}
+
+// Lace that swings as the arm it hangs from moves: a ruffle's tiers share a
+// hang direction of their own, a pendulum `len` long that the band's
+// movements push off the plumb and that swings back, damped by the air in
+// the open work. (Plumb whatever the arm did, a lady's engageantes and a
+// gentleman's wrist ruffles hung as if starched while the arm swung.)
+const LACE_G = new THREE.Vector3(0, -9.8, 0);
+// (anchor, point: where the band is, for lace merged into a figure's body,
+// whose own meshes are gone by the time it is drawn; the merged mesh that
+// carries it is handed to the function returned, to step it as it draws)
+function swingingLace(meshes, { len = 0.07, damping = 0.3, gain = 1, anchor = null, point = null } = {}) {
+  const down = { value: new THREE.Vector3(0, -1, 0) };
+  const mat = laceMaterial(true, down);
+  for (const m of meshes) m.material = mat;
+  const K = 9.8 / len, C = 2 * damping * Math.sqrt(K);
+  const st = { t: -1, n: 0, p: new THREE.Vector3(), u: new THREE.Vector3(), h: new THREE.Vector3(0, -1, 0), w: new THREE.Vector3() };
+  const P = new THREE.Vector3(), U = new THREE.Vector3(), A = new THREE.Vector3(), T = new THREE.Vector3(), F = new THREE.Vector3();
+  let driver = meshes[0];
+  const step = () => {
+    // (once a frame, however many passes draw it)
+    const t = charNow();
+    if (t === st.t || !driver.parent) return;
+    // (out of sight a while: start again from rest where it is now)
+    if (st.t < 0 || t - st.t > 0.25) st.n = 0;
+    const dt = st.n === 0 ? 0 : t - st.t;
+    st.t = t;
+    if (anchor) P.copy(point).applyMatrix4(anchor.matrixWorld);
+    else driver.getWorldPosition(P);
+    if (dt <= 0) { st.p.copy(P); st.n = 1; return; }
+    U.copy(P).sub(st.p).multiplyScalar(1 / dt);
+    st.p.copy(P);
+    if (st.n++ < 2) { st.u.copy(U); return; }
+    A.copy(U).sub(st.u).multiplyScalar(1 / dt);
+    st.u.copy(U);
+    if (A.lengthSq() > 400) A.setLength(20);
+    const n = Math.ceil(dt * 240), h = dt / n;
+    T.copy(LACE_G).addScaledVector(A, -gain).normalize();
+    for (let i = 0; i < n; i++) {
+      F.copy(T).sub(st.h).multiplyScalar(K).addScaledVector(st.w, -C);
+      st.w.addScaledVector(F, h);
+      st.h.addScaledVector(st.w, h).normalize();
+      st.w.addScaledVector(st.h, -st.w.dot(st.h));
+    }
+    // (never swung up past the horizontal)
+    if (st.h.y > -0.2) { st.h.y = -0.2; st.h.normalize(); }
+    down.value.copy(st.h);
+  };
+  const attach = (d) => {
+    driver = d;
+    const own = d.onBeforeRender;
+    d.onBeforeRender = function (...args) { step(); own.apply(this, args); };
+  };
+  if (!anchor) attach(driver);
+  return { mat, attach };
 }
 
 // A lace ruffle gathered onto a band and falling open: radius r0 at the
@@ -6080,17 +6147,23 @@ export function reachingArms(ch, { white = true, gripping = false, gripSide = 0 
       // a long glove under three tiers of lace, gathered at the elbow, each
       // longer and fuller than the one above, deepest at the back of the arm
       fore.add(new THREE.Mesh(gloveArmGeometry(0.24), glove));
+      const tiers = [];
       for (let k = 0; k < 3; k++) {
         const tier = new THREE.Mesh(ruffleGeometry('engage3' + k, { r0: 0.037 + k * 0.002, r1: 0.056 + k * 0.011, h: 0.044 + k * 0.016, ...ENGAGE(k), seed: k * 1.9 }), laceMaterial(true));
         tier.position.y = 0.012 - k * 0.012;
         fore.add(tier);
+        tiers.push(tier);
       }
+      swingingLace(tiers, { len: 0.08 });
     } else {
       // the shirt's lace ruffles falling from the cuff over the glove
+      const ruffs = [];
       for (let k = 0; k < 2; k++) {
         const ruff = new THREE.Mesh(ruffleGeometry('reachRuffle2' + k, { r0: 0.036 + k * 0.004, r1: 0.047 + k * 0.008, h: 0.04 - k * 0.008, folds: 13, amp: 0.16, rep: 4, droop: 0.2, seed: k * 1.3, irr: 0.6, hemv: 0.18, flare: 0.1, hollow: 0.5, twist: 0.45, curl: 0.05, gather: 0.3, wave: 0.0025 }), laceMaterial(true));
         ruff.position.y = -0.228 - k * 0.014;
         fore.add(ruff);
+        ruffs.push(ruff);
+        if (k === 1) swingingLace(ruffs, { len: 0.05 });
       }
     }
     const sleeve = new THREE.SkinnedMesh(reachSleeveGeometry(gown, L1, s), gown ? cloth : hangingSleeve(cloth));
@@ -7008,6 +7081,8 @@ export function createCharacter(opts = {}) {
   // Arms. The player's swing from the shoulder; ladies hold their hands
   // together at the waist; cloaked figures fold theirs in front.
   const arms = [];
+  // (lace merged into the body below, its swing stepped as the merged mesh draws)
+  const laceLater = [];
   if (o.arms) {
     for (const s of [-1, 1]) {
       const pivot = new THREE.Group();
@@ -7092,6 +7167,7 @@ export function createCharacter(opts = {}) {
       // falling open over the back of the hand; the flutes wander and lean
       // on one another as they fall and the hem rolls out in a soft lip
       // (gathered straight and even, the two tiers read as paper fans)
+      const cuffLace = [];
       for (let k = 0; k < 2; k++) {
         const lace = new THREE.Mesh(ruffleGeometry('cuffLace4-' + k + s, {
           r0: 0.04 + k * 0.002, r1: 0.056 + k * 0.006, h: 0.036 + k * 0.016, folds: 13 + k * 3, amp: 0.2, rep: 4 + k, droop: 0.3,
@@ -7100,7 +7176,9 @@ export function createCharacter(opts = {}) {
         }), laceMaterial(true));
         lace.position.set(0, -0.236 - k * 0.006, 0.027);
         elbow.add(lace);
+        cuffLace.push(lace);
       }
+      swingingLace(cuffLace, { len: 0.05 });
       // palm to the thigh, the thumb forward
       const hand = new THREE.Mesh(handRig(s), gloveHandMaterial(glove));
       hand.position.set(0, -0.27, 0.027);
@@ -7158,9 +7236,11 @@ export function createCharacter(opts = {}) {
       orientHand(fore, at, new THREE.Vector3(...pts[5]).sub(at), new THREE.Vector3(s * 0.2, 1, 0.5));
       body.add(fore);
       // three tiers of lace falling from the elbow, longer behind
+      const tiers = [];
       for (let k = 0; k < 3; k++) {
         const ruffle = new THREE.Mesh(ruffleGeometry('engageF3' + k, { r0: 0.041 + k * 0.0015, r1: 0.064 + k * 0.012, h: 0.06 + k * 0.022,
           ...ENGAGE(k), seed: k * 1.9 + 0.4 }), laceMaterial(true));
+        tiers.push(ruffle);
         // (all three sewn to one band just inside the sleeve's mouth, so
         // that the lace comes from under the silk; stepped down the arm,
         // each tier's band showed through the one above as a glassy ring)
@@ -7168,6 +7248,7 @@ export function createCharacter(opts = {}) {
         ruffle.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir.clone().add(new THREE.Vector3(0, -0.6, -0.25)).normalize());
         body.add(ruffle);
       }
+      laceLater.push(swingingLace(tiers, { len: 0.09, anchor: body, point: at.clone() }));
       const hand = new THREE.Mesh(handGeometry(0.45, s), gloveHandMaterial(glove));
       const wrist = new THREE.Vector3(...pts[5]);
       orientHand(hand, wrist.add(new THREE.Vector3(0, s * 0.004, 0)), new THREE.Vector3(-s * 0.7, -0.35, 0.55), new THREE.Vector3(s * 0.2, 1, 0.5));
@@ -7703,6 +7784,10 @@ export function createCharacter(opts = {}) {
   // Collapse each rigid part (body, head) into one mesh per material: a
   // figure costs about a dozen draw calls instead of a hundred.
   bake(body, new Set([head, ...arms, ...legs, human, legMesh, ...neckWorn].filter(Boolean)));
+  for (const { mat, attach } of laceLater) {
+    const m = body.children.find((c) => c.material === mat);
+    if (m) attach(m);
+  }
   const neckSkins = [];
   for (const w of neckWorn) {
     const meshes = [];
