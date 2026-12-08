@@ -5602,7 +5602,7 @@ function laceMaterial(hang = false) {
 // `gather` keeps that share of the flutes' depth right up to the band, where
 // the lace is drawn in tight (without it the head of a ruffle is a smooth,
 // glassy ring); `wave` is how far the hem rises and dips with each flute.
-function ruffleGeometry(key, { r0, r1, h, folds = 16, amp = 0.12, rep = 4, droop = 0, seed = 0, irr = 0, hemv = 0, flare = 0, hollow = 0.4, twist = 0, curl = 0, gather = 0, wave = 0.005 }) {
+function ruffleGeometry(key, { r0, r1, h, folds = 16, amp = 0.12, rep = 4, droop = 0, seed = 0, irr = 0, hemv = 0, flare = 0, hollow = 0.4, twist = 0, curl = 0, gather = 0, wave = 0.005, lobe = 0 }) {
   return geo('ruffle-' + key, () => {
     const NA = folds * (irr ? 10 : 6), NT = irr ? (twist ? 18 : 12) : 8;
     const pos = [], uv = [], idx = [], col = [];
@@ -5616,7 +5616,12 @@ function ruffleGeometry(key, { r0, r1, h, folds = 16, amp = 0.12, rep = 4, droop
         const depth = 1 + irr * (0.4 * Math.sin(a * 3 + seed * 1.3) + 0.25 * Math.sin(a * 7 + seed * 0.7));
         // (round crests: a strong second harmonic drew each flute to a point,
         // the hem a crown of spikes)
-        const f = (Math.sin(ph) + 0.16 * Math.sin(ph * 2 + seed * 1.7)) * depth;
+        // (lobe: cloth gathered onto a band falls in broad rounded crests
+        // between narrow pinched hollows, a hem of soft lobes; an even
+        // sine, seen from above, zigzagged the hem into paper points)
+        const fs = Math.sin(ph) + 0.16 * Math.sin(ph * 2 + seed * 1.7);
+        const fl = 2 * Math.pow(Math.abs(Math.cos((ph - Math.PI / 2) / 2)), 0.6) - 1.44;
+        const f = (fs + (fl - fs) * lobe) * depth;
         const lip = curl * smooth(0.72, 1, t);
         const r = (r0 + (r1 - r0) * Math.pow(t, 0.75)) * (1 + amp * (gather + (1 - gather) * Math.pow(t, 0.8)) * f + flare * t * t * t + lip * (0.5 + 0.5 * f));
         const back = Math.max(0, -Math.sin(a));
@@ -5672,8 +5677,12 @@ function hemShadowMaterial(k) {
 // turns out a little and hangs lower behind (tier k of three, the lowest
 // the fullest). Gathered evenly, the three read as a pleated lampshade.
 // (The hollows only a little shaded: lace is thin, and each flute dark in
-// its deep and light on its crest read as knife pleats in paper.)
-const ENGAGE = (k) => ({ folds: 12 + k * 3, amp: 0.2, rep: 5 + k, droop: 0.8, irr: 0.6, hemv: 0.16, flare: 0.15, hollow: 0.3, twist: 0.45, curl: 0.05, gather: 0.35, wave: 0.0012 });
+// its deep and light on its crest read as knife pleats in paper. Seen from
+// behind and above, deep even flutes, strongly wandering, and a hem that
+// rose and fell round the tier zigzagged every hem into paper points: the
+// flutes shallow at the hem, round-crested between pinched hollows, so the
+// tiers end in soft lobes, the scalloped edge running round them.)
+const ENGAGE = (k) => ({ folds: 10 + k * 3, amp: 0.12, rep: 5 + k, droop: 0.8, irr: 0.35, hemv: 0.07, flare: 0.12, hollow: 0.3, twist: 0.3, curl: 0.05, gather: 0.55, wave: 0.0004, lobe: 1 });
 
 // A lady's forearm in a long kid glove, elbow (y = 0) to wrist (y = -L): the
 // swell of the muscles below the elbow, the taper to a narrow wrist a little
