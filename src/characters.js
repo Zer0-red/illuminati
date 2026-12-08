@@ -5687,9 +5687,11 @@ function gloveArmGeometry(L = 0.24) {
     }
     return gridSurface((u, v) => {
       const a = u * Math.PI * 2, t = v;
-      // the profile: full below the elbow where the muscles lie, tapering
-      // in a long curve to a slim wrist
-      let rad = 0.0245 + 0.0105 * Math.exp(-(((t - 0.2) / 0.3) ** 2));
+      // the profile: full just below the elbow where the muscles lie,
+      // tapering from there in a long curve to a slim wrist (held full down
+      // half its length, the gloved forearm read thicker than the sleeved
+      // arm above it: a hose, not a lady's arm)
+      let rad = 0.0182 + 0.013 * Math.exp(-(((t - 0.12) / 0.36) ** 2));
       let bunch = 0;
       for (const w of wr) {
         const da = Math.atan2(Math.sin(a - w.a0), Math.cos(a - w.a0));
@@ -5700,11 +5702,11 @@ function gloveArmGeometry(L = 0.24) {
         bunch += w.amp * along * arc;
       }
       rad += bunch;
-      // drawn in over the wrist to the hand's own size there, so that the
-      // glove runs on into the hand without a step
-      rad *= 1 - 0.26 * smooth(0.8, 1, t);
-      // round below the elbow, wider across than deep at the wrist
-      const sq = 1 + 0.2 * smooth(0.35, 1, t);
+      // (at the wrist the hand's own size there, so that the glove runs on
+      // into the hand without a step)
+      // broader across than deep from the elbow down, flatter still at the
+      // wrist
+      const sq = 1.1 + 0.12 * smooth(0.3, 1, t);
       return new THREE.Vector3(Math.cos(a) * rad * sq, -t * L, Math.sin(a) * rad / sq);
     }, NA, NT, { uvScale: [2, 2] });
   });
@@ -5720,10 +5722,12 @@ function gloveMaterial(white) {
     // mitten with no fingers in it)
     // (black kid, dressed glossier than the white, keeps a gleam along the
     // knuckles and down the forearm in candlelight: at the white's dull
-    // finish a black hand was a dark mitten with nothing to model it)
-    color: white ? 0xd8d1c3 : 0x141116, roughness: white ? 1.35 : 0.82, sheen: white ? 0.45 : 0.6, sheenColor: new THREE.Color(white ? 0xf1ebdf : 0x56505a),
+    // finish a black hand was a dark mitten with nothing to model it; but
+    // a satin gleam, not a wet one: glossier still, the long gloves read
+    // as latex)
+    color: white ? 0xd8d1c3 : 0x141116, roughness: white ? 1.35 : 0.98, sheen: white ? 0.45 : 0.7, sheenColor: new THREE.Color(white ? 0xf1ebdf : 0x56505a),
     sheenRoughness: 0.6, normalMap: texView('leather_red_02', 'nor', 9), normalScale: new THREE.Vector2(0.7, 0.7),
-    roughnessMap: texView('leather_red_02', 'rough', 9), envMapIntensity: white ? 0.3 : 0.5, specularIntensity: white ? 0.6 : 0.9,
+    roughnessMap: texView('leather_red_02', 'rough', 9), envMapIntensity: white ? 0.3 : 0.45, specularIntensity: white ? 0.6 : 0.75,
   }));
 }
 
