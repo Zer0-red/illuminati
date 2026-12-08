@@ -531,7 +531,7 @@ def roll_tubes(skull, C, rolls):
             # the front end is not closed: the hair was wound on a paper, and
             # the roll is open down its middle, the hairs spiralling into a
             # shadowed hole (closed, it reads as a sawn log)
-            HOLE = 0.28
+            HOLE = 0.2
             # (the rim rounded over, a quarter round of RHO from the end face
             # into the roll's side: cut square, it read as a sawn tube)
             RHO = 0.22 * R
@@ -645,7 +645,7 @@ def roll_tubes(skull, C, rolls):
             Twh = np.broadcast_to(Tw[:, :1], Ph.shape)
             # (the spiral: the hairs creep round as they go in)
             UVh = np.stack([ang[:, None] / (2 * np.pi) + dd[None, :] * 0.35, np.broadcast_to(-dd[None, :] * R / 0.03, (NA, K))], -1)
-            shh = np.broadcast_to((0.05 + 0.36 * (1 - smooth(0.0, 1.0, dd)) ** 1.5)[None, :], (NA, K))
+            shh = np.broadcast_to((0.16 + 0.3 * (1 - smooth(0.0, 1.0, dd)) ** 1.5)[None, :], (NA, K))
             ms.grid(Ph, Nh, UVh, shh, np.ones((NA, K)), T=Twh)
     return ms
 
