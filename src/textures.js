@@ -1868,9 +1868,37 @@ export function featherTexture() {
     ctx.beginPath();
     ctx.moveTo(W / 2 - 2.2, 0); ctx.lineTo(W / 2 + 2.2, 0); ctx.lineTo(W / 2 + 0.6, H); ctx.lineTo(W / 2 - 0.6, H);
     ctx.fill();
-    const t = new THREE.CanvasTexture(c);
+    // (each barb a stroke a pixel wide on a clear canvas, whose bare texels
+    // are black: filtered and mipmapped with them, every barb took a dark
+    // fringe and the white plume read as greyed pink-brown. The colour is
+    // the feather's own everywhere, the strokes only in the coverage)
+    const src = ctx.getImageData(0, 0, W, H).data;
+    // and a little down between the barbs, the flue that makes the plume
+    // a soft froth rather than a fern of separate strokes (faint: laid
+    // thicker it was the milky film again)
+    const fl = canvas(W, H), fx = fl.getContext('2d');
+    fx.filter = 'blur(3px)';
+    fx.drawImage(c, 0, 0);
+    const flue = fx.getImageData(0, 0, W, H).data;
+    for (let i = 3; i < src.length; i += 4) src[i] = Math.max(src[i], Math.min(255, flue[i] * 0.7));
+    const px = new Uint8Array(W * H * 4);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const s = ((H - 1 - y) * W + x) * 4, d = (y * W + x) * 4, a = src[s + 3];
+        const k = Math.min(1, a / 96);
+        px[d] = 246 + (src[s] - 246) * k;
+        px[d + 1] = 243 + (src[s + 1] - 243) * k;
+        px[d + 2] = 236 + (src[s + 2] - 236) * k;
+        px[d + 3] = a;
+      }
+    }
+    const t = new THREE.DataTexture(px, W, H, THREE.RGBAFormat);
     t.colorSpace = THREE.SRGBColorSpace;
+    t.magFilter = THREE.LinearFilter;
+    t.minFilter = THREE.LinearMipmapLinearFilter;
+    t.generateMipmaps = true;
     t.anisotropy = 4;
+    t.needsUpdate = true;
     return t;
   });
 }
@@ -2278,7 +2306,9 @@ export function flowerSilk() {
     };
     const tone = (fn) => wrap(F, () => fn(F, null));
     // the silks: a polychrome palette after the Spitalfields flowered silks
-    const PAL = { leaf: '#86a462', leafDk: '#5f7e48', stem: '#7a8a4e', rose: ['#f0bcbc', '#e08c96', '#c8606e'], bud: '#e4949c', carn: ['#7f9a58', '#aab6e2'], gold: '#d8b866' };
+    // (dyed as the silks were, softly: a rose in sugar pinks, alone on the
+    // dark ground, read as a sticker on the cloth)
+    const PAL = { leaf: '#82996a', leafDk: '#5c7449', stem: '#76845a', rose: ['#eac8bc', '#d0988e', '#a86870'], bud: '#d89c98', carn: ['#7a9258', '#a8b0d4'], gold: '#d0b46c', sprig: ['#b4b8d8', '#e0b8ac', '#e6d8b0'] };
     const cut = (x, fn) => { x.save(); x.globalCompositeOperation = 'destination-out'; fn(); x.restore(); };
     const leafPath = (x, L, W) => {
       x.beginPath(); x.moveTo(0, 0);
@@ -2395,16 +2425,24 @@ export function flowerSilk() {
         paint(PAL.leaf, (x) => leaf(x, sx(y), y + 60, -Math.PI / 2 - sd * 2.3, 74, 22));
       }
     }
-    // sprigs strewn in the ground between the trails
-    for (const [px, py] of [[0.5, 0.1], [0.5, 0.6], [0.0, 0.35], [0.0, 0.85], [0.42, 0.36], [0.58, 0.86], [0.08, 0.1], [0.92, 0.6]]) {
+    // sprigs strewn in the ground between the trails: every other one only
+    // in the satin of the ground, the rest brocaded small in a flower silk
+    // of their own, so the ground is figured all over and the great flowers
+    // are not islands in it
+    let si = 0;
+    for (const [px, py] of [[0.5, 0.1], [0.5, 0.6], [0.0, 0.35], [0.0, 0.85], [0.42, 0.36], [0.58, 0.86], [0.08, 0.1], [0.92, 0.6], [0.25, 0.5], [0.75, 0.0], [0.3, 0.97], [0.7, 0.47]]) {
       const x0 = px * S + (r() - 0.5) * 30, y0 = py * S + (r() - 0.5) * 30, a = (r() - 0.5) * 1.2;
-      // (in the satin of the ground only: they are not brocaded)
-      tone((x) => {
-        x.save(); x.translate(x0, y0); x.rotate(a); x.scale(1.6, 1.6);
-        stemPath(x, [[0, 24], [0, -6]], 3); leaf(x, 0, 14, 0.5, 34, 10); leaf(x, 0, 8, Math.PI - 0.5, 30, 9);
-        for (let j = 0; j < 5; j++) { const aa = (j / 5) * Math.PI * 2 + 0.4; x.beginPath(); x.ellipse(Math.cos(aa) * 9, -10 + Math.sin(aa) * 9, 8, 6, aa, 0, Math.PI * 2); x.fill(); }
-        x.restore();
-      });
+      const at = (x, fn) => { x.save(); x.translate(x0, y0); x.rotate(a); x.scale(1.6, 1.6); fn(); x.restore(); };
+      const stalk = (x) => at(x, () => { stemPath(x, [[0, 24], [0, -6]], 3); leaf(x, 0, 14, 0.5, 34, 10); leaf(x, 0, 8, Math.PI - 0.5, 30, 9); });
+      const head = (x) => at(x, () => { for (let j = 0; j < 5; j++) { const aa = (j / 5) * Math.PI * 2 + 0.4; x.beginPath(); x.ellipse(Math.cos(aa) * 9, -10 + Math.sin(aa) * 9, 8, 6, aa, 0, Math.PI * 2); x.fill(); } });
+      if (si++ % 2 === 0) {
+        tone((x) => { stalk(x); head(x); });
+      } else {
+        paint(PAL.leafDk, stalk);
+        paint(PAL.sprig[(si >> 1) % 3], head);
+        // (its eye a stitch of gilt)
+        paint(PAL.gold, (x) => at(x, () => { x.beginPath(); x.arc(0, -10, 3.2, 0, Math.PI * 2); x.fill(); }));
+      }
     }
     const fd = F.getImageData(0, 0, S, S).data, md = M.getImageData(0, 0, S, S).data;
     // the thread colours, bled out past each shape's edge so the filtered

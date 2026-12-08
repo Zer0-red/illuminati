@@ -1147,6 +1147,70 @@ function neckRing(H, y, n = 48) {
   return (H[key] = { cx, cz, r, n });
 }
 
+// The throat's girth at a height round a fixed axis, for a stock wound on it:
+// the farthest point of the skin in each sector, the jaw's underside (in
+// front of the throat) left out
+function throatRing(H, y, n, cz) {
+  const p = H.geometry.attributes.position;
+  const r = new Float32Array(n);
+  for (let i = 0; i < p.count; i++) {
+    if (Math.abs(p.getY(i) - y) > 0.004) continue;
+    const x = p.getX(i), z = p.getZ(i);
+    if (Math.abs(x) > 0.085 || z < -0.08 || z > 0.094) continue;
+    const k = Math.round(((Math.atan2(x, z - cz) / (Math.PI * 2)) * n + n)) % n;
+    r[k] = Math.max(r[k], Math.hypot(x, z - cz));
+  }
+  for (let pass = 0; pass < 4; pass++) {
+    const q = r.slice();
+    for (let k = 0; k < n; k++) {
+      const a = q[(k + n - 1) % n], b = q[k], d = q[(k + 1) % n];
+      r[k] = b > 0 ? 0.25 * (a || b) + 0.5 * b + 0.25 * (d || b) : Math.max(a, d);
+    }
+  }
+  return r;
+}
+
+// A gentleman's stock: a band of fine white linen wound close round the
+// throat, high under the queue at the nape and dropping under the chin,
+// where the jabot falls from it; a few soft folds run round it, and its
+// edges roll over. (Without it a strip of bare, lit neck stood between the
+// wig and the coat collar, the brightest thing on the figure from behind.)
+function stockGeometry(H) {
+  return geo('stock-' + H.key, () => {
+    const n = 64, cz = 0.03;
+    const ys = [];
+    for (let y = 1.496; y <= 1.584; y += 0.008) ys.push(y);
+    const rings = ys.map((y) => throatRing(H, y, n, cz));
+    const radius = (y, a) => {
+      const f = Math.min(ys.length - 1.001, Math.max(0, (y - ys[0]) / 0.008));
+      const j = Math.floor(f), t = f - j;
+      const k = ((a / (Math.PI * 2)) * n % n + n) % n, k0 = Math.floor(k) % n, k1 = (k0 + 1) % n, s = k - Math.floor(k);
+      const at = (R) => R[k0] * (1 - s) + R[k1] * s;
+      return at(rings[j]) * (1 - t) + at(rings[j + 1]) * t;
+    };
+    const lo = (a) => 1.502 - 0.006 * (0.5 + 0.5 * Math.cos(a));
+    const hi = (a) => 1.574 - 0.034 * Math.pow(0.5 + 0.5 * Math.cos(a), 1.6);
+    const fold = (a, v) => Math.sin(v * Math.PI * 4.2 + 0.7 * Math.sin(a * 2 + 0.4) + 0.3 * Math.sin(a * 5));
+    return gridSurface((u, v) => {
+      const a = u * Math.PI * 2;
+      const y = lo(a) + (hi(a) - lo(a)) * v;
+      // close on the skin, easing out at the foot over the shoulders' rise
+      // and at the rolled top edge
+      const edge = Math.pow(Math.abs(v - 0.5) * 2, 6);
+      const r = radius(y, a) + 0.0032 + 0.0012 * fold(a, v) + 0.0016 * edge;
+      return new THREE.Vector3(Math.sin(a) * r, y, cz + Math.cos(a) * r);
+    }, 128, 14, {
+      uvFn: (u, v) => [u * 9, v],
+      // the folds' hollows and the shade under the rolled edges
+      shade: (u, v) => {
+        const a = u * Math.PI * 2;
+        const e = Math.min(v, 1 - v);
+        return (0.74 + 0.26 * (0.5 + 0.5 * fold(a, v))) * (0.72 + 0.28 * smooth(0, 0.18, e));
+      },
+    });
+  });
+}
+
 const PETTICOAT_EDGE = 0.07; // how far the robings and petticoat run under the robe
 
 // The robings go on up the bodice from the waist: up each front edge beside
@@ -3053,6 +3117,83 @@ function headWrap(H) {
 // A half mask's ties: a black silk ribbon from each wing, over the ear and
 // round the hair to the back of the head, tied there in a bow with its ends
 // hanging. In the mask's frame (hung 4 mm above the head's origin).
+// A bow's two loops either side of its knot at `knot`, the ribbon `s`
+// times a mask tie's: each loop the ribbon carried out from the knot on the
+// outside, folded round at its end about the ribbon's own width, and
+// brought back on the inside: its face toward whoever stands behind (-z),
+// gathered narrow at the knot and fanning out to the fold, standing a
+// little off what it is tied on (a loop drawn as a flat ring round an open
+// middle read as a paper cut-out, and as a squashed ball, black plastic).
+// `strip(pts, side, nrm, width)` lays each down.
+function bowLoops(knot, s, strip) {
+  for (const sd of [-1, 1]) {
+    const pts = [], nrm = [], side = [], wid = [];
+    const L = (sd < 0 ? 0.029 : 0.031) * s, D = 0.0075 * s;
+    for (let k = 0; k <= 32; k++) {
+      const t = (k / 32) * Math.PI * 2;
+      const u = 0.5 - 0.5 * Math.cos(t);
+      // (out on the outer layer, back on the inner; drooping a little
+      // toward the fold, the outer layer the higher)
+      const lx = sd * L * u;
+      const lz = (-0.0012 - 0.0045 * u) * s - D * 0.5 * Math.sin(t) * (0.6 + 0.4 * u);
+      const ly = (-0.004 * u * u + 0.0012 * Math.sin(t)) * s;
+      pts.push(knot.clone().add(new THREE.Vector3(lx, ly, lz)));
+      // the width upright, leaning with the loop's droop
+      side.push(new THREE.Vector3(-sd * 0.25 * u, 1, 0.15 * Math.sin(t)).normalize());
+      wid.push(0.0085 * s * (0.55 + 0.75 * Math.pow(u, 0.7)));
+    }
+    for (let k = 0; k < pts.length; k++) {
+      const tg = pts[Math.min(pts.length - 1, k + 1)].clone().sub(pts[Math.max(0, k - 1)]).normalize();
+      const n = new THREE.Vector3().crossVectors(side[k], tg).normalize();
+      // (facing out, away from the hair, on both layers: the material is
+      // two-sided and lights whichever face is seen)
+      if (n.z > 0) n.negate();
+      nrm.push(n);
+    }
+    strip(pts, side, nrm, (t) => wid[Math.round(t * 32)]);
+  }
+}
+
+// A flat strip along pts, its width across `side` (unit vectors), its face
+// toward nrm; `width` a number or a function of the share of the way along.
+function ribbonStrip(pts, side, nrm, width) {
+  const pos = [], nor = [], uv = [], idx = [];
+  let len = 0;
+  for (let k = 0; k < pts.length; k++) {
+    if (k) len += pts[k].distanceTo(pts[k - 1]);
+    const w = typeof width === 'function' ? width(k / (pts.length - 1)) : width;
+    for (const sd of [-0.5, 0.5]) {
+      const p = pts[k].clone().addScaledVector(side[k], sd * w);
+      pos.push(p.x, p.y, p.z); nor.push(nrm[k].x, nrm[k].y, nrm[k].z); uv.push(len / 0.02, sd + 0.5);
+    }
+    if (k) { const a = 2 * k - 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  return g;
+}
+
+// Black silk ribbon, a mask's ties and a bag wig's bow and bag: a satin
+// whose folds catch the light along them
+// (velvet at full sheen caught every lamp along its length, a silver band
+// across dark hair, and at less it was a flat black cut-out; at a satin
+// gown's gloss the narrow band read as a steel hoop round the head; and
+// the gowns' woven relief, a tile to a few millimetres, drew the narrow
+// ends as twisted cord: spread out here past seeing)
+function blackRibbon() {
+  return cached(matCache, 'maskTie', () => {
+    const m = Object.assign(cloneMat(fabric(0x0d0c10, 'satin')), {
+      side: THREE.DoubleSide, roughness: 0.42, specularIntensity: 0.45, envMapIntensity: 0.3, anisotropy: 0.5,
+    });
+    m.specularColor = new THREE.Color(0x8a8794);
+    if (m.normalMap) { m.normalMap = m.normalMap.clone(); m.normalMap.repeat.set(0.04, 0.04); m.normalMap.needsUpdate = true; }
+    return m;
+  });
+}
+
 function maskRibbon(H) {
   return geo('maskRibbon-' + H.key, () => {
     const W = headWrap(H), X0 = 0.042, Y = 0.004;
@@ -3107,32 +3248,7 @@ function maskRibbon(H) {
     // standing a little off the hair there (a loop drawn as a flat ring
     // round an open middle read as a paper cut-out).
     const knot = new THREE.Vector3(0, back.y, back.z - 0.003);
-    for (const sd of [-1, 1]) {
-      const pts = [], nrm = [], side = [], wid = [];
-      const L = sd < 0 ? 0.029 : 0.031, D = 0.0075;
-      for (let k = 0; k <= 32; k++) {
-        const t = (k / 32) * Math.PI * 2;
-        const u = 0.5 - 0.5 * Math.cos(t);
-        // (out on the outer layer, back on the inner; drooping a little
-        // toward the fold, the outer layer the higher)
-        const lx = sd * L * u;
-        const lz = -0.0012 - D * 0.5 * Math.sin(t) * (0.6 + 0.4 * u) - 0.0045 * u;
-        const ly = -0.004 * u * u + 0.0012 * Math.sin(t);
-        pts.push(knot.clone().add(new THREE.Vector3(lx, ly, lz)));
-        // the width upright, leaning with the loop's droop
-        side.push(new THREE.Vector3(-sd * 0.25 * u, 1, 0.15 * Math.sin(t)).normalize());
-        wid.push(0.0085 * (0.55 + 0.75 * Math.pow(u, 0.7)));
-      }
-      for (let k = 0; k < pts.length; k++) {
-        const tg = pts[Math.min(pts.length - 1, k + 1)].clone().sub(pts[Math.max(0, k - 1)]).normalize();
-        const n = new THREE.Vector3().crossVectors(side[k], tg).normalize();
-        // (facing out, away from the hair, on both layers: the material is
-        // two-sided and lights whichever face is seen)
-        if (n.z > 0) n.negate();
-        nrm.push(n);
-      }
-      strip(pts, side, nrm, (t) => wid[Math.round(t * 32)]);
-    }
+    bowLoops(knot, 1, strip);
     // the knot: the ribbon wrapped once round the gathered middle
     const kn = new THREE.SphereGeometry(0.0055, 14, 10).scale(0.9, 1.05, 0.75);
     kn.translate(knot.x, knot.y, knot.z - 0.0035);
@@ -4023,8 +4139,8 @@ function maskMaterial(type, H = null) {
 // ---------------------------------------------------------------- materials
 
 // tiles of the flowered silk to a unit of the garments' UVs (the skirt has
-// about three units to the metre: a repeat of some 45 cm, as on the loom)
-const BROCADE_REP = 0.75;
+// about three units to the metre: a repeat of some 37 cm, as on the loom)
+const BROCADE_REP = 0.9;
 
 // tiles of the gowns' damask to a unit of the garments' UVs: woven to
 // the same repeat as the brocades
@@ -6125,7 +6241,7 @@ function neckSkinned(mesh, body, H) {
     const near = [];
     for (let i = 0; i < HP.count; i++) {
       const y = HP.getY(i);
-      if (y > 1.43 && y < 1.55 && Math.abs(HP.getX(i)) < 0.1) near.push(i);
+      if (y > 1.43 && y < 1.59 && Math.abs(HP.getX(i)) < 0.1) near.push(i);
     }
     g = mesh.geometry.clone();
     const P = g.attributes.position, v = new THREE.Vector3();
@@ -6602,6 +6718,15 @@ export function createCharacter(opts = {}) {
       return g;
     }), wool);
     body.add(collar);
+    // the linen stock round the throat, turning with the head
+    if (H) {
+      const stock = new THREE.Mesh(stockGeometry(H), cached(matCache, 'stockLinen', () => new THREE.MeshPhysicalMaterial({
+        color: 0xd4cec0, roughness: 0.74, sheen: 0.7, sheenColor: new THREE.Color(0xffffff), sheenRoughness: 0.45, vertexColors: true,
+      })));
+      stock.castShadow = true;
+      body.add(stock);
+      neckWorn.push(stock);
+    }
     // waistcoat glimpsed between the coat skirts, brass buttons, lace jabot
     const vest = new THREE.Mesh(geo('vest', () => {
       const g = new THREE.CylinderGeometry(0.17, 0.182, 0.36, 48, 12, true, -0.62, 1.24);
@@ -6675,7 +6800,9 @@ export function createCharacter(opts = {}) {
   // An uncovered head on a robed figure: a white stock round the throat,
   // and for a scholar the two starched bands of his gown falling from it.
   if (o.build === 'robe' && o.headwear === 'none') {
-    const lawn = cached(matCache, 'lawn', () => new THREE.MeshPhysicalMaterial({
+    // (not the jabot's 'lawn', which is shaded by its vertex colours: a
+    // stock without them would have come out black after a coat was built)
+    const lawn = cached(matCache, 'lawn-plain', () => new THREE.MeshPhysicalMaterial({
       color: 0xd6d0c2, roughness: 0.72, sheen: 0.8, sheenColor: new THREE.Color(0xffffff), sheenRoughness: 0.5, side: THREE.DoubleSide,
     }));
     body.add(new THREE.Mesh(geo('stock', () => {
@@ -7102,16 +7229,24 @@ export function createCharacter(opts = {}) {
       }
     } else {
       // the hair gathered at the nape into a black silk bag, tied with a bow
-      const silk = fabric(0x070607, 'satin');
-      const bag = new THREE.Mesh(geo('hairBag', () => {
-        // a square pillow of silk, drawn in at the top where the hair enters
-        const g = new THREE.SphereGeometry(1, 24, 18);
+      // (the ribbon of the masks' ties: a glossy satin pillow under two
+      // squashed balls read as a black plastic toy)
+      const silk = blackRibbon();
+      const bag = new THREE.Mesh(geo('hairBag2', () => {
+        // a square pillow of silk, drawn in at the top on its string where
+        // the hair enters, the gathers running down into it and dying out
+        const g = new THREE.SphereGeometry(1, 48, 28);
         const p = g.attributes.position;
         const sq = (v) => Math.sign(v) * Math.pow(Math.abs(v), 0.5);
         for (let i = 0; i < p.count; i++) {
           const x = sq(p.getX(i)), y = sq(p.getY(i)), z = p.getZ(i);
           const w = 0.62 + 0.38 * smooth(0.9, -0.3, y);
-          p.setXYZ(i, x * 0.037 * w, y * 0.036, z * 0.013 * (1 - 0.35 * Math.abs(y)));
+          // the gathers: soft flutes across the width, deepest under the
+          // string, a little uneven, as drawn-up silk lies
+          const gk = smooth(-0.35, 0.85, y);
+          const fl = Math.sin(x * 21 + 0.6 * Math.sin(x * 7)) * 0.5 + 0.5;
+          const zz = z * (1 - 0.35 * Math.abs(y)) * (1 + 0.3 * gk * (fl - 0.45));
+          p.setXYZ(i, x * 0.037 * w * (1 - 0.06 * gk * fl), y * 0.036, zz * 0.013);
         }
         g.computeVertexNormals();
         return g.translate(0, -0.098, -0.1);
@@ -7122,15 +7257,18 @@ export function createCharacter(opts = {}) {
       dress.add(bagPivot);
       const hang = (m) => { m.position.sub(bagPivot.position); bagPivot.add(m); };
       hang(bag);
-      for (const sd of [-1, 1]) {
-        const loop = new THREE.Mesh(geo('bagBow', () => new THREE.SphereGeometry(0.018, 14, 10).scale(1.2, 0.62, 0.42)), silk);
-        loop.position.set(sd * 0.019, -0.049, -0.104);
-        loop.rotation.z = sd * 0.35;
-        hang(loop);
-      }
-      const knot = new THREE.Mesh(geo('bagKnot', () => new THREE.SphereGeometry(0.008, 10, 8)), silk);
-      knot.position.set(0, -0.05, -0.108);
-      hang(knot);
+      // the bow over the string: two loops of a broad ribbon folded back on
+      // themselves either side of its knot
+      const bow = new THREE.Mesh(geo('bagBow2', () => {
+        const parts = [];
+        bowLoops(new THREE.Vector3(0, 0, 0), 2.2, (pts, side, nrm, width) => parts.push(ribbonStrip(pts, side, nrm, width)));
+        const kn = new THREE.SphereGeometry(0.0055 * 2.1, 16, 12).scale(0.9, 1.05, 0.7).translate(0, 0, -0.0035 * 2);
+        const m = mergeGeometries(parts.map((g) => g.toNonIndexed()).concat([kn.toNonIndexed()]));
+        m.computeBoundingSphere();
+        return m;
+      }), silk);
+      bow.position.set(0, -0.049, -0.106);
+      hang(bow);
     }
   }
   if (hooded) {
@@ -7259,22 +7397,8 @@ export function createCharacter(opts = {}) {
   mask.position.set(0, 0.004, 0.0);
   head.add(mask);
   if (H && HALF_MASKS.has(o.mask) && !hooded && !veiled) {
-    // tied on behind
-    // (black silk: a satin ribbon, whose folds catch the light along them;
-    // velvet at full sheen caught every lamp along its length, a silver
-    // band across dark hair, and at less it was a flat black cut-out)
-    // (a dull gleam: at a satin gown's gloss the narrow band read as a
-    // steel hoop round the head)
-    // (the gowns' woven relief, a tile to a few millimetres, drew the
-    // narrow ends as twisted cord: spread out here past seeing)
-    const tie = new THREE.Mesh(maskRibbon(H), cached(matCache, 'maskTie', () => {
-      const m = Object.assign(cloneMat(fabric(0x0d0c10, 'satin')), {
-        side: THREE.DoubleSide, roughness: 0.42, specularIntensity: 0.45, envMapIntensity: 0.3, anisotropy: 0.5,
-      });
-      m.specularColor = new THREE.Color(0x8a8794);
-      if (m.normalMap) { m.normalMap = m.normalMap.clone(); m.normalMap.repeat.set(0.04, 0.04); m.normalMap.needsUpdate = true; }
-      return m;
-    }));
+    // tied on behind, in black silk ribbon
+    const tie = new THREE.Mesh(maskRibbon(H), blackRibbon());
     tie.position.copy(mask.position);
     head.add(tie);
     // its two ends, each a pendulum from the knot, a little out of step
