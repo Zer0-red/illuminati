@@ -151,6 +151,48 @@ export function talkingHands(npc) {
     parent.add(goblet);
     goblet.position.set(grip.x, grip.y - (_box.min.y + 0.32 * (_box.max.y - _box.min.y)), grip.z);
   }
+  // Between their turns to speak, the hands are not set down like a
+  // puppet's: they drift a little at rest as the weight shifts and the
+  // breath comes and goes, and every so often one comes up to the other
+  // wrist, the lace, the fan, a fold of the cloth, and goes back (a figure
+  // whose hands never stirred read as a mannequin dressed and stood there).
+  let fidget = (globalThis.__fidget0 ?? 4) + rnd() * 10, fid = 0, fidD = 1, fidK = 0, lift0 = 0;
+  const amp = 0.6 + 0.8 * rnd();
+  const off = [V(0, 0, 0), V(0, 0, 0)], rp = V(0, 0, 0);
+  // the drift of each hand from its rest, and the fidget's lift (arm 0)
+  const drift = (t, dt, still) => {
+    fidget -= dt;
+    if (!still && fidget <= 0 && fid <= 0) { fid = fidD = 2.6 + rnd() * 2.2; fidK = rnd(); fidget = 9 + rnd() * 16; }
+    lift0 = 0;
+    if (fid > 0) { fid -= dt * (still ? 3 : 1); const T = 1 - Math.max(0, fid) / fidD; lift0 = ease(Math.min(1, Math.max(0, Math.min(T * 2.2, (1 - T) * 2.2)))); }
+    for (let i = 0; i < 2; i++) {
+      const ph = npc.phase * (i ? 2.31 : 1.07) + i * 1.9;
+      off[i].set(Math.sin(t * 0.31 + ph) * 0.009, Math.sin(t * 0.23 + ph * 1.7) * 0.007, Math.sin(t * 0.19 + ph * 0.6) * 0.008).multiplyScalar(amp);
+    }
+    // (the one that moves: up and in, toward the other hand at the waist)
+    const r = set.rest[0];
+    off[0].y += lift0 * (0.045 + 0.03 * fidK);
+    off[0].z += lift0 * 0.03;
+    off[0].x += lift0 * (0.03 + 0.02 * fidK) * Math.sign(-r.at.x || 1);
+  };
+  // (the goblet's hand keeps still: the goblet is not carried in it)
+  const restOther = () => {
+    if (goblet) return;
+    const r = set.rest[1];
+    reachArm(arms[1], rp.copy(r.at).add(off[1]), r.pole, r.dir, r.up);
+  };
+  const idleHands = (t, dt) => {
+    drift(t, dt, false);
+    const r = set.rest[0];
+    reachArm(arms[0], rp.copy(r.at).add(off[0]), r.pole, r.dir, r.up);
+    restOther();
+    // (the fingers easing, and curling a little as the hand comes up)
+    const kf = 1 - Math.exp(-dt * 3);
+    fing[0] += (0.12 + 0.35 * lift0 + 0.05 * Math.sin(t * 0.4 + npc.phase) - fing[0]) * kf;
+    fing[1] += (0 - fing[1]) * kf;
+    fing[2] += (0.15 * lift0 * fidK - fing[2]) * kf;
+    handShape(arms[0].hand, Math.max(0, fing[0]), fing[1], fing[2]);
+  };
   return {
     update(t) {
       const dt = last === null ? 0 : Math.min(0.1, Math.max(0, t - last));
@@ -164,7 +206,8 @@ export function talkingHands(npc) {
       lift += ((addressing ? 1 : 0) - lift) * (1 - Math.exp(-dt * 3));
       w += (target - w) * (1 - Math.exp(-dt * (speaking ? 2.2 : 3)));
       if (w < 0.002 && !speaking) {
-        if (w > 0) { w = 0; reachArm(arms[0], set.rest[0].at, set.rest[0].pole, set.rest[0].dir, set.rest[0].up); fing.fill(0); handShape(arms[0].hand); }
+        w = 0;
+        idleHands(t, dt);
         return;
       }
       if (t > next) {
@@ -176,7 +219,9 @@ export function talkingHands(npc) {
       const k = 1 - Math.exp(-dt * 4.5);
       cur.at.lerp(pose.at, k); cur.pole.lerp(pose.pole, k); cur.dir.lerp(pose.dir, k); cur.up.lerp(pose.up, k);
       const e = ease(Math.min(1, w)), r = set.rest[0];
-      out.at.lerpVectors(r.at, cur.at, e);
+      drift(t, dt, true);
+      out.at.lerpVectors(r.at, cur.at, e).addScaledVector(off[0], 1 - e);
+      restOther();
       // the hand drops a little on each stressed word, with the nod
       out.at.y -= (npc.nod || 0) * 0.45 * e;
       out.at.y += lift * 0.18 * e;
