@@ -2942,12 +2942,24 @@ function hoodLining(color) {
   });
 }
 
-function hoodGeometry(R = 0.15, peakAmt = 0.045, key = 'hood') {
+function hoodGeometry(R = 0.15, peakAmt = 0.045, key = 'hood', clear = null) {
   // (the robes' hoods and a bauta's silk zendale fall in draped folds, with
   // a flat turned-back hem round the face; smooth, with a rolled rim, the
   // zendale read as a diver's rubber hood)
   const drape = key === 'hood' || key === 'zendale-draped';
-  return geo(key === 'hood' ? 'hood-draped' : key, () => {
+  return geo((key === 'hood' ? 'hood-draped' : key) + (clear ? '-' + clear.key : ''), () => {
+    // A full mask is tied on over the hood: the hood's lip lies back
+    // behind the mask's edge and frames it. (Hung over it, the lip and the
+    // cowl under the chin cut across a bauta's lower cheeks in a ragged
+    // step, its jutting jaw standing out of the cloth.)
+    // (a soft minimum: clamped hard, vertex by vertex, the cloth's edge
+    // behind the mask was a sawtooth where the grid crossed the line)
+    const SK = globalThis.__hoodSK ?? 0.016;
+    const tuck = clear ? (p) => {
+      const zm = clear.z(p.x, p.y), h = Math.max(SK - Math.abs(p.z - zm), 0) / SK;
+      p.z = Math.min(p.z, zm) - h * h * SK * 0.25;
+      return p;
+    } : (p) => p;
     const col = drape ? hoodColumns(5) : (u) => u * Math.PI * 2;
     // Spherical coordinates around +z (the face). The opening is the rim t=0,
     // an ellipse, and the cloth runs back over the head to the nape.
@@ -2991,7 +3003,7 @@ function hoodGeometry(R = 0.15, peakAmt = 0.045, key = 'hood') {
         p.z += (Math.max(p.z, zf) - p.z) * under;
         p.y -= 0.04 * under * v;
       }
-      return p;
+      return tuck(p);
     };
     // (the cloth's UVs by the angle round the opening, not by column, so the
     // weave keeps its size across the crowded columns of the seam)
@@ -3022,9 +3034,9 @@ function hoodGeometry(R = 0.15, peakAmt = 0.045, key = 'hood') {
       // (thin under the chin, where a bauta's jaw stands out over it)
       const chin = 1 - smooth(0.4, 0.85, -Math.sin(col(u)));
       const w = 0.0145 * chin * (1 + 0.12 * Math.sin(u * Math.PI * 2 * 7 + 0.6)), h = 0.0058 * chin;
-      return ctr.clone()
+      return tuck(ctr.clone()
         .addScaledVector(bk, w * (0.62 + Math.cos(th)) + 0.008 * (1 - chin))
-        .addScaledVector(nrm, h * (0.35 + Math.sin(th)));
+        .addScaledVector(nrm, h * (0.35 + Math.sin(th))));
     }, 12, RU, { uvScale: [0.25, 6] });
     return mergeGeometries([shell.toNonIndexed(), lip.toNonIndexed()]);
   });
@@ -3118,6 +3130,19 @@ const MASK_KIND = {
   volto: 'full', player: 'full', gold: 'full', bauta: 'bauta', sentinel: 'full', red: 'full', scholar: 'full',
   colombina: 'half', feather: 'half', silver: 'half', gm: 'full', plague: 'upper', sleeper: 'full',
 };
+
+// A full mask's outline as its half-width at a height (maskOutline's),
+// with its top and bottom
+function maskSpan(kind) {
+  const top = 0.105, bottom = kind === 'bauta' ? -0.15 : kind === 'upper' ? -0.06 : -0.126;
+  const w = (y) => {
+    if (kind === 'bauta') return y < -0.02 ? 0.078 * (1 - 0.25 * smooth(-0.02, -0.15, y)) : 0.076 * Math.sqrt(Math.max(0, 1 - ((y + 0.02) / 0.125) ** 2));
+    if (kind === 'upper') return 0.076 * Math.sqrt(Math.max(0, 1 - ((y - 0.02) / 0.09) ** 2)) * (y < -0.03 ? 0.85 : 1);
+    const t = (y - (top + bottom) / 2) / ((top - bottom) / 2);
+    return 0.078 * Math.sqrt(Math.max(0, 1 - t * t));
+  };
+  return { top, bottom, w };
+}
 
 function maskOutline(kind) {
   const s = new THREE.Shape();
@@ -5995,6 +6020,22 @@ function laceMaterial(hang = false, down = null) {
           k = kl > 1e-4 ? k / kl : vec3(1.0, 0.0, 0.0);
           float th = min(2.0, acos(clamp(-h.y, -1.0, 1.0))) * smoothstep(0.0, 0.7, t);
           float c = cos(th), s = sin(th);
+          // Fallen to one side, the lace gathers in under the band toward
+          // where it hangs and falls there in a narrow cascade: turned
+          // whole, the ruffle stood out from a raised arm as a stiff fan of
+          // straight flutes, a dry palm frond.
+          float laceRot = 0.0;
+          {
+            float hl = length(h.xz);
+            if (hl > 1e-3) {
+              float ah = atan(h.z, h.x), ap = atan(p.z, p.x), rp = length(p.xz);
+              float da = atan(sin(ap - ah), cos(ap - ah));
+              float g = ${(globalThis.__laceGather ?? 0.0).toFixed(3)} * smoothstep(0.05, 0.9, t) * smoothstep(0.15, 0.8, hl) * (1.0 - bodyFrame);
+              laceRot = -da * g;
+              ap += laceRot;
+              p.xz = rp * vec2(cos(ap), sin(ap));
+            }
+          }
           float y = p.y + dn.y * 0.012 * t * t;
           p = vec3(p.x, 0.0, p.z) + laceTurn(vec3(0.0, y, 0.0), k, c, s);
           float rm = 0.034, rq = length(p.xz);
@@ -6005,6 +6046,7 @@ function laceMaterial(hang = false, down = null) {
           vec3 rn = normalize(vec3(position.x, -0.35 * length(position.xz), position.z));
           rn *= sign(dot(objectNormal, rn) + 1e-4);
           objectNormal = normalize(mix(objectNormal, rn, 0.55));
+          objectNormal = laceTurn(objectNormal, vec3(0.0, 1.0, 0.0), cos(-laceRot), sin(-laceRot));
           objectNormal = laceTurn(objectNormal, k, c, s);
           gLaceP = p + swing;
         }`).replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -8091,7 +8133,21 @@ export function createCharacter(opts = {}) {
     }
   }
   if (hooded) {
-    const hood = new THREE.Mesh(hoodGeometry(), fabric(o.hoodColor || o.robe, 'velvet'));
+    // (in the head's frame, the hood is hung 15 mm above its origin and
+    // the masks 4 mm: the mask's back is 1.2 mm off the face's relief)
+    const mk = MASK_KIND[o.mask];
+    let clear = null;
+    if (mk === 'full' || mk === 'bauta') {
+      const { top, bottom, w } = maskSpan(mk);
+      const [gap, K] = globalThis.__hoodClear ?? [0.008, 0.8];
+      clear = { key: o.mask + (H ? '-' + H.key : ''), z: (x, y) => {
+        const ym = y + 0.011, yc = Math.min(top, Math.max(bottom, ym)), wc = w(yc);
+        const xc = Math.max(-wc, Math.min(wc, x));
+        const e = Math.max(Math.abs(x) - wc, bottom - ym, ym - top);
+        return faceRelief(xc, yc, o.mask, H) + 0.0012 - gap + K * Math.max(0, e);
+      } };
+    }
+    const hood = new THREE.Mesh(hoodGeometry(0.15, 0.045, 'hood', clear), fabric(o.hoodColor || o.robe, 'velvet'));
     hood.position.set(0, 0.015, 0);
     dress.add(hood);
     const inner = new THREE.Mesh(geo('hoodInner', () => {
