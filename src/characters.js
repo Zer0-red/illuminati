@@ -3208,16 +3208,17 @@ function eyeHole(side) {
 // in the corners of the eye holes. Far too fine for the shadow maps, and
 // without it every mask sat on the face like a sticker.)
 const MASK_BOX = new THREE.Vector4(-0.13, -0.19, 0.26, 0.34);
-function maskShadeMap(H, type) {
-  return cached(matCache, 'masksd-' + H.key + '-' + type, () => {
+function maskShadeMap(H, type, bare = false) {
+  const wraps = maskWraps(type, H, bare);
+  return cached(matCache, 'masksd-' + H.key + '-' + type + (wraps ? '-wrap' : ''), () => {
     const kind = MASK_KIND[type] || 'full';
     const shape = maskOutline(kind);
     if (type !== 'sleeper') shape.holes.push(eyeHole(-1), eyeHole(1));
     const { shape: outer, holes } = shape.extractPoints(48);
-    const W = kind === 'half' ? headWrap(H) : null, X0 = 0.042;
+    const W = kind === 'half' || wraps ? headWrap(H, wraps) : null, X0 = 0.042;
     const place = (v) => {
       if (!W || Math.abs(v.x) <= X0 - 0.012) return [v.x, v.y];
-      const [wx] = W.at(v.x, v.y + 0.004, 0.0062, X0);
+      const [wx] = W.at(wrapX(kind, v.x, X0), v.y + 0.004, 0.0062, X0);
       const k = smooth(X0 - 0.012, X0 + 0.01, Math.abs(v.x));
       return [v.x + (wx - v.x) * k, v.y];
     };
@@ -3264,8 +3265,9 @@ function maskShadeMap(H, type) {
 // outward from the front so that a point of the mask can be laid at a
 // length along the surface rather than projected onto it.
 const WRAP_ZC = 0.035, WRAP_NA = 192, WRAP_NY = 72, WRAP_Y0 = -0.16, WRAP_DY = 0.32 / WRAP_NY;
-function headWrap(H) {
-  if (H.wrap) return H.wrap;
+function headWrap(H, soft = false) {
+  const key = soft ? 'wrapSoft' : 'wrap';
+  if (H[key]) return H[key];
   const R = new Float32Array(WRAP_NA * WRAP_NY);
   const add = (x, y, z) => {
     if (y < WRAP_Y0 || y >= WRAP_Y0 + 0.32) return;
@@ -3305,15 +3307,27 @@ function headWrap(H) {
     if (!empty) break;
   }
   const raw = R.slice();
-  for (let it = 0; it < 4; it++) {
+  const pass = (f) => {
     const N = R.slice();
     for (let j = 0; j < WRAP_NY; j++) for (let i = 0; i < WRAP_NA; i++) {
       const at = (jj, ii) => R[Math.min(WRAP_NY - 1, Math.max(0, jj)) * WRAP_NA + ((ii + WRAP_NA) % WRAP_NA)];
-      N[j * WRAP_NA + i] = 0.4 * at(j, i) + 0.15 * (at(j + 1, i) + at(j - 1, i) + at(j, i + 1) + at(j, i - 1));
+      N[j * WRAP_NA + i] = f(at, j, i);
     }
     R.set(N);
+  };
+  const blur = (at, j, i) => 0.4 * at(j, i) + 0.15 * (at(j + 1, i) + at(j - 1, i) + at(j, i + 1) + at(j, i - 1));
+  if (soft) {
+    // (for a full mask's board, laid over the cheeks in one sweep: the
+    // envelope of the sculpt's points, then well smoothed. Kept to the
+    // highest point of each cell, as the wings are, the rows came out
+    // ragged, and the board laid along them crumpled like paper.)
+    const [nd, nb] = globalThis.__wrapSoft ?? [2, 10];
+    for (let it = 0; it < nd; it++) pass((at, j, i) => Math.max(at(j, i), at(j + 1, i), at(j - 1, i), at(j, i + 1), at(j, i - 1)));
+    for (let it = 0; it < nb; it++) pass(blur);
+  } else {
+    for (let it = 0; it < 4; it++) pass(blur);
+    for (let k = 0; k < R.length; k++) R[k] = Math.max(R[k], raw[k]);
   }
-  for (let k = 0; k < R.length; k++) R[k] = Math.max(R[k], raw[k]);
   const radius = (a, y) => {
     const fa = ((a + Math.PI) / (2 * Math.PI)) * WRAP_NA - 0.5, fy = Math.min(WRAP_NY - 1.001, Math.max(0, (y - WRAP_Y0) / WRAP_DY - 0.5));
     const i0 = Math.floor(fa), ta = fa - i0, j0 = Math.floor(fy), ty = fy - j0;
@@ -3344,7 +3358,7 @@ function headWrap(H) {
     const nl = Math.hypot(nx, nz) || 1;
     return [q[0] + (nx / nl) * lift, q[1] + (nz / nl) * lift, a];
   };
-  return (H.wrap = { radius, at });
+  return (H[key] = { radius, at });
 }
 
 // A half mask's ties: a black silk ribbon from each wing, over the ear and
@@ -3658,8 +3672,29 @@ function maskBoard(shape, depth, bt, bs, h) {
   return g;
 }
 
-function maskGeometry(type, H = null) {
-  return geo('mask-' + type + (H ? '-' + H.key : ''), () => {
+// A full mask on a bare head is laid round the cheeks and the jaw as far
+// as its outline reaches, as the half masks' wings are round the temples,
+// each point at a length along the surface from where the face turns
+// (that length stretched, the face rounding away faster than the flat
+// board widens, so that from the front it still covers the cheek to its
+// side). Projected straight back, as it was, its sides stood off the
+// cheek: in profile a plate a finger's breadth from the face, and from
+// behind its white inside showed past the jaw as a slab. (Under a hood or
+// a veil the cloth covers its sides, and the hood is cut to the flat
+// mask's edge: there it stays as it was.)
+const FULL_WRAP = () => globalThis.__fullWrap ?? 1.25;
+function maskWraps(type, H, bare) {
+  return !!H && bare && (MASK_KIND[type] || 'full') === 'full' && FULL_WRAP() > 0;
+}
+// the length along the wrap for the flat outline's x
+function wrapX(kind, x, X0) {
+  const ax = Math.abs(x);
+  return kind === 'full' && ax > X0 ? Math.sign(x) * (X0 + (ax - X0) * FULL_WRAP()) : x;
+}
+
+function maskGeometry(type, H = null, bare = false) {
+  const wraps = maskWraps(type, H, bare);
+  return geo('mask-' + type + (H ? '-' + H.key : '') + (wraps ? '-wrap' : ''), () => {
     const kind = MASK_KIND[type] || 'full';
     const depth = 0.0028;
     // (the flat board is the same for every mask of a cut: triangulated
@@ -3671,8 +3706,9 @@ function maskGeometry(type, H = null) {
       return maskBoard(shape, depth, 0.0012, 0.0011, 0.0042);
     }).clone();
     const p = g.attributes.position;
-    // a half mask's wings wrap back round the temples, over the hair
-    const W = kind === 'half' && H ? headWrap(H) : null, X0 = 0.042;
+    // a half mask's wings wrap back round the temples, over the hair, and a
+    // full mask's sides round the cheeks
+    const W = (kind === 'half' || wraps) && H ? headWrap(H, wraps) : null, X0 = 0.042;
     // An old painted mask is antiqued: the grime of hands and candle smoke
     // works into its hollows (the eye sockets, beside the nose, under the
     // brow and the bauta's jaw) and is rubbed off its ridges, so even in a
@@ -3709,7 +3745,7 @@ function maskGeometry(type, H = null) {
         // from the face's own relief to the wrap, meeting it where the flat
         // and the wrapped surfaces cross x0 (both are 2 mm clear of the skin)
         const sd = Math.sign(x), lift = 0.0022 + (z - depth + 0.004);
-        const [wx, wz] = W.at(x, y + 0.004, lift, X0);
+        const [wx, wz] = W.at(wrapX(kind, x, X0), y + 0.004, lift, X0);
         const [, z0] = W.at(sd * X0, y + 0.004, lift, X0);
         const zf0 = faceRelief(sd * X0, y, type, H) + 0.004 + (z - depth);
         const k = smooth(X0 - 0.012, X0 + 0.01, Math.abs(x));
@@ -4929,8 +4965,8 @@ function withFace(base, H) {
   });
 }
 
-function humanSkin(H, color, hair = null, coif = false, age = 0, mask = null, choker = false) {
-  return cached(matCache, 'hskin-' + H.key + '-' + color + '-' + hair + (coif ? '-coif' : '') + (age ? '-age' + age : '') + (mask ? '-m' + mask : '') + (choker ? '-ck' : ''), () => {
+function humanSkin(H, color, hair = null, coif = false, age = 0, mask = null, choker = false, bare = false) {
+  return cached(matCache, 'hskin-' + H.key + '-' + color + '-' + hair + (coif ? '-coif' : '') + (age ? '-age' + age : '') + (mask ? '-m' + mask : '') + (choker ? '-ck' : '') + (mask && maskWraps(mask, H, bare) ? '-mw' : ''), () => {
     const mat = new THREE.MeshPhysicalMaterial({
       color: new THREE.Color(color).lerp(new THREE.Color(0xf2e6e0), 0.25),
       map: H.col, normalMap: H.nrm, aoMap: H.rao, roughnessMap: H.rao, roughness: 1,
@@ -4941,7 +4977,7 @@ function humanSkin(H, color, hair = null, coif = false, age = 0, mask = null, ch
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uPores = { value: H.pores };
       shader.uniforms.uMicro = { value: H.micro };
-      shader.uniforms.uMaskSD = { value: mask ? maskShadeMap(H, mask) : null };
+      shader.uniforms.uMaskSD = { value: mask ? maskShadeMap(H, mask, bare) : null };
       shader.uniforms.uMaskBox = { value: MASK_BOX };
       shader.uniforms.uMaskShade = { value: new THREE.Vector3(globalThis.__maskShadeW ?? 0.008, mask ? globalThis.__maskShade ?? 0.75 : 0, globalThis.__maskShadeDirect ?? 0.55) };
       shader.uniforms.uPore = { value: new THREE.Vector2(rep, 0.35) };
@@ -8094,7 +8130,7 @@ export function createCharacter(opts = {}) {
     if (o.age) hg = agedFace(H, hg, o.age);
     // a face whose lips are seen can smile
     if (HALF_MASKS.has(o.mask) || o.mask === 'none') hg = withFace(hg, H);
-    human = new THREE.SkinnedMesh(hg, humanSkin(H, o.skin, hooded || veiled ? null : o.hair, hooded, o.age || 0, o.mask !== 'none' && MASK_KIND[o.mask] ? o.mask : null, o.build === 'gown'));
+    human = new THREE.SkinnedMesh(hg, humanSkin(H, o.skin, hooded || veiled ? null : o.hair, hooded, o.age || 0, o.mask !== 'none' && MASK_KIND[o.mask] ? o.mask : null, o.build === 'gown', !hooded && !veiled));
     human.castShadow = true;
     body.add(human);
     // an old bare face's brows, hair by hair
@@ -8372,7 +8408,7 @@ export function createCharacter(opts = {}) {
   }
 
   // The mask
-  const mask = new THREE.Mesh(maskGeometry(o.mask, H), maskMaterial(o.mask, H));
+  const mask = new THREE.Mesh(maskGeometry(o.mask, H, !hooded && !veiled), maskMaterial(o.mask, H));
   mask.position.set(0, 0.004, 0.0);
   head.add(mask);
   if (H && HALF_MASKS.has(o.mask) && !hooded && !veiled) {
