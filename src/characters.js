@@ -4695,7 +4695,7 @@ export function withSkinScatter(mat) {
 // Light scatters further through skin in red than in blue: the diffuse
 // takes the fine relief (pores, creases) mostly in blue, the red seeing a
 // softer surface, and the shading wraps past the terminator most in red.
-const HSKIN_LIGHT = 'float gSkinThin = 0.2;\nvec3 gSkinGeo = vec3( 0.0, 0.0, 1.0 );\nfloat gLip = 0.0;\n' + THREE.ShaderChunk.lights_physical_pars_fragment.replace(
+const HSKIN_LIGHT = 'float gSkinThin = 0.2;\nvec3 gSkinGeo = vec3( 0.0, 0.0, 1.0 );\nfloat gLip = 0.0;\nvec3 gEarLat = vec3( 1.0, 0.0, 0.0 );\nfloat gEarK = 0.0;\n' + THREE.ShaderChunk.lights_physical_pars_fragment.replace(
   'reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F );',
   `{
     vec3 L = directLight.direction;
@@ -4706,8 +4706,12 @@ const HSKIN_LIGHT = 'float gSkinThin = 0.2;\nvec3 gSkinGeo = vec3( 0.0, 0.0, 1.0
     wrapped *= wrapped;
     reflectedLight.directDiffuse += wrapped * directLight.color * diffuseBRDF * ( 1.0 - F );
     vec3 th = normalize( directLight.direction + geometryNormal * 0.3 );
-    float tr = pow( saturate( dot( geometryViewDir, -th ) ), 4.0 ) * gSkinThin * gSkinThin;
-    reflectedLight.directDiffuse += tr * directLight.color * vec3( 1.0, 0.3, 0.14 ) * material.diffuseColor * 1.5;
+    // (an ear is lit through only by a light on its own side of the head:
+    // the skull stands between it and a light across the head, which lit
+    // both ears from behind like a pair of lanterns)
+    float occ = mix( 1.0, smoothstep( EAR_OCC, dot( L, gEarLat ) ), gEarK );
+    float tr = pow( saturate( dot( geometryViewDir, -th ) ), 4.0 ) * pow( gSkinThin, EAR_POW ) * occ;
+    reflectedLight.directDiffuse += tr * directLight.color * EAR_COL * material.diffuseColor * EAR_TR;
   }`,
 ).replace(
   // Light that reaches skin from all round, the room's ambient and its
@@ -5031,7 +5035,7 @@ function humanSkin(H, color, hair = null, coif = false, age = 0, mask = null, ch
       const I = H.info;
       shader.uniforms.uLip = { value: new THREE.Vector4(I.ul[0], I.mouth[0], I.ll[0], H.key === 'f' ? 0.0235 : 0.0255) };
       shader.fragmentShader = 'uniform sampler2D uPores, uMicro, uMaskSD;\nuniform vec4 uMaskBox;\nuniform vec3 uMaskShade;\nuniform vec2 uPore;\nuniform vec4 uHair;\nuniform float uCoif;\nvarying vec3 vScalp;\n' + hairRootGLSL(H.key) + FINE_HASH + SKIN_NOISE + shader.fragmentShader
-        .replace('#include <lights_physical_pars_fragment>', HSKIN_LIGHT.replace('SKIN_WARM', (globalThis.__skinWarm ?? 0.85).toFixed(3)))
+        .replace('#include <lights_physical_pars_fragment>', HSKIN_LIGHT.replace('SKIN_WARM', (globalThis.__skinWarm ?? 0.85).toFixed(3)).replace('EAR_OCC', (globalThis.__earOcc ?? [-0.3, 0.25]).map((v) => v.toFixed(3)).join(', ')).replace('EAR_TR', (globalThis.__earTr ?? 0.45).toFixed(3)).replace('EAR_POW', (globalThis.__earPow ?? 3).toFixed(2)).replace('EAR_COL', `vec3( ${(globalThis.__earCol ?? [1, 0.45, 0.32]).map((v) => v.toFixed(3)).join(', ')} )`))
         .replace('#include <color_fragment>', `#include <color_fragment>
   // the hair's roots, and the fine hairs at its edge, over the scalp; a
   // hood's coif of black silk
@@ -5173,6 +5177,9 @@ function humanSkin(H, color, hair = null, coif = false, age = 0, mask = null, ch
   }`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
   gSkinThin = texture2D( roughnessMap, vRoughnessMapUv ).b * ( 1.0 - max( gHair, gCoif ) );
+  // the ears: out at the sides of the head, beyond the cheeks
+  gEarLat = normalize( vEarLat );
+  gEarK = smoothstep( ${(globalThis.__earX ?? [0.052, 0.064]).map((v) => v.toFixed(3)).join(', ')}, abs( vLipQ.x ) );
   roughnessFactor = mix( roughnessFactor, 0.62, max( gHair, gCoif ) );`)
         .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
   #ifdef USE_CLEARCOAT
@@ -5240,9 +5247,19 @@ function humanSkin(H, color, hair = null, coif = false, age = 0, mask = null, ch
   #endif`)
         // the inside of the mouth, in shadow behind the lips (assets.js)
         .replace('#include <opaque_fragment>', 'outgoingLight *= ( 1.0 - vMouth.x ) * ( 1.0 - 0.7 * gLipIn );\n#include <opaque_fragment>');
-      shader.fragmentShader = 'varying vec2 vMouth;\nfloat gLipIn = 0.0;\n' + LIP_CHUNK + shader.fragmentShader;
-      shader.vertexShader = 'attribute vec2 mouth;\nvarying vec2 vMouth;\nattribute vec3 scalp;\nvarying vec3 vScalp;\nvarying vec3 vLipQ;\n' + shader.vertexShader
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vMouth = mouth;\n  vScalp = scalp;\n  vLipQ = position - vec3( 0.0, 1.64, 0.01 );');
+      shader.fragmentShader = 'varying vec2 vMouth;\nvarying vec3 vEarLat;\nfloat gLipIn = 0.0;\n' + LIP_CHUNK + shader.fragmentShader;
+      shader.vertexShader = 'attribute vec2 mouth;\nvarying vec2 vMouth;\nattribute vec3 scalp;\nvarying vec3 vScalp;\nvarying vec3 vLipQ;\nvarying vec3 vEarLat;\n' + shader.vertexShader
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vMouth = mouth;\n  vScalp = scalp;\n  vLipQ = position - vec3( 0.0, 1.64, 0.01 );')
+        // (outward from the head on this vertex's side, carried by the
+        // bones as the head turns, in view space)
+        .replace('#include <skinnormal_vertex>', `#include <skinnormal_vertex>
+  {
+    vec3 lat = vec3( position.x >= 0.0 ? 1.0 : -1.0, 0.0, 0.0 );
+  #ifdef USE_SKINNING
+    lat = ( skinMatrix * vec4( lat, 0.0 ) ).xyz;
+  #endif
+    vEarLat = normalize( normalMatrix * lat );
+  }`);
       if (age) {
         // (the eyes in the mesh's frame: the head's, raised to the neck)
         const e = H.info.eyes;
@@ -5282,7 +5299,7 @@ function humanSkin(H, color, hair = null, coif = false, age = 0, mask = null, ch
   #include <emissivemap_fragment>`);
       }
     };
-    mat.customProgramCacheKey = () => 'hskin' + (age ? '-age' : '');
+    mat.customProgramCacheKey = () => 'hskin' + (age ? '-age' : '') + [globalThis.__earTr, globalThis.__earOcc, globalThis.__earX, globalThis.__earPow, globalThis.__earCol].join('/');
     if (age) {
       // an old skin: drier, its sheen and its varnish gone
       mat.sheen *= 0.5;
