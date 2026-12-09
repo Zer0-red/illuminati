@@ -232,26 +232,40 @@ export class CameraRig {
       const d = toF.length() || 1;
       toF.divideScalar(d);
       const side = new THREE.Vector3(toF.z, 0, -toF.x);
-      // stand on whichever shoulder has room, and from which the speaker
-      // can be seen: a wall or pillar on one side would otherwise push the
-      // camera into the player's own head, or stand between us and them
-      // the closer they stand, the further round the shoulder the lens
-      // swings, so our own head and hat keep to the edge of the frame and
-      // never cross the face we are talking to
-      const close = clamp((2.3 - d) / 1.1, 0, 1);
-      const BACK = 0.75 - 0.3 * close, SIDE = 1.0 + 0.5 * close;
-      if (this.shotSide == null) {
-        let best = 1, free = -1;
-        for (const sd of [1, -1]) {
-          const c = head.clone().addScaledVector(toF, -BACK).addScaledVector(side, SIDE * sd);
-          c.y = head.y + 0.05;
-          const f = raycastOccluders(head, c) + 1.5 * raycastOccluders(c, this.focus);
-          if (f > free + 0.05) { free = f; best = sd; }
+      // An over-the-shoulder shot on the long dialogue lens (25 degrees,
+      // ~44 across): the speaker on one third and our own head at the far
+      // edge, half out of frame, a soft dark shape that never crosses their
+      // face. So the lens stands ~1.25 m from our head and swings round the
+      // shoulder until the two sit ~28 degrees apart as it sees them -- the
+      // closer they stand, the further round. (Swung a fixed metre out to
+      // the side, the player fell wholly out of frame and the speaker stood
+      // alone at one side of an empty room.)
+      const shotAt = (R, sd, out) => {
+        let lo = 0.15, hi = 1.45;
+        for (let i = 0; i < 14; i++) {
+          const a = (lo + hi) / 2;
+          const sep = a - Math.atan2(R * Math.sin(a), d + R * Math.cos(a));
+          if (sep < 0.49) lo = a; else hi = a;
         }
-        this.shotSide = best;
+        const a = (lo + hi) / 2;
+        out.copy(head).addScaledVector(toF, -R * Math.cos(a)).addScaledVector(side, R * Math.sin(a) * sd);
+        out.y = head.y + 0.05;
+        return out;
+      };
+      if (this.shotSide == null) {
+        // stand on whichever shoulder has room and a clear view of them (a
+        // wall or pillar on one side would push the lens into our own head,
+        // or stand between us and them), drawing in to a tighter shot only
+        // if neither has
+        let best = -1;
+        const c = new THREE.Vector3();
+        for (const R of [1.25, 1.05]) for (const sd of [1, -1]) {
+          shotAt(R, sd, c);
+          const f = raycastOccluders(head, c) + 1.5 * raycastOccluders(c, this.focus) + (R > 1.1 ? 0.3 : 0);
+          if (f > best + 0.05) { best = f; this.shotSide = sd; this.shotR = R; }
+        }
       }
-      const shot = head.clone().addScaledVector(toF, -BACK).addScaledVector(side, SIDE * this.shotSide);
-      shot.y = head.y + 0.05;
+      const shot = shotAt(this.shotR ?? 1.25, this.shotSide, new THREE.Vector3());
       // the speaker on the third of the frame away from our shoulder, which
       // stays a soft shape at the edge: turn the lens ~9 degrees toward it
       // eyes on the upper third, the shoulders filling the band above the
@@ -284,9 +298,15 @@ export class CameraRig {
     // occlusion: pull the camera in front of walls
     const from = head.clone();
     from.y += 0.08;
-    const t = raycastOccluders(from, desired);
+    // (the ray runs a hand's breadth past the lens, which keeps that much
+    // clear of a wall behind it; in conversation a lens with open room
+    // round it stands where it was put -- kept a flat 0.25 m short, as the
+    // follow camera is, the dialogue shot sat crowded against our own head)
     const full = from.distanceTo(desired);
-    const allowed = Math.max(0.35, full * t - 0.25);
+    const reach = this._c || (this._c = new THREE.Vector3());
+    reach.copy(desired).sub(from).multiplyScalar((full + 0.25) / (full || 1)).add(from);
+    const t = raycastOccluders(from, reach);
+    const allowed = t >= 1 ? full - 0.25 * (1 - this.blend) : Math.max(0.35, (full + 0.25) * t - 0.25);
     const want = Math.min(full, allowed);
     this.curDist = want < this.curDist ? want : damp(this.curDist, want, 4, dt);
     const dir = desired.clone().sub(from).normalize();
