@@ -1805,30 +1805,44 @@ export function maskTexture(type) {
 export function featherTexture() {
   return cached('feather', () => {
     const smooth = (e0, e1, x) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
-    // an ostrich plume: a tapering shaft with long, soft barbs that sweep
-    // toward the tip and curl at their ends. They lie in wisps of a few
-    // barbs each with a little dark between (laid evenly, a stroke every
-    // pixel, they summed to a milky film: from the side the plume over the
-    // crown read as a sheet of frosted plastic), fuller near the shaft,
-    // breaking into single curling barbs at the edge
-    const W = 256, H = 512;
+    // An ostrich plume: a tapering shaft with long, soft barbs that sweep
+    // toward the tip, each finer and fainter along its length until it
+    // ends in nothing, its end drooping back a little, no two alike. They
+    // lie in loose wisps with a little dark between (laid evenly, a stroke
+    // every pixel, they summed to a milky film: from the side the plume
+    // over the crown read as a sheet of frosted plastic), fuller near the
+    // shaft. (Drawn a pixel wide to their ends, each ending in the same
+    // hook, the barbs read as a palm frond edged with a row of fish hooks,
+    // each wisp's strokes standing out of the dark between as hard bright
+    // lines.)
+    const W = 512, H = 1024;
     const c = canvas(W, H), ctx = c.getContext('2d');
     const r = mulberry32(31);
-    ctx.lineCap = 'round';
-    const barb = (y, side, w, lift, curl, a, lw, g) => {
-      const x0 = W / 2, ex = x0 + side * w, ey = y - lift;
-      ctx.strokeStyle = `rgba(${g},${g - 5},${g - 16},${a})`;
-      ctx.lineWidth = lw;
-      ctx.beginPath();
-      ctx.moveTo(x0, y);
-      ctx.bezierCurveTo(x0 + side * w * 0.3, y - lift * 0.25, x0 + side * w * 0.75, y - lift * 0.75, ex, ey);
-      // the end curls back over and down, a soft hook
-      ctx.quadraticCurveTo(ex + side * curl * 0.9, ey - curl * 0.2, ex + side * curl * 0.5, ey + curl * 0.8);
-      ctx.stroke();
+    ctx.lineCap = 'butt';
+    const bez = (p0, p1, p2, p3, t) => { const u = 1 - t; return u * u * u * p0 + 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t * p3; };
+    // a barb: a curve from the shaft out to its end, drawn in short pieces
+    // that thin and fade along it
+    const barb = (y, side, w, lift, droop, a, lw, g) => {
+      const x0 = W / 2, ex = x0 + side * w, ey = y - lift + droop;
+      const c1x = x0 + side * w * 0.32, c1y = y - lift * 0.5;
+      const c2x = x0 + side * w * 0.78, c2y = y - lift * 1.02 + droop * 0.15;
+      const N = 8;
+      let px = x0, py = y;
+      for (let k = 1; k <= N; k++) {
+        const t = k / N, tm = (k - 0.5) / N;
+        const qx = bez(x0, c1x, c2x, ex, t), qy = bez(y, c1y, c2y, ey, t);
+        ctx.strokeStyle = `rgba(${g},${g - 5},${g - 16},${(a * (1 - 0.9 * smooth(0.3, 1.0, tm))).toFixed(3)})`;
+        ctx.lineWidth = lw * (1 - 0.6 * tm);
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(qx, qy);
+        ctx.stroke();
+        px = qx; py = qy;
+      }
     };
     for (const side of [-1, 1]) {
-      let y = 14;
-      while (y < H - 6) {
+      let y = 28;
+      while (y < H - 12) {
         // (the canvas's top is the plume's tip: tb runs from the quill, 0,
         // to the tip, 1.) Bare at the quill, where the plume is set in its
         // clasp against the hair (barbed there, the vane lay over the crown
@@ -1836,29 +1850,30 @@ export function featherTexture() {
         const tb = 1 - y / H;
         const full = smooth(0.06, 0.4, tb) * (1 - 0.45 * Math.pow(smooth(0.68, 1.0, tb), 1.5));
         // a wisp: its barbs rooted close together along the shaft and
-        // running out together, each a little longer or shorter (and short
-        // enough that their curled ends stay on the card, not cut by its edge)
-        const n = 4 + Math.floor(r() * 6);
+        // running out together, each its own length, so that the plume's
+        // edge is ragged rather than cut round
+        const n = 3 + Math.floor(r() * 5);
         const w0 = full * W * 0.38 * (0.72 + r() * 0.34);
-        const lift = 22 + r() * 26 * tb + w0 * 0.15;
-        const curl = 3 + r() * 7;
-        const g0 = 222 + r() * 26;
+        const lift = 44 + r() * 52 * tb + w0 * 0.15;
+        const g0 = 224 + r() * 24;
         for (let i = 0; i < n; i++) {
-          const yy = y + i * (0.55 + r() * 0.4);
-          const w = w0 * (0.8 + r() * 0.3);
-          barb(yy, side, w, lift * (0.9 + r() * 0.2), curl * (0.6 + r() * 0.8), 0.28 + r() * 0.34, 0.7 + r() * 0.8, g0 + (r() - 0.5) * 10);
+          const yy = y + i * (1.1 + r() * 0.9);
+          const w = w0 * (0.62 + r() * 0.5);
+          // the end falls back under its own weight, the longer the more
+          const droop = (0.05 + r() * 0.3) * lift * (w / Math.max(w0, 1));
+          barb(yy, side, w, lift * (0.85 + r() * 0.3), droop, 0.24 + r() * 0.3, 1.1 + r() * 1.3, g0 + (r() - 0.5) * 10);
         }
         // now and then a single barb strays past the rest, fine and faint
-        if (r() < 0.35) barb(y + n * 0.5, side, w0 * (1.05 + r() * 0.2), lift * 1.1, curl * 1.4, 0.16 + r() * 0.14, 0.5 + r() * 0.4, g0);
+        if (r() < 0.4) barb(y + n * 0.7, side, w0 * (1.0 + r() * 0.25), lift * 1.1, lift * (0.2 + r() * 0.3), 0.14 + r() * 0.12, 0.9 + r() * 0.6, g0);
         // (and the gap before the next wisp)
-        y += n * 0.7 + 1.6 + r() * 2.6;
+        y += n * 1.3 + 3 + r() * 5;
       }
     }
     // the down near the shaft: short, dense, the plume's body
-    for (let y = 20; y < H - 6; y += 1.1) {
+    for (let y = 40; y < H - 12; y += 2.2) {
       for (const side of [-1, 1]) {
-        const w = (6 + r() * 10) * (0.3 + 0.7 * smooth(0.02, 0.25, 1 - y / H));
-        barb(y, side, w, 6 + r() * 6, 1 + r() * 2, 0.2 + r() * 0.2, 0.8 + r() * 0.6, 214 + r() * 20);
+        const w = (12 + r() * 20) * (0.3 + 0.7 * smooth(0.02, 0.25, 1 - y / H));
+        barb(y, side, w, 12 + r() * 12, 3 + r() * 5, 0.16 + r() * 0.18, 1.4 + r() * 1.2, 214 + r() * 20);
       }
     }
     const shaft = ctx.createLinearGradient(0, 0, 0, H);
@@ -1866,7 +1881,7 @@ export function featherTexture() {
     shaft.addColorStop(1, 'rgba(214,206,190,0.4)');
     ctx.fillStyle = shaft;
     ctx.beginPath();
-    ctx.moveTo(W / 2 - 2.2, 0); ctx.lineTo(W / 2 + 2.2, 0); ctx.lineTo(W / 2 + 0.6, H); ctx.lineTo(W / 2 - 0.6, H);
+    ctx.moveTo(W / 2 - 4.4, 0); ctx.lineTo(W / 2 + 4.4, 0); ctx.lineTo(W / 2 + 1.2, H); ctx.lineTo(W / 2 - 1.2, H);
     ctx.fill();
     // (each barb a stroke a pixel wide on a clear canvas, whose bare texels
     // are black: filtered and mipmapped with them, every barb took a dark
@@ -1877,10 +1892,10 @@ export function featherTexture() {
     // a soft froth rather than a fern of separate strokes (faint: laid
     // thicker it was the milky film again)
     const fl = canvas(W, H), fx = fl.getContext('2d');
-    fx.filter = 'blur(3px)';
+    fx.filter = 'blur(6px)';
     fx.drawImage(c, 0, 0);
     const flue = fx.getImageData(0, 0, W, H).data;
-    for (let i = 3; i < src.length; i += 4) src[i] = Math.max(src[i], Math.min(255, flue[i] * 0.7));
+    for (let i = 3; i < src.length; i += 4) src[i] = Math.max(src[i], Math.min(255, flue[i] * 0.6));
     const px = new Uint8Array(W * H * 4);
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
