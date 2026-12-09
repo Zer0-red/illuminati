@@ -3327,7 +3327,12 @@ function maskRibbon(H) {
         const w = typeof width === 'function' ? width(k / (pts.length - 1)) : width;
         for (const sd of [-0.5, 0.5]) {
           const p = pts[k].clone().addScaledVector(side[k], sd * w);
-          pos.push(p.x, p.y, p.z); nor.push(nrm[k].x, nrm[k].y, nrm[k].z); uv.push(len / 0.02, sd + 0.5);
+          // (a ribbon drawn tight over the hair is never a flat board: it
+          // rounds over the strands under it and its edges sink into them,
+          // so its gloss is a narrow line down it, not a grey band the
+          // width of it)
+          const n = nrm[k].clone().addScaledVector(side[k], sd * 1.1).normalize();
+          pos.push(p.x, p.y, p.z); nor.push(n.x, n.y, n.z); uv.push(len / 0.02, sd + 0.5);
         }
         if (k) { const a = 2 * k - 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
       }
@@ -4326,16 +4331,22 @@ function fabric(color, kind = 'velvet') {
     // gloss of a coloured silk is coloured, not the white of a varnish
     if (dm) {
       // the floats' direction from the map, the motif's across the ground's
-      mat.roughness = 1;
+      // (glossy enough that the satin ground lights up along each fold's
+      // crest and the figure goes dark against it, as a damask does: at the
+      // map's full roughness the skirt read as a printed cotton)
+      mat.roughness = globalThis.__silkR ?? 0.7;
       mat.roughnessMap = rep(dm.rough, DAMASK_REP);
       mat.anisotropyMap = rep(dm.aniso, DAMASK_REP);
       mat.envMapIntensity = 0.7;
     }
     if (kind === 'satin' || brocade || dm) {
-      mat.anisotropy = kind === 'satin' ? 0.8 : dm ? 0.8 : 0.5;
+      mat.anisotropy = kind === 'satin' ? 0.8 : dm ? (globalThis.__silkA ?? 0.55) : 0.5;
       mat.specularIntensity = kind === 'satin' || dm ? 0.95 : 0.85;
       const hsl = c.getHSL({});
       mat.specularColor = new THREE.Color().setHSL(hsl.h, Math.min(1, hsl.s * 0.7), 0.72);
+      // (silk fibroin's own reflectance, and the light that has passed
+      // through the dyed fibre and back: the damask's gloss is strong)
+      if (dm) mat.specularColor.multiplyScalar(globalThis.__silkS ?? 2);
     }
     let uThread = null, uPoly = null, uPolyMap = null;
     if (brocade) {
@@ -8029,7 +8040,9 @@ export function createCharacter(opts = {}) {
   head.add(mask);
   if (H && HALF_MASKS.has(o.mask) && !hooded && !veiled) {
     // tied on behind, in black silk ribbon
-    const tie = new THREE.Mesh(maskRibbon(H), blackRibbon());
+    // (without the satin's grazing sheen: the band is seen edge-on round
+    // the head, where the sheen lit the whole black ribbon a dull tan)
+    const tie = new THREE.Mesh(maskRibbon(H), cached(matCache, 'maskTieBand', () => Object.assign(cloneMat(blackRibbon()), { sheen: 0 })));
     tie.position.copy(mask.position);
     head.add(tie);
     // its two ends, each a pendulum from the knot, a little out of step
