@@ -5919,19 +5919,12 @@ function laceTexture() {
     x.fillStyle = '#000';
     x.fillRect(0, 0, S, S);
     const wrapX = (fn) => { for (const ox of [-S, 0, S]) { x.save(); x.translate(ox, 0); fn(); x.restore(); } };
-    // the net: three sets of threads at 60 degrees, fine as gauze (its
-    // mesh under a millimetre, a veil rather than a fishnet: the mip chain
-    // and alpha to coverage turn it into a thin translucence)
-    x.strokeStyle = 'rgba(255,255,255,0.6)';
-    x.lineWidth = 1.0;
-    const step = 6;
-    for (const ang of [0, Math.PI / 3, (2 * Math.PI) / 3]) {
-      const dx = Math.cos(ang), dy = Math.sin(ang), nx = -dy, ny = dx;
-      for (let k = -80; k <= 80; k++) {
-        const cx = S / 2 + nx * k * step, cy = S / 2 + ny * k * step;
-        x.beginPath(); x.moveTo(cx - dx * S, cy - dy * S); x.lineTo(cx + dx * S, cy + dy * S); x.stroke();
-      }
-    }
+    // the net is drawn in the shader (laceMaterial), its threads too fine for
+    // a texture: drawn here every six texels, the mip chain beat them into
+    // scanlines that ran across the lace like a striped plastic film. Here
+    // only where it lies: red, under the motifs (green, blue and red)
+    x.fillStyle = '#f00';
+    x.fillRect(0, 0, S, S);
     // the motifs: two sprays across the tile
     const r = mulberry32(31);
     const flower = (cx, cy, R) => {
@@ -5941,14 +5934,14 @@ function laceTexture() {
         x.beginPath(); x.ellipse(cx + Math.cos(a) * R * 0.62, cy + Math.sin(a) * R * 0.62, R * 0.42, R * 0.24, a, 0, Math.PI * 2); x.fill();
       }
       // open centre ringed with cord
-      x.fillStyle = '#000'; x.beginPath(); x.arc(cx, cy, R * 0.26, 0, Math.PI * 2); x.fill();
+      x.fillStyle = '#f00'; x.beginPath(); x.arc(cx, cy, R * 0.26, 0, Math.PI * 2); x.fill();
       x.strokeStyle = '#fff'; x.lineWidth = 3; x.beginPath(); x.arc(cx, cy, R * 0.26, 0, Math.PI * 2); x.stroke();
       x.lineWidth = 1.5; x.beginPath(); x.arc(cx, cy, R * 0.1, 0, Math.PI * 2); x.stroke();
     };
     const leaf = (cx, cy, L, a) => {
       x.save(); x.translate(cx, cy); x.rotate(a);
       x.fillStyle = '#fff'; x.beginPath(); x.ellipse(L / 2, 0, L / 2, L * 0.2, 0, 0, Math.PI * 2); x.fill();
-      x.strokeStyle = '#000'; x.lineWidth = 1.6; x.beginPath(); x.moveTo(L * 0.1, 0); x.lineTo(L * 0.85, 0); x.stroke();
+      x.strokeStyle = '#f00'; x.lineWidth = 1.6; x.beginPath(); x.moveTo(L * 0.1, 0); x.lineTo(L * 0.85, 0); x.stroke();
       x.restore();
     };
     const scroll = (pts, w) => {
@@ -6093,14 +6086,36 @@ function laceMaterial(hang = false, down = null, origin = null) {
       vertexColors: hang,
     });
     m.onBeforeCompile = (sh) => {
-      sh.fragmentShader = sh.fragmentShader.replace('#include <alphamap_fragment>', `#define LACE_LIFT ${hang ? '0.1' : '0.22'}
-        #include <alphamap_fragment>
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+        // The net ground, a honeycomb of twisted thread a millimetre across:
+        // the distance (in cells) from a point to the nearest side of its
+        // cell (pointy-topped hexagons a cell wide between their flats)
+        float laceHex(vec2 p) {
+          const vec2 s = vec2(1.0, 1.7320508);
+          vec4 hc = floor(vec4(p, p - vec2(0.5, 1.0)) / s.xyxy) + 0.5;
+          vec4 h = vec4(p - hc.xy * s, p - (hc.zw + 0.5) * s);
+          vec2 g = abs(dot(h.xy, h.xy) < dot(h.zw, h.zw) ? h.xy : h.zw);
+          return 0.5 - max(dot(g, s * 0.5), g.x);
+        }`).replace('#include <alphamap_fragment>', `#define LACE_LIFT ${hang ? '0.1' : '0.22'}
         {
           // (the threads, averaged away in the far mips, still hold the eye:
           // lace reads denser than its share of thread)
           vec2 tx = dFdx(vAlphaMapUv * 512.0), ty = dFdy(vAlphaMapUv * 512.0);
           float mip = max(0.0, 0.5 * log2(max(dot(tx, tx), dot(ty, ty))));
-          diffuseColor.a = min(0.95, diffuseColor.a * (1.0 + mip * LACE_LIFT));
+          vec3 lt = texture2D(alphaMap, vAlphaMapUv).rgb;
+          float motif = min(1.0, lt.g * (1.0 + mip * LACE_LIFT));
+          // the net, drawn thread by thread and antialiased by the pixel's
+          // own footprint; where a cell shrinks to a few pixels its threads
+          // give way to their average, an even milky veil (sampled from a
+          // texture, the threads beat with the pixels into scanlines)
+          vec2 q = vAlphaMapUv * vec2(512.0 / ${(globalThis.__laceCell ?? [7, 8.5])[0].toFixed(2)}, 512.0 / ${(globalThis.__laceCell ?? [7, 8.5])[1].toFixed(2)});
+          float fw = max(length(dFdx(q)), length(dFdy(q)));
+          const float W = ${(globalThis.__laceThread ?? 0.06).toFixed(3)};
+          float net = 1.0 - smoothstep(W - 0.6 * fw, W + 0.6 * fw, laceHex(q));
+          float mean = 1.0 - (1.0 - 2.0 * W) * (1.0 - 2.0 * W);
+          net = mix(net, mean, smoothstep(0.18, 0.45, fw));
+          net *= ${(globalThis.__laceNetA ?? 1).toFixed(3)} * (1.0 + mip * LACE_LIFT) * lt.r;
+          diffuseColor.a *= min(0.95, max(motif, net));
         }`);
       // a ruffle's lace is limp: whichever way the arm points, it falls
       // toward the floor, the lace below the arm hanging away from it and
@@ -6228,7 +6243,7 @@ function laceMaterial(hang = false, down = null, origin = null) {
         }`).replace('#include <begin_vertex>', `#include <begin_vertex>
         transformed = gLaceP;`);
     };
-    m.customProgramCacheKey = () => 'lace-mip' + (hang ? '-hang' : '');
+    m.customProgramCacheKey = () => 'lace-net' + (hang ? '-hang' : '') + [globalThis.__laceCell, globalThis.__laceThread, globalThis.__laceNetA].join('/');
     return m;
   };
   return down ? make() : cached(matCache, 'lace' + (hang ? '-hang' : ''), make);
