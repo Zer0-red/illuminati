@@ -674,7 +674,9 @@ export class NPCManager {
         // the turn comes in steps, quickest as the feet pass on each beat
         const beats = (t + p.offset) / beat;
         const spin = -(t * (Math.PI * 2 / (bar * 2)) + p.offset * 3 + 0.09 * Math.sin(beats * Math.PI * 2));
-        const R = 0.37;
+        // (a little more than an arm's length between them: closer, the
+        // joined hands crowded in front of their faces)
+        const R = 0.42;
         const ox = Math.cos(spin) * R, oz = Math.sin(spin) * R;
         p.a.pos.set(cx + ox, 0, cz + oz);
         p.b.pos.set(cx - ox, 0, cz - oz);

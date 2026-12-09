@@ -39,14 +39,17 @@ export function holdHands(p, rise = 0) {
   _l.set(_f.z, 0, -_f.x); // his left, her right
   const [aR, aL] = p.arms.a, [bR, bL] = p.arms.b;
   // raised: palm to palm, fingers up
-  _j.copy(_m).addScaledVector(_l, 0.27);
-  _j.y = 1.53 + rise;
+  // (out to the side of her face at the height of her temple, the arms in
+  // an open arch: at her eye level and nearer the middle, her forearm
+  // crossed in front of her mask as if she were shading her eyes)
+  _j.copy(_m).addScaledVector(_l, 0.35);
+  _j.y = 1.46 + rise;
   const poleHi = new THREE.Vector3().copy(UP).negate().addScaledVector(_l, 0.7);
   reach(A, aL, _j.clone().addScaledVector(_f, -0.035), poleHi, UP.clone().multiplyScalar(0.85).addScaledVector(_f, 0.4), _f.clone().negate());
   reach(B, bR, _j.clone().addScaledVector(_f, 0.035), poleHi, UP.clone().multiplyScalar(0.85).addScaledVector(_f, -0.4), _f);
   // low: his palm up beneath hers
-  _j.copy(_m).addScaledVector(_l, -0.24);
-  _j.y = 1.1 + rise;
+  _j.copy(_m).addScaledVector(_l, -0.27);
+  _j.y = 1.08 + rise;
   const poleLo = new THREE.Vector3().copy(UP).multiplyScalar(-0.6).addScaledVector(_l, -0.8);
   reach(A, aR, _j.clone().addScaledVector(_f, -0.05).addScaledVector(UP, -0.012), poleLo, _f.clone().addScaledVector(UP, -0.1), UP.clone().negate());
   reach(B, bL, _j.clone().addScaledVector(_f, 0.05).addScaledVector(UP, 0.012), poleLo, _f.clone().negate().addScaledVector(UP, -0.15), UP);
