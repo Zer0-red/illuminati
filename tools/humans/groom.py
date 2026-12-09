@@ -17,6 +17,7 @@ rng = np.random.default_rng(3)
 NAPE_SMOOTH = float(os.environ.get('NAPE_SMOOTH', 1.0))
 NAPE_RAMP = float(os.environ.get('NAPE_RAMP', 0.6))
 TRESS_BACK = float(os.environ.get('TRESS_BACK', 2.5))
+FRONT_RAMP = float(os.environ.get('FRONT_RAMP', 0.3))
 
 
 def smooth(a, b, x):
@@ -398,9 +399,11 @@ def combed(skull, key, C, G, flow, lift, N=360, M=48, NT=16):
     # ends, not as hair swept up from it)
     ramp = (0.0065 + 0.002 * (1 - front)) * (0.7 + 0.6 * np.append(stagger, stagger[0])[None, :])
     if key == 'f':
-        # (a lady's hair is drawn up off the brow from a clean line: a long
-        # fade there read as a fringe of comb teeth across the forehead)
-        ramp = ramp * (1 - 0.45 * front)
+        # (a lady's hair is drawn up off the brow from a clean line, but
+        # one that is hair growing from the skin: ended within three or four
+        # millimetres it was a cut edge, torn paper over the brow; a long fade
+        # read as a fringe of comb teeth across the forehead)
+        ramp = ramp * (1 + FRONT_RAMP * front)
         # (and at the nape thins out over the skin gradually and unevenly,
         # column by column, its fine hairs over the hair-tinted skin: ended
         # within a centimetre all along, it read as a brush, or as hair

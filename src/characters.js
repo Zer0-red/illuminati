@@ -5045,7 +5045,13 @@ function humanSkin(H, color, hair = null, coif = false, age = 0, mask = null, ch
   float hC = haz * 0.088 - hV * tan( hphi );
   float hpx = max( length( vec2( dFdx( hC ), dFdy( hC ) ) ), length( vec2( dFdx( hV ), dFdy( hV ) ) ) );
   // (not on the ear: scalp()'s box about it)
-  vec3 hea = step( vec3( 0.0855, -0.085, -0.04 ), vec3( abs( vLipQ.x ), vLipQ.y, vLipQ.z ) ) * step( vec3( -1.0, vLipQ.y, vLipQ.z ), vec3( 0.0, 0.055, 0.085 ) );
+  vec3 hea = step( vec3( 0.0855, -0.085, -0.04 ), vec3( abs( vLipQ.x ), vLipQ.y, vLipQ.z ) ) * step( vec3( -1.0, vLipQ.y, vLipQ.z ), vec3( 0.0, 0.055, 0.085 ) );${H.key === 'f' ? `
+  // Over a lady's brow and temples the tint under the hair follows its
+  // roots pixel by pixel and grows in only as the combed hair's own fade
+  // does: from the head's vertices it began a few millimetres below the
+  // roots and smeared, and under powdered hair it lay along the brow as a
+  // pale band under a cut edge.
+  gHair = mix( gHair, smoothstep( 0.0, ${(globalThis.__tintRamp ?? 0.006).toFixed(4)}, hV ) * uHair.a, ( 1.0 - smoothstep( 1.6, 2.0, abs( haz ) ) ) * ( 1.0 - hea.x * hea.y * hea.z ) );` : ''}
   if ( uHair.a > 0.0 && hV > -0.016 && hV < 0.004 && abs( haz ) < ${H.key === 'f' ? '2.4' : '3.2'} && hea.x * hea.y * hea.z < 0.5 ) {
     // one hair to a cell, 0.7 mm across and 4 mm up; none longer than
     // two cells, nor leaning further than two across
@@ -5560,8 +5566,17 @@ function wigMaterial(H, color, tex = H.lock, fuzz = false) {
   // lies (by alpha to coverage), so that close to it is a faint hair and
   // not a bristle, and far off the hairs together shade the skin as much
   // as they would
-  float gEdgeA = ${fuzz ? 'diffuseColor.a * 0.28 * vWigThin' : '-1.0'};` : `#include <color_fragment>
+  float gEdgeA = ${fuzz ? 'diffuseColor.a * 0.28 * vWigThin' : '-1.0'}, gAW = fwidth( diffuseColor.a );` : `#include <color_fragment>
   float gEdgeA = -1.0;
+  // (every derivative taken here, before the branches on the vertex
+  // alpha: taken inside them, they are undefined on the pixels along each
+  // branch's edge, and the end of the hairline's fade was drawn across the
+  // hair as a dotted line)
+  float gAW = fwidth( diffuseColor.a ), gFwV = fwidth( vMapUv.y ), gFwA = 0.0;
+  #ifdef USE_COLOR_ALPHA
+  gFwA = fwidth( vColor.a );
+  #endif
+  float gHpx = max( max( length( dFdx( vViewPosition ) ), length( dFdy( vViewPosition ) ) ), 1e-6 );
   #ifdef USE_COLOR_ALPHA
   {
     // The hairline. Cut from the texture, the clumps outlast the single
@@ -5571,8 +5586,8 @@ function wigMaterial(H, color, tex = H.lock, fuzz = false) {
     // and pointed where it starts (v runs across the comb, u along it).
     float e = clamp( ( vColor.a - 0.18 ) / 0.82, 0.0, 1.0 );
     if ( e < 0.98 ) {
-      float lf = log2( 1.0 / max( fwidth( vMapUv.y ) * 2.2, 1e-6 ) );
-      float cov = 0.0, hpx = max( max( length( dFdx( vViewPosition ) ), length( dFdy( vViewPosition ) ) ), 1e-6 );
+      float lf = log2( 1.0 / max( gFwV * 2.2, 1e-6 ) );
+      float cov = 0.0, hpx = gHpx;
       for ( int k = 0; k < 2; k ++ ) {
         float F = exp2( floor( lf ) + float( k ) );
         float hv = vMapUv.y * F + 0.004 * F * sin( vMapUv.x * 9.0 + vMapUv.y * 3.0 );
@@ -5607,6 +5622,10 @@ function wigMaterial(H, color, tex = H.lock, fuzz = false) {
       // shows between them and the edge melts rather than stops
       cov *= 0.45 + 0.55 * smoothstep( 0.0, 0.55, e );
       float body = diffuseColor.a / max( vColor.a, 0.01 );
+      // (sharpened as the alpha test sharpens it beyond: left soft, the
+      // locks thinned to a haze just short of where the fade ends, and
+      // the end of the fade drew a dotted line across the hair)
+      body = smoothstep( 0.45, 0.45 + max( gAW / max( vColor.a, 0.01 ), 1e-4 ), body );
       diffuseColor.a = mix( cov, body, smoothstep( 0.7, 0.98, e ) );
       gEdgeA = diffuseColor.a;
       // (the hairs at the hairline lie on the skin, out from under the rest:
@@ -5622,7 +5641,10 @@ function wigMaterial(H, color, tex = H.lock, fuzz = false) {
     // was a pale foam roller or a pastry laid against the head. So, as the
     // surface turns edge-on, the hairs across the roll (v) thin out one by
     // one, each at its own reach, about two pixels wide however near.
-    if ( abs( vColor.a - 253.0 / 255.0 ) < 0.0015 ) {
+    // (and the same all over the face: the combed hair's fade passes
+    // through that alpha too, and along that line it was shaded as a roll,
+    // a dotted line drawn across the hair a few millimetres in from its edge)
+    if ( abs( vColor.a - 253.0 / 255.0 ) < 0.0015 && gFwA < 1e-5 ) {
       // (a roll is a closed tube, its inside never to be seen: through the
       // gaps between the frayed hairs it showed as dark specks)
       if ( ! gl_FrontFacing ) discard;
@@ -5637,7 +5659,7 @@ function wigMaterial(H, color, tex = H.lock, fuzz = false) {
       // dotted it with dark specks in rows across it)
       float cov = 1.0;
       if ( g > 0.0 ) {
-        float lf = log2( 1.0 / max( fwidth( vMapUv.y ) * 2.0, 1e-6 ) );
+        float lf = log2( 1.0 / max( gFwV * 2.0, 1e-6 ) );
         float fr = 0.0;
         for ( int k = 0; k < 2; k ++ ) {
           float F = exp2( floor( lf ) + float( k ) );
@@ -5670,7 +5692,15 @@ function wigMaterial(H, color, tex = H.lock, fuzz = false) {
     diffuseColor.a = gEdgeA;
     if ( diffuseColor.a < 0.02 ) discard;
   } else {
-    #include <alphatest_fragment>
+    // (alphatest_fragment, with its derivative taken above)
+    #ifdef USE_ALPHATEST
+      #ifdef ALPHA_TO_COVERAGE
+      diffuseColor.a = smoothstep( alphaTest, alphaTest + gAW, diffuseColor.a );
+      if ( diffuseColor.a == 0.0 ) discard;
+      #else
+      if ( diffuseColor.a < alphaTest ) discard;
+      #endif
+    #endif
   }`);
     };
     mat.customProgramCacheKey = () => (tex === H.lock ? (fuzz ? 'wig-fuzz' : 'wig') : 'wig-shell');
