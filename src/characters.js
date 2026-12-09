@@ -4681,6 +4681,48 @@ float lipMask( vec3 q, out float upper, out float border, out float lineH ) {
 `;
 
 // (a cell's four random numbers, for the fine hairs at the hairline)
+// Skin is never one colour. The blood shows through it unevenly: in faint
+// blotches a couple of centimetres across with finer ones among them, and
+// more where the skin is thin or the vessels lie near (the ears, the tip and
+// wings of the nose, the chin, the caps of the shoulders, the breast where a
+// flush rises), and its oil is uneven too, the gloss broken up with it.
+// Drawn as one even tint, the bare shoulders and throats read as porcelain,
+// or as vinyl where the light caught them.
+const SKIN_NOISE = `float skHash( float n ) { return fract( sin( n ) * 43758.5453 ); }
+float skNoise( vec3 p ) {
+  vec3 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f );
+  float n = i.x + i.y * 57.0 + i.z * 113.0;
+  return mix( mix( mix( skHash( n ), skHash( n + 1.0 ), f.x ), mix( skHash( n + 57.0 ), skHash( n + 58.0 ), f.x ), f.y ),
+              mix( mix( skHash( n + 113.0 ), skHash( n + 114.0 ), f.x ), mix( skHash( n + 170.0 ), skHash( n + 171.0 ), f.x ), f.y ), f.z );
+}
+`;
+const skinLife = (H) => {
+  const I = H.info, f = (v) => v.toFixed(4);
+  const k = globalThis.__skinLife ?? 1.3;
+  // (the landmarks are [height, depth] in the head's frame: depth 0.01
+  // ahead of the shader's)
+  return `{
+    vec3 q = vLipQ, bq = vLipQ + vec3( 0.0, 1.64, 0.01 );
+    float m1 = skNoise( bq * 42.0 ), m2 = skNoise( bq * 150.0 + 7.0 );
+    float mot = ( m1 - 0.5 ) * 0.65 + ( m2 - 0.5 ) * 0.35;
+    float ax = abs( q.x );
+    float ear = smoothstep( 0.074, 0.088, ax ) * smoothstep( -0.085, -0.06, q.y ) * ( 1.0 - smoothstep( 0.03, 0.055, q.y ) )
+      * smoothstep( -0.05, -0.025, q.z ) * ( 1.0 - smoothstep( 0.055, 0.08, q.z ) );
+    float nose = exp( - ( q.x * q.x / 0.00028 + pow2( q.y - ${f(I.nose[0] - 0.002)} ) / 0.00016 ) ) * smoothstep( ${f(I.nose[1] - 0.05)}, ${f(I.nose[1] - 0.025)}, q.z );
+    float chin = exp( - ( q.x * q.x / 0.0004 + pow2( q.y - ${f(I.chin[0] + 0.006)} ) / 0.0002 ) ) * smoothstep( ${f(I.chin[1] - 0.045)}, ${f(I.chin[1] - 0.02)}, q.z );
+    float bx = abs( bq.x );
+    float sh = exp( - ( pow2( bx - 0.155 ) / 0.0016 + pow2( bq.y - 1.43 ) / 0.0012 ) );
+    float chest = exp( - ( bq.x * bq.x / 0.004 + pow2( bq.y - 1.33 ) / 0.0025 ) ) * smoothstep( 0.0, 0.06, bq.z );
+    float flush = ( 0.3 * ear + 0.2 * nose + 0.1 * chin + 0.1 * sh + 0.09 * chest ) * ( 0.7 + 0.6 * m1 );
+    flush *= ${f(k)} * ( 1.0 - gHair );
+    diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 1.0, 0.78, 0.77 ), clamp( flush, 0.0, 1.0 ) );
+    // the blotches: rosier and sallower by turns, a little lighter and darker
+    diffuseColor.rgb *= 1.0 + mot * vec3( 0.07, -0.015, -0.05 ) * ${f(k)} * ( 1.0 - gHair );
+    roughnessFactor = clamp( roughnessFactor + ( mot * 0.1 - 0.05 * nose ) * ${f(k)} * ( 1.0 - gHair ), 0.0, 1.0 );
+  }
+  `;
+};
+
 const FINE_HASH = `vec4 fineHash( vec2 p ) {
   vec4 p4 = fract( p.xyxy * vec4( 0.1031, 0.1030, 0.0973, 0.1099 ) );
   p4 += dot( p4, p4.wzxy + 33.33 );
@@ -4763,8 +4805,8 @@ function withFace(base, H) {
   });
 }
 
-function humanSkin(H, color, hair = null, coif = false, age = 0, mask = null) {
-  return cached(matCache, 'hskin-' + H.key + '-' + color + '-' + hair + (coif ? '-coif' : '') + (age ? '-age' + age : '') + (mask ? '-m' + mask : ''), () => {
+function humanSkin(H, color, hair = null, coif = false, age = 0, mask = null, choker = false) {
+  return cached(matCache, 'hskin-' + H.key + '-' + color + '-' + hair + (coif ? '-coif' : '') + (age ? '-age' + age : '') + (mask ? '-m' + mask : '') + (choker ? '-ck' : ''), () => {
     const mat = new THREE.MeshPhysicalMaterial({
       color: new THREE.Color(color).lerp(new THREE.Color(0xf2e6e0), 0.25),
       map: H.col, normalMap: H.nrm, aoMap: H.rao, roughnessMap: H.rao, roughness: 1,
@@ -4782,12 +4824,14 @@ function humanSkin(H, color, hair = null, coif = false, age = 0, mask = null) {
       // (the wig's own colour, as wigMaterial lifts it, in the shade of the
       // hair's underlayers)
       const hc = hair === null ? new THREE.Color(0) : new THREE.Color(hair);
-      if (hair !== null) hc.multiplyScalar((1.7 - 0.7 * hc.getHSL({}).l) * 0.42);
+      // (a powdered wig's roots are powdered too: grey at its hairline, they
+      // read as grime on the neck)
+      if (hair !== null) { const l = hc.getHSL({}).l; hc.multiplyScalar((1.7 - 0.7 * l) * 0.42 + 0.3 * l * l); }
       shader.uniforms.uHair = { value: new THREE.Vector4(hc.r, hc.g, hc.b, hair === null ? 0 : 0.92) };
       shader.uniforms.uCoif = { value: coif ? 1 : 0 };
       const I = H.info;
       shader.uniforms.uLip = { value: new THREE.Vector4(I.ul[0], I.mouth[0], I.ll[0], H.key === 'f' ? 0.0235 : 0.0255) };
-      shader.fragmentShader = 'uniform sampler2D uPores, uMicro, uMaskSD;\nuniform vec4 uMaskBox;\nuniform vec3 uMaskShade;\nuniform vec2 uPore;\nuniform vec4 uHair;\nuniform float uCoif;\nvarying vec3 vScalp;\n' + hairRootGLSL(H.key) + FINE_HASH + shader.fragmentShader
+      shader.fragmentShader = 'uniform sampler2D uPores, uMicro, uMaskSD;\nuniform vec4 uMaskBox;\nuniform vec3 uMaskShade;\nuniform vec2 uPore;\nuniform vec4 uHair;\nuniform float uCoif;\nvarying vec3 vScalp;\n' + hairRootGLSL(H.key) + FINE_HASH + SKIN_NOISE + shader.fragmentShader
         .replace('#include <lights_physical_pars_fragment>', HSKIN_LIGHT.replace('SKIN_WARM', (globalThis.__skinWarm ?? 0.85).toFixed(3)))
         .replace('#include <color_fragment>', `#include <color_fragment>
   // the hair's roots, and the fine hairs at its edge, over the scalp; a
@@ -4857,8 +4901,40 @@ function humanSkin(H, color, hair = null, coif = false, age = 0, mask = null) {
     float sdn = length( sq ) * sin( sroot ) - sq.y;
     float slen = ${H.key === 'f' ? '0.017' : '0.013'} + 0.006 * sin( saz * 17.0 + 0.4 ) + 0.004 * sin( saz * 31.0 + 2.2 );
     float sfade = sbk * ( 1.0 - smoothstep( 0.0, slen, sdn ) );
-    float snv = 0.75 + 0.25 * sin( saz * 59.0 + 1.3 ) * sin( saz * 23.0 + 0.4 );
-    gHair = max( gHair, uHair.a * ${H.key === 'f' ? '0.55' : '0.5'} * snv * sfade * sfade );
+    // (a soft tint only, deepest close under the hairline: broken into
+    // bands round the neck it read as streaks combed down it, or as grime;
+    // the hairs themselves are drawn one by one below)
+    gHair = max( gHair, uHair.a * ${H.key === 'f' ? '0.4' : '0.38'} * sfade * sfade );
+    // The fine hairs of the nape, combed up into the hair above with the
+    // rest: rooted down the neck, sparse and short far down and thicker
+    // toward the hairline, each leaning in a little toward the middle of the
+    // neck as the hair is gathered up, and drawn at its own width (as at the
+    // brow). Across the neck, the distance round from the middle of the
+    // back (the azimuth wraps there).
+    if ( uHair.a > 0.0 && sbk > 0.01 && sdn > -0.004 && sdn < slen + 0.008 ) {
+      const float NW = 0.0007, NH = 0.0035;
+      float bz = saz - sign( saz ) * 3.14159265;
+      float nU = bz * 0.088, nV = - sdn;
+      float npx = max( length( vec2( dFdx( nU ), dFdy( nU ) ) ), length( vec2( dFdx( nV ), dFdy( nV ) ) ) );
+      vec2 ncell = floor( vec2( nU / NW, nV / NH ) );
+      float nh = 0.0;
+      for ( int j = -2; j <= 0; j ++ ) for ( int i = -2; i <= 2; i ++ ) {
+        vec2 id = ncell + vec2( float( i ), float( j ) );
+        vec4 h = fineHash( id + vec2( 311.7, 91.3 ) ), h2 = fineHash( id + vec2( 57.1, 203.9 ) );
+        float v0 = ( id.y + h.y ) * NH;
+        float nr = smoothstep( - slen - 0.006, - 0.002, v0 );
+        if ( h.x > 0.08 + 0.8 * nr ) continue;
+        float L = ( 0.002 + 0.005 * h2.x ) * ( 0.45 + 0.55 * nr );
+        float t = ( nV - v0 ) / L;
+        if ( t < 0.0 || t > 1.0 ) continue;
+        float sl = - sign( bz ) * 0.18 + ( h.w - 0.5 ) * 0.35, cv = ( h2.y - 0.5 ) * 0.25;
+        float d = abs( nU - ( id.x + 0.1 + 0.8 * h.z ) * NW - L * ( sl * t + cv * t * t ) );
+        float w = ( 0.00002 + 0.00004 * h2.z * nr ) * ( 1.0 - 0.7 * t );
+        float cov = min( 1.0, 2.0 * w / ( npx + w ) ) * max( 0.0, 1.0 - 2.0 * d / ( npx + w ) ) * smoothstep( 0.0, 0.08, t );
+        nh = 1.0 - ( 1.0 - nh ) * ( 1.0 - cov );
+      }
+      gHair = max( gHair, nh * uHair.a * sbk * 0.85 );
+    }
   }
   diffuseColor.rgb = mix( diffuseColor.rgb, uHair.rgb, gHair );
   diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.012, 0.011, 0.013 ), gCoif );`)
@@ -4873,6 +4949,7 @@ function humanSkin(H, color, hair = null, coif = false, age = 0, mask = null) {
     reflectedLight.directDiffuse *= mix( 1.0, gRoll, 0.85 );
     reflectedLight.directSpecular *= gRoll;
   }
+  ${choker ? chokerShade(H) : ''}
   if ( uMaskShade.y > 0.0 ) {
     // the mask's contact shade: darkest at its edge, where it stands off
     // the skin on its padding, gone a centimetre out (maskShadeMap); only
@@ -4911,7 +4988,7 @@ function humanSkin(H, color, hair = null, coif = false, age = 0, mask = null) {
   mapN.xy += pA.xy * uPore.y + pB.xy * uPore.y * 0.5;
   roughnessFactor = clamp( roughnessFactor + ( length( pA.xy ) + 0.7 * length( pB.xy ) ) * 0.3, 0.0, 1.0 );`) + '\n  gSkinGeo = nonPerturbedNormal;')
         // the lips (LIP_CHUNK)
-        .replace('#include <emissivemap_fragment>', `${H.key === 'f' ? BACK_RELIEF(globalThis.__backRelief ?? 1.6) : ''}{
+        .replace('#include <emissivemap_fragment>', `${H.key === 'f' ? BACK_RELIEF(globalThis.__backRelief ?? 1.6) : ''}${skinLife(H)}{
     // court rouge, laid high on the apple of each cheek and drawn up
     // toward the temple under the mask: frank on the ladies, a touch on
     // the men (without it the powdered faces read as unpainted porcelain)
@@ -5316,6 +5393,11 @@ function wigMaterial(H, color, tex = H.lock, fuzz = false) {
       float body = diffuseColor.a / max( vColor.a, 0.01 );
       diffuseColor.a = mix( cov, body, smoothstep( 0.7, 0.98, e ) );
       gEdgeA = diffuseColor.a;
+      // (the hairs at the hairline lie on the skin, out from under the rest:
+      // the depth the vertex colours shade the underlayers with is not
+      // theirs. Shaded with it, they drew a grey line of grime round the
+      // nape of a powdered head)
+      diffuseColor.rgb *= mix( vec3( 1.0 ), 1.0 / max( vColor.rgb, vec3( 0.2 ) ), ${(globalThis.__edgeLift ?? 0.8).toFixed(3)} * ( 1.0 - smoothstep( 0.3, 0.9, e ) ) );
     }
     // The side rolls (their alpha a byte short of whole: groom.py's
     // ROLL_ALPHA). Hair wound round a roll is not a solid: where it turns
@@ -6647,6 +6729,31 @@ function normaliseForMerge(g, colors, extra) {
 
 const CHOKER_Y = globalThis.__chokerY ?? 1.506;
 
+// The velvet ribbon round a lady's throat lies on the skin, standing off it
+// by its own thickness: a little shade close under it, and a thinner line
+// along its upper edge. Far too fine for the shadow maps; without it the
+// ribbon was painted on the neck rather than tied round it. (In the
+// skinned mesh's own frame, as the ribbon is laid: lower at the throat
+// than at the nape, a centimetre and a half deep.)
+function chokerShade(H) {
+  const ring = neckRing(H, CHOKER_Y), f = (v) => v.toFixed(4);
+  let rm = 0;
+  for (let k = 0; k < ring.n; k++) rm += ring.r[k] / ring.n;
+  const k = globalThis.__chokerShade ?? 1;
+  return `{
+    vec3 cq = vLipQ + vec3( 0.0, 1.64, 0.01 ) - vec3( ${f(ring.cx)}, ${f(CHOKER_Y)}, ${f(ring.cz)} );
+    float cr = length( cq.xz );
+    float cy = cq.y + 0.0045 * cq.z / max( cr, 1e-4 );
+    float cdn = - cy - 0.0075, cup = cy - 0.0075;
+    float csh = cy < 0.0 ? 1.0 - smoothstep( 0.0, 0.006, cdn ) : 1.0 - smoothstep( 0.0, 0.0028, cup );
+    csh *= ( 1.0 - smoothstep( ${f(rm + 0.006)}, ${f(rm + 0.016)}, cr ) ) * ( cy > 0.0 ? 0.7 : 1.0 ) * ${f(k)};
+    reflectedLight.indirectDiffuse *= 1.0 - 0.6 * csh;
+    reflectedLight.indirectSpecular *= 1.0 - 0.7 * csh;
+    reflectedLight.directDiffuse *= 1.0 - 0.3 * csh * step( cy, 0.0 ) - 0.12 * csh * step( 0.0, cy );
+    reflectedLight.directSpecular *= 1.0 - 0.5 * csh;
+  }`;
+}
+
 // What is worn close round the throat (a lady's velvet choker, its cameo)
 // takes the neck's own skin weights, the body's, the head's and the jaw's
 // from the nearest points of the sculpted skin under it: held to the
@@ -7653,7 +7760,7 @@ export function createCharacter(opts = {}) {
     if (o.age) hg = agedFace(H, hg, o.age);
     // a face whose lips are seen can smile
     if (HALF_MASKS.has(o.mask) || o.mask === 'none') hg = withFace(hg, H);
-    human = new THREE.SkinnedMesh(hg, humanSkin(H, o.skin, hooded || veiled ? null : o.hair, hooded, o.age || 0, o.mask !== 'none' && MASK_KIND[o.mask] ? o.mask : null));
+    human = new THREE.SkinnedMesh(hg, humanSkin(H, o.skin, hooded || veiled ? null : o.hair, hooded, o.age || 0, o.mask !== 'none' && MASK_KIND[o.mask] ? o.mask : null, o.build === 'gown'));
     human.castShadow = true;
     body.add(human);
     // an old bare face's brows, hair by hair
