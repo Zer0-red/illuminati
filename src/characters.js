@@ -6112,6 +6112,38 @@ function gloveArmGeometry(L = 0.24) {
   });
 }
 
+// A coat's sleeve down the forearm under a robe's loose one, in the
+// forearm's frame (the elbow at the origin, the wrist 0.27 down -y): fitted,
+// creased where the arm bends and pushed into soft rings above the wrist,
+// ending inside the shirt's ruffles.
+function underSleeveGeometry() {
+  return geo('underSleeve', () => {
+    const r = mulberry32(17);
+    const wr = [];
+    for (let k = 0; k < 16; k++) {
+      const f = k / 15;
+      wr.push({ t: 0.08 + 0.86 * Math.pow(f, 0.75) + (r() - 0.5) * 0.05, a0: r() * Math.PI * 2, span: 1.4 + r() * 2.2,
+        amp: 0.0016 + r() * 0.0022, w: 0.012 + r() * 0.012, tilt: (r() - 0.5) * 0.1 });
+    }
+    return gridSurface((u, v) => {
+      const a = u * Math.PI * 2, t = v;
+      let rad = 0.037 - 0.008 * smooth(0.15, 1, t) + 0.0012 * Math.sin(a * 3 + t * 5);
+      for (const w of wr) {
+        const da = Math.atan2(Math.sin(a - w.a0), Math.cos(a - w.a0));
+        const dt = t - w.t - w.tilt * Math.sin(a - w.a0);
+        rad += w.amp * Math.exp(-((dt / w.w) ** 2)) * smooth(w.span / 2, w.span / 2 - 0.8, Math.abs(da));
+      }
+      // (closed at the wrist, rounded in under the ruffles where the hand
+      // comes out: open, the tube's far side, unlit from within, was a hole
+      // seen down the forearm through the lace)
+      const cap = Math.max(0, (t - 0.94) / 0.06);
+      const sq = 1.06 + 0.08 * t;
+      rad *= Math.sqrt(Math.max(0, 1 - cap * cap));
+      return new THREE.Vector3(Math.cos(a) * rad * sq, 0.03 - Math.min(t, 0.94) * 0.27 - 0.012 * Math.sin(cap * Math.PI / 2), Math.sin(a) * rad / sq);
+    }, 28, 56, { uvScale: [2, 3] });
+  });
+}
+
 // kid gloves: fine-grained leather, a soft sheen across the knuckles
 function gloveMaterial(white) {
   return cached(matCache, 'glove-' + white, () => new THREE.MeshPhysicalMaterial({
@@ -6510,6 +6542,10 @@ export function reachingArms(ch, { white = true, gripping = false, gripSide = 0 
       }
       swingingLace(tiers, { len: 0.08 });
     } else {
+      // the coat's sleeve inside the robe's: the loose sleeve's mouth is
+      // wide, and with nothing in it, seen from the side it was a black
+      // hole with the lace ring floating in it
+      fore.add(new THREE.Mesh(underSleeveGeometry(), fabric(new THREE.Color(o.robe).multiplyScalar(0.75).getHex(), 'wool')));
       // the shirt's lace ruffles falling from the cuff over the glove
       const ruffs = [];
       for (let k = 0; k < 2; k++) {
@@ -6661,6 +6697,10 @@ function hangingSleeve(orig) {
   let m = hangMats.get(orig);
   if (m) return m;
   m = orig.clone();
+  // (its inside drawn too: past the hem's few centimetres turned under,
+  // looking into the mouth of a raised sleeve saw through its far wall to
+  // the room behind)
+  m.side = THREE.DoubleSide;
   const hook = orig.onBeforeCompile, key = orig.customProgramCacheKey();
   m.onBeforeCompile = (sh, r) => {
     hook.call(orig, sh, r);
