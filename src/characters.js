@@ -7497,7 +7497,7 @@ export function createCharacter(opts = {}) {
   const seed = (seedCounter++ % 4) * 1.7 + 0.4;
   const cloth = fabric(o.robe, o.build === 'gown' ? (o.brocade ? 'brocade' : 'damask') : 'velvet');
   let garment = cloth;
-  let petticoat = null, robing = null, coatTrim = null, capeMat = null, robeTrim = null, capeTrim = null;
+  let petticoat = null, robing = null, coatTrim = null, capeMat = null, robeTrim = null, capeTrim = null, jabotMats = null;
   // worn round the throat, skinned to the neck with the head (neckSkinned)
   const neckWorn = [];
   const white = o.gloves === 'white' || (o.mask === 'bauta' && o.headwear === 'tricorn');
@@ -7874,11 +7874,14 @@ export function createCharacter(opts = {}) {
       return c;
     });
     const jk = JAB.key ?? '';
-    // the shirt's opening behind the frills, its lawn where they part
+    jabotMats = [lawn, jabotLace];
+    // the shirt's opening behind the frills, its lawn where they part (on
+    // the shirt, it does not swing with them)
+    const shirt = cached(matCache, 'lawn-shirt', () => lawn.clone());
     body.add(new THREE.Mesh(geo('jabotShirt' + jk, () => gridSurface((u, v) => {
       const y = JAB_TOP + 0.004 - v * (JAB_LEN + 0.004), x = (u - 0.5) * 0.012;
       return new THREE.Vector3(x, y, profileAt(COAT, Math.min(1.53, y)).b + 0.0025 - x * x * 3);
-    }, 4, 12, { shade: (u, v) => 0.42 * (0.7 + 0.3 * smooth(0, 0.1, v)) })), lawn));
+    }, 4, 12, { shade: (u, v) => 0.42 * (0.7 + 0.3 * smooth(0, 0.1, v)) })), shirt));
     body.add(new THREE.Mesh(jabotFrills('jabotLawn3' + jk, 0, JAB.lw ?? 0.58, 10), lawn));
     body.add(new THREE.Mesh(jabotFrills('jabotLace3' + jk, (JAB.lw ?? 0.58) - 0.04, 1, 7), jabotLace));
   } else {
@@ -8810,6 +8813,16 @@ export function createCharacter(opts = {}) {
     if (capeTrim) {
       const st = swayMaterial(capeTrim, sway, band);
       for (const c of body.children) if (c.isMesh && c.material === capeTrim) c.material = st;
+    }
+  }
+  // the jabot's frills are loose below their seam: they swing a little
+  // with the coat's momentum and bob at each step, the more toward the foot
+  // of the jabot (its hem a band set below it, so that the lowest flutes
+  // move by about half what a cape's hem does)
+  if (jabotMats && !globalThis.__jabStill) {
+    for (const mat of jabotMats) {
+      const sm = swayMaterial(mat, sway, globalThis.__jabBand ?? [1.49, 1.15, 0.3]);
+      for (const c of body.children) if (c.isMesh && c.material === mat) c.material = sm;
     }
   }
   // (a mask that will be lifted away is kept whole, not merged into the head)
