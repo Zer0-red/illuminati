@@ -3084,6 +3084,67 @@ function eyeHole(side) {
   return h;
 }
 
+// Where a mask lies on the face, seen from the front, for the skin's contact
+// shade round it (humanSkin): R the signed distance to the mask's edge,
+// outside positive (the eye holes are outside), 0.5 at the edge and 0.04 m
+// to the whole range; G the face's own depth there, 0.14 m to the range,
+// so that only the face under the mask is shaded and not the ear or the
+// back of the head. A half mask's wings as they wrap round the temples.
+// (A mask stands a few millimetres off the skin on its padding, and the
+// light of the room cannot get in under its edge: a dark line round it and
+// in the corners of the eye holes. Far too fine for the shadow maps, and
+// without it every mask sat on the face like a sticker.)
+const MASK_BOX = new THREE.Vector4(-0.13, -0.19, 0.26, 0.34);
+function maskShadeMap(H, type) {
+  return cached(matCache, 'masksd-' + H.key + '-' + type, () => {
+    const kind = MASK_KIND[type] || 'full';
+    const shape = maskOutline(kind);
+    if (type !== 'sleeper') shape.holes.push(eyeHole(-1), eyeHole(1));
+    const { shape: outer, holes } = shape.extractPoints(48);
+    const W = kind === 'half' ? headWrap(H) : null, X0 = 0.042;
+    const place = (v) => {
+      if (!W || Math.abs(v.x) <= X0 - 0.012) return [v.x, v.y];
+      const [wx] = W.at(v.x, v.y + 0.004, 0.0062, X0);
+      const k = smooth(X0 - 0.012, X0 + 0.01, Math.abs(v.x));
+      return [v.x + (wx - v.x) * k, v.y];
+    };
+    const loops = [outer, ...holes].map((l) => l.map(place));
+    const inside = (l, x, y) => {
+      let c = false;
+      for (let i = 0, j = l.length - 1; i < l.length; j = i++) {
+        const [xi, yi] = l[i], [xj, yj] = l[j];
+        if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
+      }
+      return c;
+    };
+    const NX = 104, NY = 136, B = MASK_BOX;
+    const data = new Uint8Array(NX * NY * 4);
+    for (let j = 0; j < NY; j++) {
+      for (let i = 0; i < NX; i++) {
+        const x = B.x + ((i + 0.5) / NX) * B.z, y = B.y + ((j + 0.5) / NY) * B.w;
+        let d = Infinity;
+        for (const l of loops) {
+          for (let a = 0, b = l.length - 1; a < l.length; b = a++) {
+            const [ax, ay] = l[b], [bx, by] = l[a];
+            const ex = bx - ax, ey = by - ay;
+            const t = Math.max(0, Math.min(1, ((x - ax) * ex + (y - ay) * ey) / (ex * ex + ey * ey || 1)));
+            d = Math.min(d, Math.hypot(x - ax - ex * t, y - ay - ey * t));
+          }
+        }
+        const sd = inside(loops[0], x, y) && !loops.slice(1).some((l) => inside(l, x, y)) ? -d : d;
+        const k = (j * NX + i) * 4;
+        data[k] = Math.round(255 * Math.max(0, Math.min(1, 0.5 + sd / 0.04)));
+        data[k + 1] = Math.round(255 * Math.max(0, Math.min(1, faceGrid(H, x, y + 0.004) / 0.14)));
+        data[k + 3] = 255;
+      }
+    }
+    const t = new THREE.DataTexture(data, NX, NY);
+    t.magFilter = t.minFilter = THREE.LinearFilter;
+    t.needsUpdate = true;
+    return t;
+  });
+}
+
 // The sculpted head with its hair, as a radius about an upright axis for
 // each height and bearing (the ears left out): what a half mask's wings
 // lie round, out over the temples and the hair. Each row of it is walked
@@ -4702,8 +4763,8 @@ function withFace(base, H) {
   });
 }
 
-function humanSkin(H, color, hair = null, coif = false, age = 0) {
-  return cached(matCache, 'hskin-' + H.key + '-' + color + '-' + hair + (coif ? '-coif' : '') + (age ? '-age' + age : ''), () => {
+function humanSkin(H, color, hair = null, coif = false, age = 0, mask = null) {
+  return cached(matCache, 'hskin-' + H.key + '-' + color + '-' + hair + (coif ? '-coif' : '') + (age ? '-age' + age : '') + (mask ? '-m' + mask : ''), () => {
     const mat = new THREE.MeshPhysicalMaterial({
       color: new THREE.Color(color).lerp(new THREE.Color(0xf2e6e0), 0.25),
       map: H.col, normalMap: H.nrm, aoMap: H.rao, roughnessMap: H.rao, roughness: 1,
@@ -4714,6 +4775,9 @@ function humanSkin(H, color, hair = null, coif = false, age = 0) {
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uPores = { value: H.pores };
       shader.uniforms.uMicro = { value: H.micro };
+      shader.uniforms.uMaskSD = { value: mask ? maskShadeMap(H, mask) : null };
+      shader.uniforms.uMaskBox = { value: MASK_BOX };
+      shader.uniforms.uMaskShade = { value: new THREE.Vector3(globalThis.__maskShadeW ?? 0.008, mask ? globalThis.__maskShade ?? 0.75 : 0, globalThis.__maskShadeDirect ?? 0.55) };
       shader.uniforms.uPore = { value: new THREE.Vector2(rep, 0.35) };
       // (the wig's own colour, as wigMaterial lifts it, in the shade of the
       // hair's underlayers)
@@ -4723,7 +4787,7 @@ function humanSkin(H, color, hair = null, coif = false, age = 0) {
       shader.uniforms.uCoif = { value: coif ? 1 : 0 };
       const I = H.info;
       shader.uniforms.uLip = { value: new THREE.Vector4(I.ul[0], I.mouth[0], I.ll[0], H.key === 'f' ? 0.0235 : 0.0255) };
-      shader.fragmentShader = 'uniform sampler2D uPores, uMicro;\nuniform vec2 uPore;\nuniform vec4 uHair;\nuniform float uCoif;\nvarying vec3 vScalp;\n' + hairRootGLSL(H.key) + FINE_HASH + shader.fragmentShader
+      shader.fragmentShader = 'uniform sampler2D uPores, uMicro, uMaskSD;\nuniform vec4 uMaskBox;\nuniform vec3 uMaskShade;\nuniform vec2 uPore;\nuniform vec4 uHair;\nuniform float uCoif;\nvarying vec3 vScalp;\n' + hairRootGLSL(H.key) + FINE_HASH + shader.fragmentShader
         .replace('#include <lights_physical_pars_fragment>', HSKIN_LIGHT.replace('SKIN_WARM', (globalThis.__skinWarm ?? 0.85).toFixed(3)))
         .replace('#include <color_fragment>', `#include <color_fragment>
   // the hair's roots, and the fine hairs at its edge, over the scalp; a
@@ -4808,6 +4872,22 @@ function humanSkin(H, color, hair = null, coif = false, age = 0) {
     reflectedLight.indirectSpecular *= gRoll;
     reflectedLight.directDiffuse *= mix( 1.0, gRoll, 0.85 );
     reflectedLight.directSpecular *= gRoll;
+  }
+  if ( uMaskShade.y > 0.0 ) {
+    // the mask's contact shade: darkest at its edge, where it stands off
+    // the skin on its padding, gone a centimetre out (maskShadeMap); only
+    // the face itself, a centimetre or two behind the mask's front
+    vec2 mq = ( vec2( vLipQ.x, vLipQ.y - 0.004 ) - uMaskBox.xy ) / uMaskBox.zw;
+    vec4 ms = texture2D( uMaskSD, mq );
+    float sd = ( ms.r - 0.5 ) * 0.04;
+    float near = 1.0 - smoothstep( 0.012, 0.026, ms.g * 0.14 - ( vLipQ.z + 0.01 ) );
+    float box = step( 0.0, mq.x ) * step( mq.x, 1.0 ) * step( 0.0, mq.y ) * step( mq.y, 1.0 );
+    float mo = 1.0 - smoothstep( 0.0, uMaskShade.x, sd );
+    mo = mo * mo * near * box * uMaskShade.y;
+    reflectedLight.indirectDiffuse *= 1.0 - mo;
+    reflectedLight.indirectSpecular *= ( 1.0 - mo ) * ( 1.0 - mo );
+    reflectedLight.directDiffuse *= 1.0 - mo * uMaskShade.z;
+    reflectedLight.directSpecular *= ( 1.0 - mo ) * ( 1.0 - mo );
   }`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
   gSkinThin = texture2D( roughnessMap, vRoughnessMapUv ).b * ( 1.0 - max( gHair, gCoif ) );
@@ -7573,7 +7653,7 @@ export function createCharacter(opts = {}) {
     if (o.age) hg = agedFace(H, hg, o.age);
     // a face whose lips are seen can smile
     if (HALF_MASKS.has(o.mask) || o.mask === 'none') hg = withFace(hg, H);
-    human = new THREE.SkinnedMesh(hg, humanSkin(H, o.skin, hooded || veiled ? null : o.hair, hooded, o.age || 0));
+    human = new THREE.SkinnedMesh(hg, humanSkin(H, o.skin, hooded || veiled ? null : o.hair, hooded, o.age || 0, o.mask !== 'none' && MASK_KIND[o.mask] ? o.mask : null));
     human.castShadow = true;
     body.add(human);
     // an old bare face's brows, hair by hair
@@ -7777,9 +7857,29 @@ export function createCharacter(opts = {}) {
   }));
   if (o.mask !== 'sleeper') {
     const iris = Math.round((seed - 0.4) / 1.7) % IRISES.length;
-    eyeMat = cached(matCache, 'eye-' + iris, () => new THREE.MeshPhysicalMaterial({
-      map: eyeTexture(IRISES[iris]), roughness: 0.4, specularIntensity: 0.3, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 0.6,
-    }));
+    eyeMat = cached(matCache, 'eye-' + iris, () => {
+      const m = new THREE.MeshPhysicalMaterial({
+        map: eyeTexture(IRISES[iris]), roughness: 0.4, specularIntensity: 0.3, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 0.6,
+      });
+      // An eye seen through a mask is in the mask's shade and its own
+      // lid's: the room's light hardly reaches it and the upper lid and its
+      // lashes throw a band of shadow across the top of it; only the wet
+      // glint of a candle on its surface stays bright. Lit evenly, the
+      // white of the eye shone out of the mask's holes like a painted doll's.
+      m.onBeforeCompile = (sh) => {
+        sh.uniforms.uEyeShade = { value: new THREE.Vector2(globalThis.__eyeShade ?? 0.5, globalThis.__eyeLid ?? 0.65) };
+        sh.vertexShader = 'varying float vEyeY;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vEyeY = position.y / 0.013;');
+        sh.fragmentShader = 'varying float vEyeY;\nuniform vec2 uEyeShade;\n' + sh.fragmentShader.replace('#include <aomap_fragment>', `#include <aomap_fragment>
+  {
+    float lidSh = smoothstep( -0.15, 0.5, vEyeY );
+    reflectedLight.indirectDiffuse *= uEyeShade.x * ( 1.0 - 0.6 * lidSh );
+    reflectedLight.directDiffuse *= 1.0 - uEyeShade.y * lidSh;
+    reflectedLight.indirectSpecular *= 1.0 - 0.7 * lidSh;
+  }`);
+      };
+      m.customProgramCacheKey = () => 'eye-shade';
+      return m;
+    });
     for (const side of [-1, 1]) {
       // the pole looks forward, so the iris and pupil are caps about it
       const eye = new THREE.Mesh(geo('eyeball2', () => new THREE.SphereGeometry(0.013, 28, 20).rotateX(Math.PI / 2)), eyeMat);
