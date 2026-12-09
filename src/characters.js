@@ -777,7 +777,12 @@ export function gownPoint(theta, y, seed, plain = false) {
   // at the sides the bodice rides out over the point of the shoulder to
   // meet the sleeve, so the strap lies on the shoulder, not inside it
   const capR = 0.19 - 0.02 * Math.pow(smooth(1.4, 1.45, y), 1.5) - 1.1 * Math.max(0, y - 1.452) ** 1.3;
-  const cap = Math.max(0, capR - a) * smooth(1.33, 1.405, y) * Math.pow(Math.abs(s), 7);
+  // (and rounds over it, as the silk does over the ball of the shoulder:
+  // run out level to the shoulder point and dropping from there square,
+  // the bodice from behind stood on the shoulders like a box)
+  const RR = globalThis.__gshR ?? 0.06;
+  const ry = Math.min(1, Math.max(0, (neckline(theta) - y) / RR));
+  const cap = Math.max(0, capR - a) * smooth(1.33, 1.405, y) * Math.pow(Math.abs(s), 7) * Math.sqrt(1 - (1 - ry) * (1 - ry));
   const x = Math.sign(s) * (Math.pow(Math.abs(s), e) * a + cap);
   let z = Math.sign(c) * Math.pow(Math.abs(c), e) * b;
   // bust, collarbones, shoulder blades
