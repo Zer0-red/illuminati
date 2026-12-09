@@ -96,13 +96,16 @@ GRIP = {
     'thumb1': (D(34), D(26), D(-22)), 'thumb2': (D(22), 0, 0), 'thumb3': (D(26), 0, 0),
 }
 # shown: long, a little apart, never quite straight (a hand held open
-# without effort keeps a soft curve, more of it toward the little finger)
+# without effort keeps a soft curve, more of it toward the little finger:
+# each finger a step more curled than the one before, so that they fan and
+# stand apart in depth; held all but straight and in one plane, the gloved
+# hand in conversation read as a mitten)
 OPEN = {
-    'index1': (D(4), D(2), 0), 'index2': (D(8), 0, 0), 'index3': (D(5), 0, 0),
-    'middle1': (D(6), D(0), 0), 'middle2': (D(10), 0, 0), 'middle3': (D(6), 0, 0),
-    'ring1': (D(9), D(-2), 0), 'ring2': (D(13), 0, 0), 'ring3': (D(7), 0, 0),
-    'little1': (D(13), D(-5), 0), 'little2': (D(16), 0, 0), 'little3': (D(9), 0, 0),
-    'thumb1': (D(2), D(30), D(-4)), 'thumb2': (D(2), 0, 0), 'thumb3': (D(5), 0, 0),
+    'index1': (D(8), D(1), 0), 'index2': (D(12), 0, 0), 'index3': (D(7), 0, 0),
+    'middle1': (D(13), D(0), 0), 'middle2': (D(17), 0, 0), 'middle3': (D(9), 0, 0),
+    'ring1': (D(19), D(-2), 0), 'ring2': (D(23), 0, 0), 'ring3': (D(12), 0, 0),
+    'little1': (D(26), D(-4), 0), 'little2': (D(28), 0, 0), 'little3': (D(14), 0, 0),
+    'thumb1': (D(4), D(34), D(-8)), 'thumb2': (D(5), 0, 0), 'thumb3': (D(9), 0, 0),
 }
 # the orator's pinch: thumb and forefinger meet at their tips, the others
 # fall away behind in a loose curl
