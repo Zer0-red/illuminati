@@ -5289,6 +5289,11 @@ function wigMaterial(H, color, tex = H.lock, fuzz = false) {
       // roll was a dark pipe with one hard orange line along it.
       shader.uniforms.uRollJit = { value: globalThis.__rollJit ?? 6 };
       shader.uniforms.uRollSpread = { value: globalThis.__rollSpread ?? 0.02 };
+      // (and the turns of hair round a roll kept in its colour and relief:
+      // evened out and flattened as the combed crown is, a powdered roll was
+      // a smooth pale foam tube)
+      shader.uniforms.uRollTex = { value: globalThis.__rollTex ?? 0.6 };
+      shader.uniforms.uRollBump = { value: globalThis.__rollBump ?? 3 };
       shader.vertexShader = 'attribute vec3 strand;\nvarying vec3 vStrand;\nuniform float uWigViewH;\nvarying float vWigThin;\n' + shader.vertexShader.replace(
         '#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n  vStrand = normalMatrix * strand;\n  vWigThin = 1.0;');
       // The hairline's fine hairs are ribbons a third of a millimetre wide,
@@ -5313,7 +5318,7 @@ function wigMaterial(H, color, tex = H.lock, fuzz = false) {
     vWigThin = thin * smoothstep( 0.08, 0.2, thin );
     transformed += side * across * 0.5 * max( 0.0, want - w ) * step( 0.08, thin ) / sc;
   }`);
-      shader.fragmentShader = 'varying vec3 vStrand;\nvarying float vWigThin;\nuniform float uWigShine;\nuniform float uWigEven;\nuniform float uWigPowder;\nuniform float uWigR;\nuniform float uWigEnv;\nuniform float uWigVar;\nuniform vec3 uWigKey;\nuniform vec4 uWigTune;\nuniform vec4 uWigTune2;\nuniform float uRollFray;\nuniform float uRollJit;\nuniform float uRollSpread;\n' + shader.fragmentShader
+      shader.fragmentShader = 'varying vec3 vStrand;\nvarying float vWigThin;\nuniform float uWigShine;\nuniform float uWigEven;\nuniform float uWigPowder;\nuniform float uWigR;\nuniform float uWigEnv;\nuniform float uWigVar;\nuniform vec3 uWigKey;\nuniform vec4 uWigTune;\nuniform vec4 uWigTune2;\nuniform float uRollFray;\nuniform float uRollJit;\nuniform float uRollSpread;\nuniform float uRollTex;\nuniform float uRollBump;\n' + shader.fragmentShader
         .replace('#include <lights_physical_pars_fragment>', WIG_LIGHT)
         // the groom's shade (deep among the locks, in the partings, down
         // the hollow of a curl) shuts out the room's reflection and the
@@ -5360,7 +5365,7 @@ function wigMaterial(H, color, tex = H.lock, fuzz = false) {
     // widening by it blunted the single hairs' glints in a close-up)
     gSpread = 0.02 * ( 1.0 - gNear );
   }`)
-        .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace('dHdxy_fwd()', '( dHdxy_fwd() * mix( 0.35, 1.0, gNear ) )'))
+        .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace('dHdxy_fwd()', '( dHdxy_fwd() * mix( 0.35, 1.0, gNear ) * mix( 1.0, uRollBump, gRoll ) )'))
         .replace('#include <color_fragment>', tex === H.lock ? `#include <color_fragment>
   // a fine hair at the hairline is a fifteenth of a millimetre across, its
   // ribbon a third: it covers that share of the samples where the ribbon
@@ -5431,6 +5436,9 @@ function wigMaterial(H, color, tex = H.lock, fuzz = false) {
       if ( ! gl_FrontFacing ) discard;
       gRoll = 1.0;
       gSpread += uRollSpread;
+      // (the wound hair's own turns kept: evened out as the combed crown is,
+      // a powdered roll was a smooth pale foam tube)
+      diffuseColor.rgb *= mix( vec3( 1.0 ), max( sampledDiffuseColor.rgb, vec3( 0.05 ) ) / 0.6, uRollTex * uWigEven );
       float ndv = abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) );
       float g = 1.0 - smoothstep( 0.05, uRollFray, ndv );
       // (the body of the roll solid hair: the combed texture's own pinholes
