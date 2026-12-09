@@ -5382,8 +5382,12 @@ function wigMaterial(H, color, tex = H.lock, fuzz = false) {
       shader.uniforms.uWigBack = { value: new THREE.Vector3(...(globalThis.__wigBack ?? [0.08, 1.0, 0.4])) };
       shader.uniforms.uRollTex = { value: globalThis.__rollTex ?? 0.6 };
       shader.uniforms.uRollBump = { value: globalThis.__rollBump ?? 3 };
-      shader.vertexShader = 'attribute vec3 strand;\nvarying vec3 vStrand;\nuniform float uWigViewH;\nvarying float vWigThin;\n' + shader.vertexShader.replace(
-        '#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n  vStrand = normalMatrix * strand;\n  vWigThin = 1.0;');
+      shader.vertexShader = 'attribute vec3 strand;\nvarying vec3 vStrand;\nuniform float uWigViewH;\nvarying float vWigThin;\nvarying float vWigNape;\n' + shader.vertexShader.replace(
+        '#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+  vStrand = normalMatrix * strand;
+  vWigThin = 1.0;
+  // (behind and below the ears, where the hair is drawn up from the nape)
+  vWigNape = smoothstep( ${(globalThis.__napeZ ?? [0.0, -0.04])[0].toFixed(3)}, ${(globalThis.__napeZ ?? [0.0, -0.04])[1].toFixed(3)}, position.z ) * smoothstep( -0.1, 0.35, strand.y );`);
       // The hairline's fine hairs are ribbons a third of a millimetre wide,
       // finer than a pixel at speaking distance: drawn so, the multisampling
       // caught each one here and there along its length, and the hairline
@@ -5406,7 +5410,7 @@ function wigMaterial(H, color, tex = H.lock, fuzz = false) {
     vWigThin = thin * smoothstep( 0.08, 0.2, thin );
     transformed += side * across * 0.5 * max( 0.0, want - w ) * step( 0.08, thin ) / sc;
   }`);
-      shader.fragmentShader = 'varying vec3 vStrand;\nvarying float vWigThin;\nuniform float uWigShine;\nuniform float uWigEven;\nuniform float uWigPowder;\nuniform float uWigR;\nuniform float uWigEnv;\nuniform float uWigVar;\nuniform vec3 uWigKey;\nuniform vec4 uWigTune;\nuniform vec4 uWigTune2;\nuniform float uRollFray;\nuniform float uRollJit;\nuniform float uRollSpread;\nuniform float uRollTex;\nuniform float uRollBump;\nuniform vec3 uWigBack;\n' + shader.fragmentShader
+      shader.fragmentShader = 'varying vec3 vStrand;\nvarying float vWigThin;\nvarying float vWigNape;\nuniform float uWigShine;\nuniform float uWigEven;\nuniform float uWigPowder;\nuniform float uWigR;\nuniform float uWigEnv;\nuniform float uWigVar;\nuniform vec3 uWigKey;\nuniform vec4 uWigTune;\nuniform vec4 uWigTune2;\nuniform float uRollFray;\nuniform float uRollJit;\nuniform float uRollSpread;\nuniform float uRollTex;\nuniform float uRollBump;\nuniform vec3 uWigBack;\n' + shader.fragmentShader
         .replace('#include <lights_physical_pars_fragment>', WIG_LIGHT)
         // the groom's shade (deep among the locks, in the partings, down
         // the hollow of a curl) shuts out the room's reflection and the
@@ -5485,7 +5489,11 @@ function wigMaterial(H, color, tex = H.lock, fuzz = false) {
         // seen whole, broken only close to; waves a few centimetres long
         // drew it into an M over the brow)
         float st = clamp( hh.x * 0.85 + 0.04 * sin( vMapUv.y * 5.7 + 1.3 ) + 0.05 * sin( vMapUv.y * 19.0 + 0.7 ), 0.0, 0.95 );
-        float w = 0.5 * smoothstep( st, st + 0.22, e ) * ( 0.55 + 0.45 * hh.y );
+        // (but at the nape, where the hair is drawn up from the skin, each
+        // starts at its full width: pointed there, the hairs' roots read as
+        // the tips of hair hanging over the neck, a bob cut ragged)
+        float wr = mix( 0.22, ${(globalThis.__napeBlunt ?? [0.035, 0.03])[0].toFixed(3)}, vWigNape );
+        float w = 0.5 * smoothstep( st, st + wr, e ) * ( 0.55 + 0.45 * hh.y );
         // each hair fine and faint where it leaves the skin, not cut off
         // (each a little to one side of its place, as far as its width
         // leaves room: hairs set in a row at even spacing read as the teeth
@@ -5495,7 +5503,7 @@ function wigMaterial(H, color, tex = H.lock, fuzz = false) {
         // the two pixels: that fraction of the pixel's samples, so that a
         // close-up shows a faint hair and not the tooth of a comb; thicker
         // a few millimetres in, where the hairs lie together)
-        float c = step( abs( f ), w ) * smoothstep( st, st + 0.14, e )
+        float c = step( abs( f ), w ) * smoothstep( st, st + mix( 0.14, ${(globalThis.__napeBlunt ?? [0.035, 0.03])[1].toFixed(3)}, vWigNape ), e )
           * mix( min( 1.0, 0.00009 * ( 0.6 + 0.8 * hh.y ) / hpx ), 1.0, smoothstep( 0.45, 0.95, e ) );
         cov = k == 0 ? c : mix( cov, c, fract( lf ) );
       }

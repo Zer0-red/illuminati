@@ -14,6 +14,9 @@ from PIL import Image
 D = sys.argv[1]
 HEAD = np.array([0, 1.64, 0.01])
 rng = np.random.default_rng(3)
+NAPE_SMOOTH = float(os.environ.get('NAPE_SMOOTH', 1.0))
+NAPE_RAMP = float(os.environ.get('NAPE_RAMP', 0.6))
+TRESS_BACK = float(os.environ.get('TRESS_BACK', 2.5))
 
 
 def smooth(a, b, x):
@@ -303,6 +306,15 @@ def combed(skull, key, C, G, flow, lift, N=360, M=48, NT=16):
     stagger = rs.random(N)
     stagger = 0.5 * stagger + 0.25 * (np.roll(stagger, 1) + np.roll(stagger, -1))
     stagger = (stagger - stagger.min()) / (stagger.max() - stagger.min())
+    # (but at a lady's nape the line the hair rises from only wanders
+    # slowly, over a centimetre or two, its single hairs scattered by the
+    # shader: each column of strands starting at a height of its own, two
+    # millimetres from the next, the nape was a fringe of comb teeth, the
+    # roots read as the ends of hair cut ragged and hanging over the neck)
+    if key == 'f':
+        nkr = smooth(2.2, 2.6, np.abs(roots))
+        slow = 0.5 + 0.3 * np.sin(roots * 11 + 1.1) + 0.2 * np.sin(roots * 27 + 2.3)
+        stagger = stagger * (1 - nkr * NAPE_SMOOTH) + slow * nkr * NAPE_SMOOTH
     lines = []
     for i in range(N):
         ai = roots[i]
@@ -344,7 +356,11 @@ def combed(skull, key, C, G, flow, lift, N=360, M=48, NT=16):
         if key == 'f':
             # (rounded off the scalp, from a little above the roots, and
             # gathered flat again into the knot)
-            H[:, i] += 0.0022 * (tress[i] - 0.75) * smooth(0.01, 0.05, S[:, i]) * (1 - smooth(0.75, 1.0, t))
+            # (deeper at the back, where the tresses are all that shows the
+            # hair is drawn up into the knot: there, as faint as over the
+            # pouf, the swept-up hair was a flat sheet of straight strands)
+            tb = TRESS_BACK * max(0.0, -math.cos(ai))
+            H[:, i] += (0.0022 + 0.0016 * tb) * (tress[i] - 0.75) * smooth(0.01, 0.05, S[:, i]) * (1 - smooth(0.75, 1.0, t))
     P = skull.point(D, H)
     # normals across the sheet, outward
     du = np.gradient(P, axis=0)
@@ -369,7 +385,8 @@ def combed(skull, key, C, G, flow, lift, N=360, M=48, NT=16):
         # the partings in shadow, the tresses' crowns catching the light
         # (gently: partings deep in shadow striped the hair in close-up,
         # bright and dark bands across the highlight)
-        shade = shade * (0.74 + 0.26 * tress[None, :] * (0.8 + 0.2 * (0.5 + 0.5 * ridge[None, :])))
+        tk = 0.26 + 0.14 * TRESS_BACK * bk
+        shade = shade * ((1 - tk) + tk * tress[None, :] * (0.8 + 0.2 * (0.5 + 0.5 * ridge[None, :])))
     # the roots thin to single hairs over the scalp (which is tinted the
     # hair's colour under them: assets.js scalp)
     # (over a centimetre or two: longest at the nape, where swept-up hair
@@ -390,7 +407,10 @@ def combed(skull, key, C, G, flow, lift, N=360, M=48, NT=16):
         # cut off in a line)
         nk = smooth(2.2, 2.6, np.abs(roots[np.arange(N + 1) % N]))[None, :]
         jit = np.random.default_rng(5).random(N + 1)[None, :]
-        ramp = ramp * (1 + nk * (0.4 + 0.9 * jit))
+        ra = np.append(roots, roots[0])[None, :]
+        slowj = 0.5 + 0.3 * np.sin(ra * 17 + 0.4) + 0.2 * np.sin(ra * 31 + 1.9)
+        jit = jit * (1 - nk * NAPE_SMOOTH) + slowj * nk * NAPE_SMOOTH
+        ramp = ramp * (1 + nk * (0.4 + NAPE_RAMP + 0.9 * jit))
     # (linear: the engine shows strands from about 0.2 and all of them by
     # 0.9, so the thinning is spread over the whole of the ramp)
     alpha = 0.18 + 0.82 * np.clip(S / ramp, 0, 1)
@@ -407,7 +427,8 @@ def combed(skull, key, C, G, flow, lift, N=360, M=48, NT=16):
         sd = np.asarray(sd, float)
         out = (rt + (1 - rt) * smooth(0.0, 0.035, sd)) * (0.9 + 0.1 * ri)
         if key == 'f':
-            out = out * (0.74 + 0.26 * ti * (0.8 + 0.2 * (0.5 + 0.5 * ri)))
+            tk = 0.26 + 0.14 * TRESS_BACK * max(0.0, -math.cos(roots[i]))
+            out = out * ((1 - tk) + tk * ti * (0.8 + 0.2 * (0.5 + 0.5 * ri)))
         return out
     return ms, under
 
