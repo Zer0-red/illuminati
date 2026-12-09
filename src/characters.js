@@ -6047,10 +6047,17 @@ function laceMaterial(hang = false, down = null) {
           // ruffle round a raised wrist stood out from it in a stiff disc.)
           float rp = length(p.xz);
           vec3 rh = rp > 1e-5 ? vec3(p.x, 0.0, p.z) / rp : vec3(1.0, 0.0, 0.0);
-          float gr = dot(dn, rh), ga = -dn.y;
-          // (but limp lace cannot stand up the back of a raised hand: with
-          // the hand above the wrist, it all falls back)
-          float phi = mix(atan(max(gr, 0.0), ga + 1e-4), -0.4, smoothstep(0.0, 0.6, -gr) * smoothstep(-0.3, 0.3, ga));
+          // (the flutes fall by the arm's pose under gravity itself; the
+          // swinging lace's pendulum only sways the ruffle, a little: free
+          // to turn wherever the pendulum pointed, the ruffle of an arm
+          // swung in the walk flew out round the wrist in a plate. The
+          // nudge outward keeps the flutes at the sides from flipping
+          // between along the hand and back over the cuff)
+          vec3 g0 = normalize(transpose(mat3(modelMatrix)) * vec3(0.0, -1.0, 0.0));
+          float gr = dot(g0, rh), ga = -g0.y;
+          // (limp lace cannot stand up the back of a raised hand: with the
+          // hand above the wrist, it all falls back)
+          float phi = mix(atan(max(gr, 0.0) + 0.1, ga), -0.4, smoothstep(0.0, 0.6, -gr) * smoothstep(-0.3, 0.3, ga));
           // (limp, lace falling back over the cuff turns right at the band
           // it is sewn to; turned along its length, as lace hanging
           // forward curves, it stood round the wrist in a puffed collar)
@@ -6061,6 +6068,14 @@ function laceMaterial(hang = false, down = null) {
           float fold = max(0.0, -cf) * ${(globalThis.__laceFold ?? 0.6).toFixed(3)};
           rp = mix(rp, 0.038 + (rp - 0.038) * (1.0 - fold), step(0.038, rp));
           p = rh * rp + laceTurn(vec3(0.0, y, 0.0), kf, cf, sf);
+          // the sway, about the band
+          vec3 ks = cross(g0, dn);
+          float ksl = length(ks);
+          float sw = min(asin(min(ksl, 1.0)) * ${(globalThis.__laceSway ?? [0.6, 0.6])[0].toFixed(3)}, ${(globalThis.__laceSway ?? [0.6, 0.6])[1].toFixed(3)}) * smoothstep(0.0, 0.7, t) * (1.0 - bodyFrame);
+          if (ksl > 1e-4) {
+            vec3 hb = rh * 0.038;
+            p = hb + laceTurn(p - hb, ks / ksl, cos(sw), sin(sw));
+          }
           float rm = 0.034 + 0.006 * smoothstep(-0.005, 0.02, p.y), rq = length(p.xz);
           if (rq < rm) p.xz *= rm / max(rq, 1e-4);
         #else
@@ -6077,6 +6092,7 @@ function laceMaterial(hang = false, down = null) {
           objectNormal = laceTurn(objectNormal, vec3(0.0, 1.0, 0.0), cos(-laceRot), sin(-laceRot));
         #ifdef LACE_FLUTE
           objectNormal = laceTurn(objectNormal, kf, cf, sf);
+          if (ksl > 1e-4) objectNormal = laceTurn(objectNormal, ks / ksl, cos(sw), sin(sw));
         #else
           objectNormal = laceTurn(objectNormal, k, c, s);
         #endif
@@ -6723,7 +6739,10 @@ export function reachingArms(ch, { white = true, gripping = false, gripSide = 0 
       // the coat's sleeve inside the robe's: the loose sleeve's mouth is
       // wide, and with nothing in it, seen from the side it was a black
       // hole with the lace ring floating in it
-      fore.add(new THREE.Mesh(underSleeveGeometry(), fabric(new THREE.Color(o.robe).multiplyScalar(0.75).getHex(), 'wool')));
+      // (darker than the robe and dull: lit as broadcloth beside the
+      // velvet, whose pile swallows the light, the coat sleeve was the
+      // brightest red of the figure, a pink band at the wrist)
+      fore.add(new THREE.Mesh(underSleeveGeometry(), fabric(new THREE.Color(o.robe).multiplyScalar(globalThis.__underK ?? 0.42).getHex(), 'wool')));
       // the shirt's lace ruffles falling from the cuff over the glove
       const ruffs = [];
       for (let k = 0; k < 2; k++) {
