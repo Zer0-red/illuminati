@@ -889,11 +889,41 @@ function gownFit(H) {
     const rb = (at(j0, a0) * (1 - ta) + at(j0, a1) * ta) * (1 - tj) + (at(j0 + 1, a0) * (1 - ta) + at(j0 + 1, a1) * ta) * tj;
     const nl = NL[a0] * (1 - ta) + NL[a1] * ta;
     const w = 1 - smooth(nl - 0.004, nl + 0.05, y);
-    if (w <= 0) continue;
+    // (over the shoulders, how far above the gown's edge the skin is held in)
+    const [S, H0, H1] = globalThis.__gfShoulder ?? [0.12, 0.04, 0.11];
+    // (where the strap runs over the shoulder, not the low back or breast)
+    const side = smooth(0.35, 0.8, Math.abs(x) / r) * smooth(1.39, 1.425, nl);
+    if (w <= 0 && (y > nl + H1 || side <= 0)) continue;
     // deeper behind, where the sack back's pleats fold in toward the body
     const tb = Math.atan2(x, -z);
     const inset = 0.0035 + 0.014 * gauss(tb / 0.5, 0) * (1 - smooth(1.36, 1.44, y));
-    const k = (r + (rb - inset - r) * w) / r;
+    // Over the shoulders the skin above the neckline goes on from the
+    // gown's edge and rounds over the shoulder from there: drawn in to the
+    // bodice (which rounds in over the shoulder point above its edge) and
+    // left as sculpted a few centimetres higher, the skin between was
+    // pulled in narrower than both, and the shoulder point stood out above
+    // the gown as a knob over a notch.
+    let rbN = rb;
+    if (side > 0 && y > nl - 0.004) {
+      const fn = Math.min(FIT_NY - 1.001, Math.max(0, (nl - FIT_Y0) / FIT_DY)), n0 = Math.floor(fn), tn = fn - n0;
+      rbN = (at(n0, a0) * (1 - ta) + at(n0, a1) * ta) * (1 - tn) + (at(n0 + 1, a0) * (1 - ta) + at(n0 + 1, a1) * ta) * tn;
+    }
+    const above = side * smooth(nl - 0.004, nl + 0.004, y);
+    let rn = r + (rb + (Math.max(rb, rbN) - rb) * above - inset - r) * w;
+    if (side > 0 && y > nl - 0.004) {
+      // (rounding in over the shoulder point: a quarter ellipse, RX in and RY up)
+      const dy = Math.max(0, y - nl), [RX, RY] = globalThis.__gfRound ?? [0.02, 0.03];
+      const cap = rbN - inset - RX * (1 - Math.sqrt(Math.max(0, 1 - (dy / RY) ** 2))) - S * dy;
+      const kk = globalThis.__gfSoft ?? 0.02;
+      if (rn > cap - kk) {
+        // (a soft min against the cap, and the pull itself saturates: an
+        // unlimited pull folds the skin that slopes down off the shoulder)
+        const h = Math.max(kk - Math.abs(rn - cap), 0) / kk;
+        const m = Math.min(rn, cap) - h * h * kk * 0.25, P = globalThis.__gfPull ?? 0.05;
+        rn -= (rn - m) / Math.sqrt(1 + ((rn - m) / P) ** 2) * above * (1 - smooth(nl + H0, nl + H1, y));
+      }
+    }
+    const k = rn / r;
     pos.setXYZ(i, x * k, y, z * k);
   }
   chestRelief(g);
