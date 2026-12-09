@@ -5128,6 +5128,7 @@ export const WIG_VIEW_H = { value: 720 };
 // across, 0 where it is a stroke or two; gSpread: how much the hairs under
 // one pixel differ in direction, more the more of them it holds)
 const WIG_LIGHT = `float gLock = 1.0;
+float gRoll = 0.0;
 float gFine = 0.5;
 float gNear = 1.0;
 float gSpread = 0.0;
@@ -5153,7 +5154,7 @@ float wigLobe( float t, float n ) {
     vec3 Hh = normalize( directLight.direction + geometryViewDir );
     // each hair's scales tilt it a little differently: the shift jittered
     // hair by hair, so the highlight breaks into strands along the lock
-    float jit = ( gLock - 0.55 + 0.6 * ( gFine - 0.5 ) ) * uWigVar * uWigTune.z;
+    float jit = ( gLock - 0.55 + 0.6 * ( gFine - 0.5 ) ) * uWigVar * uWigTune.z * mix( 1.0, uRollJit, gRoll );
     vec3 T1 = normalize( T + geometryNormal * ( 0.12 + 0.3 * jit ) ), T2 = normalize( T - geometryNormal * ( 0.18 + 0.36 * jit ) );
     float t1 = dot( T1, Hh ), t2 = dot( T2, Hh );
     float s1 = wigLobe( t1, uWigTune.y );
@@ -5205,7 +5206,7 @@ float wigLobe( float t, float n ) {
     vec3 Lu = normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz );
     vec3 T = normalize( vStrand );
     vec3 Hh = normalize( Lu + geometryViewDir );
-    float jit = ( gLock - 0.55 + 0.6 * ( gFine - 0.5 ) ) * uWigVar;
+    float jit = ( gLock - 0.55 + 0.6 * ( gFine - 0.5 ) ) * uWigVar * mix( 1.0, uRollJit, gRoll );
     vec3 T1 = normalize( T + geometryNormal * ( 0.12 + 0.3 * jit ) ), T2 = normalize( T - geometryNormal * ( 0.18 + 0.36 * jit ) );
     float t1 = dot( T1, Hh ), t2 = dot( T2, Hh );
     // (narrow: broad, the band greyed the whole crown, and dark hair
@@ -5281,6 +5282,13 @@ function wigMaterial(H, color, tex = H.lock, fuzz = false) {
       mat.userData.wigU = shader.uniforms;
       shader.uniforms.uWigViewH = WIG_VIEW_H;
       shader.uniforms.uRollFray = { value: globalThis.__rollFray ?? 0.5 };
+      // Hair wound round a side roll lies less evenly than hair combed
+      // flat: each hair's highlight strays round the roll several times as
+      // far as its neighbour's on the crown, and the lobe is broader, so the
+      // shine is a band broken into single hairs. With the crown's, every
+      // roll was a dark pipe with one hard orange line along it.
+      shader.uniforms.uRollJit = { value: globalThis.__rollJit ?? 6 };
+      shader.uniforms.uRollSpread = { value: globalThis.__rollSpread ?? 0.02 };
       shader.vertexShader = 'attribute vec3 strand;\nvarying vec3 vStrand;\nuniform float uWigViewH;\nvarying float vWigThin;\n' + shader.vertexShader.replace(
         '#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n  vStrand = normalMatrix * strand;\n  vWigThin = 1.0;');
       // The hairline's fine hairs are ribbons a third of a millimetre wide,
@@ -5305,7 +5313,7 @@ function wigMaterial(H, color, tex = H.lock, fuzz = false) {
     vWigThin = thin * smoothstep( 0.08, 0.2, thin );
     transformed += side * across * 0.5 * max( 0.0, want - w ) * step( 0.08, thin ) / sc;
   }`);
-      shader.fragmentShader = 'varying vec3 vStrand;\nvarying float vWigThin;\nuniform float uWigShine;\nuniform float uWigEven;\nuniform float uWigPowder;\nuniform float uWigR;\nuniform float uWigEnv;\nuniform float uWigVar;\nuniform vec3 uWigKey;\nuniform vec4 uWigTune;\nuniform vec4 uWigTune2;\nuniform float uRollFray;\n' + shader.fragmentShader
+      shader.fragmentShader = 'varying vec3 vStrand;\nvarying float vWigThin;\nuniform float uWigShine;\nuniform float uWigEven;\nuniform float uWigPowder;\nuniform float uWigR;\nuniform float uWigEnv;\nuniform float uWigVar;\nuniform vec3 uWigKey;\nuniform vec4 uWigTune;\nuniform vec4 uWigTune2;\nuniform float uRollFray;\nuniform float uRollJit;\nuniform float uRollSpread;\n' + shader.fragmentShader
         .replace('#include <lights_physical_pars_fragment>', WIG_LIGHT)
         // the groom's shade (deep among the locks, in the partings, down
         // the hollow of a curl) shuts out the room's reflection and the
@@ -5421,6 +5429,8 @@ function wigMaterial(H, color, tex = H.lock, fuzz = false) {
       // (a roll is a closed tube, its inside never to be seen: through the
       // gaps between the frayed hairs it showed as dark specks)
       if ( ! gl_FrontFacing ) discard;
+      gRoll = 1.0;
+      gSpread += uRollSpread;
       float ndv = abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) );
       float g = 1.0 - smoothstep( 0.05, uRollFray, ndv );
       // (the body of the roll solid hair: the combed texture's own pinholes
