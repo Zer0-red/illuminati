@@ -6001,6 +6001,7 @@ function laceMaterial(hang = false, down = null) {
       // length changes.)
       if (hang) sh.uniforms.uLaceDown = down || LACE_DOWN;
       if (hang) sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
+        ${(globalThis.__laceFlute ?? 1) ? '#define LACE_FLUTE' : ''}
         uniform vec3 uLaceDown;
         vec3 gLaceP;
         vec3 laceTurn(vec3 v, vec3 k, float c, float s) { return v * c + cross(k, v) * s + k * dot(k, v) * (1.0 - c); }`).replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
@@ -6030,16 +6031,43 @@ function laceMaterial(hang = false, down = null) {
             if (hl > 1e-3) {
               float ah = atan(h.z, h.x), ap = atan(p.z, p.x), rp = length(p.xz);
               float da = atan(sin(ap - ah), cos(ap - ah));
-              float g = ${(globalThis.__laceGather ?? 0.0).toFixed(3)} * smoothstep(0.05, 0.9, t) * smoothstep(0.15, 0.8, hl) * (1.0 - bodyFrame);
+              float g = ${(globalThis.__laceGather ?? 0.4).toFixed(3)} * smoothstep(0.05, 0.9, t) * smoothstep(0.15, 0.8, hl) * (1.0 - bodyFrame);
               laceRot = -da * g;
               ap += laceRot;
               p.xz = rp * vec2(cos(ap), sin(ap));
             }
           }
           float y = p.y + dn.y * 0.012 * t * t;
+        #ifdef LACE_FLUTE
+          // Each flute falls by itself, hinged at the band and turning in
+          // its own plane through the arm: under a raised forearm and at
+          // its sides the lace falls back over the cuff toward the elbow,
+          // lying in toward the sleeve; above, it falls onto the back of
+          // the hand. (Turned whole toward where the lace hangs, the
+          // ruffle round a raised wrist stood out from it in a stiff disc.)
+          float rp = length(p.xz);
+          vec3 rh = rp > 1e-5 ? vec3(p.x, 0.0, p.z) / rp : vec3(1.0, 0.0, 0.0);
+          float gr = dot(dn, rh), ga = -dn.y;
+          // (but limp lace cannot stand up the back of a raised hand: with
+          // the hand above the wrist, it all falls back)
+          float phi = mix(atan(max(gr, 0.0), ga + 1e-4), -0.4, smoothstep(0.0, 0.6, -gr) * smoothstep(-0.3, 0.3, ga));
+          // (limp, lace falling back over the cuff turns right at the band
+          // it is sewn to; turned along its length, as lace hanging
+          // forward curves, it stood round the wrist in a puffed collar)
+          phi = min(phi, 2.9);
+          phi *= smoothstep(0.0, mix(0.7, ${(globalThis.__laceHinge ?? 0.15).toFixed(3)}, smoothstep(0.8, 2.2, phi)), t) * (1.0 - bodyFrame);
+          vec3 kf = cross(rh, vec3(0.0, 1.0, 0.0));
+          float cf = cos(phi), sf = sin(phi);
+          float fold = max(0.0, -cf) * ${(globalThis.__laceFold ?? 0.6).toFixed(3)};
+          rp = mix(rp, 0.038 + (rp - 0.038) * (1.0 - fold), step(0.038, rp));
+          p = rh * rp + laceTurn(vec3(0.0, y, 0.0), kf, cf, sf);
+          float rm = 0.034 + 0.006 * smoothstep(-0.005, 0.02, p.y), rq = length(p.xz);
+          if (rq < rm) p.xz *= rm / max(rq, 1e-4);
+        #else
           p = vec3(p.x, 0.0, p.z) + laceTurn(vec3(0.0, y, 0.0), k, c, s);
           float rm = 0.034, rq = length(p.xz);
           if (p.y < 0.0 && rq < rm) p.xz *= rm / max(rq, 1e-4);
+        #endif
           // (lit as the soft, half-transparent froth it is: the shading of
           // each flute's two sides shared out with the round of the ruffle,
           // or each flute reads as a crisp fold of paper)
@@ -6047,7 +6075,11 @@ function laceMaterial(hang = false, down = null) {
           rn *= sign(dot(objectNormal, rn) + 1e-4);
           objectNormal = normalize(mix(objectNormal, rn, 0.55));
           objectNormal = laceTurn(objectNormal, vec3(0.0, 1.0, 0.0), cos(-laceRot), sin(-laceRot));
+        #ifdef LACE_FLUTE
+          objectNormal = laceTurn(objectNormal, kf, cf, sf);
+        #else
           objectNormal = laceTurn(objectNormal, k, c, s);
+        #endif
           gLaceP = p + swing;
         }`).replace('#include <begin_vertex>', `#include <begin_vertex>
         transformed = gLaceP;`);
