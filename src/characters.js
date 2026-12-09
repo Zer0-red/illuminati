@@ -5190,7 +5190,11 @@ float wigLobe( float t, float n ) {
     // head against a candle
     float back = saturate( dot( - directLight.direction, geometryViewDir ) );
     float edge = 1.0 - saturate( abs( dot( geometryNormal, geometryViewDir ) ) );
-    reflectedLight.directDiffuse += directLight.color * material.diffuseColor * pow( back, 6.0 ) * ( 0.35 + 0.9 * edge ) * ( 1.2 - gLock * 0.6 );
+    // (at the thin edge only: a third of it everywhere the light was behind
+    // the head lit the whole back of a powdered pouf facing the camera, and
+    // against a candle it burned out into a white halo with a bloom round
+    // it; powder, scattering more than it passes on, the least)
+    reflectedLight.directDiffuse += directLight.color * material.diffuseColor * pow( back, 6.0 ) * ( uWigBack.x + uWigBack.y * edge * edge ) * ( 1.2 - gLock * 0.6 ) * ( 1.0 - uWigBack.z * uWigPowder );
   }`,
 ).replace(
   'reflectedLight.indirectSpecular += indirectSpecular;',
@@ -5292,6 +5296,7 @@ function wigMaterial(H, color, tex = H.lock, fuzz = false) {
       // (and the turns of hair round a roll kept in its colour and relief:
       // evened out and flattened as the combed crown is, a powdered roll was
       // a smooth pale foam tube)
+      shader.uniforms.uWigBack = { value: new THREE.Vector3(...(globalThis.__wigBack ?? [0.08, 1.0, 0.4])) };
       shader.uniforms.uRollTex = { value: globalThis.__rollTex ?? 0.6 };
       shader.uniforms.uRollBump = { value: globalThis.__rollBump ?? 3 };
       shader.vertexShader = 'attribute vec3 strand;\nvarying vec3 vStrand;\nuniform float uWigViewH;\nvarying float vWigThin;\n' + shader.vertexShader.replace(
@@ -5318,7 +5323,7 @@ function wigMaterial(H, color, tex = H.lock, fuzz = false) {
     vWigThin = thin * smoothstep( 0.08, 0.2, thin );
     transformed += side * across * 0.5 * max( 0.0, want - w ) * step( 0.08, thin ) / sc;
   }`);
-      shader.fragmentShader = 'varying vec3 vStrand;\nvarying float vWigThin;\nuniform float uWigShine;\nuniform float uWigEven;\nuniform float uWigPowder;\nuniform float uWigR;\nuniform float uWigEnv;\nuniform float uWigVar;\nuniform vec3 uWigKey;\nuniform vec4 uWigTune;\nuniform vec4 uWigTune2;\nuniform float uRollFray;\nuniform float uRollJit;\nuniform float uRollSpread;\nuniform float uRollTex;\nuniform float uRollBump;\n' + shader.fragmentShader
+      shader.fragmentShader = 'varying vec3 vStrand;\nvarying float vWigThin;\nuniform float uWigShine;\nuniform float uWigEven;\nuniform float uWigPowder;\nuniform float uWigR;\nuniform float uWigEnv;\nuniform float uWigVar;\nuniform vec3 uWigKey;\nuniform vec4 uWigTune;\nuniform vec4 uWigTune2;\nuniform float uRollFray;\nuniform float uRollJit;\nuniform float uRollSpread;\nuniform float uRollTex;\nuniform float uRollBump;\nuniform vec3 uWigBack;\n' + shader.fragmentShader
         .replace('#include <lights_physical_pars_fragment>', WIG_LIGHT)
         // the groom's shade (deep among the locks, in the partings, down
         // the hollow of a curl) shuts out the room's reflection and the
