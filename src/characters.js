@@ -603,6 +603,26 @@ function drapeTrim(seed, flare, part, woven = false) {
         const k = jj(Math.round(j0 + w * (j1 - j0))) * (NA + 1) + i;
         return new THREE.Vector3(P.getX(k) + N.getX(k) * off, P.getY(k) + N.getY(k) * off, P.getZ(k) + N.getZ(k) * off);
       }, nu, nv, { uvScale: [(i1 - i0) / 4, 1] });
+      // (a band two columns wide has no centre for gridSurface to wind it
+      // out from, and on the mirrored drapes the front band came out facing
+      // in, culled: the galloon down the front of every other robe was
+      // missing. Faced the way the drape itself faces.)
+      {
+        const ON = out.attributes.normal;
+        let s = 0;
+        for (let j = 0; j <= nv; j++) {
+          for (let i = 0; i <= nu; i++) {
+            const k = jj(Math.round(j0 + (j / nv) * (j1 - j0))) * (NA + 1) + (((Math.round(i0 + (i / nu) * (i1 - i0)) % NA) + NA) % NA);
+            const t = j * (nu + 1) + i;
+            s += ON.getX(t) * N.getX(k) + ON.getY(t) * N.getY(k) + ON.getZ(t) * N.getZ(k);
+          }
+        }
+        if (s < 0) {
+          const ix = out.index.array;
+          for (let t = 0; t < ix.length; t += 3) { const b = ix[t + 1]; ix[t + 1] = ix[t + 2]; ix[t + 2] = b; }
+          for (let t = 0; t < ON.count; t++) ON.setXYZ(t, -ON.getX(t), -ON.getY(t), -ON.getZ(t));
+        }
+      }
       if (woven) {
         const Q = out.attributes.position, UV = out.attributes.uv, row = nu + 1;
         const at = (i, j) => new THREE.Vector3().fromBufferAttribute(Q, j * row + i);
