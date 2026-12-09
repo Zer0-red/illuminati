@@ -6830,7 +6830,10 @@ function hangingSleeve(orig) {
         float rr = length( vec2( position.x, position.z - max( 0.0, -0.3 - position.y ) * 0.03 ) );
         float loose = smoothstep( -0.03, -0.12, position.y );
         float top = max( 0.0, -dot( rd, gp / max( across, 1e-4 ) ) );
-        transformed -= rd * max( 0.0, rr - COL.x ) * pow( top, COL.y ) * across * loose;
+        // (down the forearm, no closer than the coat's sleeve inside it,
+        // which showed through a red patch at the elbow)
+        float rmin = mix( COL.x, 0.05, smoothstep( -0.23, -0.28, position.y ) );
+        transformed -= rd * max( 0.0, rr - rmin ) * pow( top, COL.y ) * across * loose;
         transformed += gd * COL.z * under * under * across * loose * ( 1.0 - aHang );
         // The hanging cloth is not a smooth pouch (from in front, a dark
         // ball under the raised forearm): it falls in folds from the arm
