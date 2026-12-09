@@ -6131,7 +6131,10 @@ function laceMaterial(hang = false, down = null, origin = null) {
           float net = 1.0 - smoothstep(W - 0.6 * fw, W + 0.6 * fw, laceHex(q));
           float mean = 1.0 - (1.0 - 2.0 * W) * (1.0 - 2.0 * W);
           net = mix(net, mean, smoothstep(0.18, 0.45, fw));
-          net *= ${(globalThis.__laceNetA ?? 1).toFixed(3)} * (1.0 + mip * LACE_LIFT) * lt.r;
+          #ifndef LACE_NET_K
+          #define LACE_NET_K 1.0
+          #endif
+          net *= ${(globalThis.__laceNetA ?? 1).toFixed(3)} * LACE_NET_K * (1.0 + mip * LACE_LIFT) * lt.r;
           diffuseColor.a *= min(0.95, max(motif, net));
         }`);
       // a ruffle's lace is limp: whichever way the arm points, it falls
@@ -7785,51 +7788,99 @@ export function createCharacter(opts = {}) {
       b.position.set(0.018, y, (y > 1.0 ? p.b - VEST_SET * vestInside(0, y) : 0.142) + 0.004);
       body.add(b);
     }
-    // the jabot: five tiers of gathered lawn cascading from the stock over
-    // the coat front, each narrow where it is sewn on and fanning into a few
-    // soft, round flutes that deepen toward the hem, the hem rising and
-    // falling with them, edged with a deep band of lace. Each tier lies in
-    // the shadow of the one over it, and its flutes' hollows in their own
-    // (cut fine and even, and lit alike, the tiers read as folded paper)
-    const jabotFold = (i, u, t) => {
-      const sx = u - 0.5;
-      const ph = sx * (3.6 + i * 0.55) * Math.PI * 2 + i * 1.9;
-      // (round crests, the hollows between them narrower)
-      const c = Math.sin(ph);
-      return Math.sign(c) * Math.pow(Math.abs(c), c > 0 ? 0.7 : 1.4) + 0.22 * Math.sin(ph * 2.1 + i * 1.1) * t;
+    // the jabot: the shirt's frills, a pair either side of its opening,
+    // falling from under the stock down the waistcoat front. Each is a strip
+    // of lawn edged with lace, gathered along its seam so that the free edge,
+    // two or three times as long, runs in soft round flutes, by turns turned
+    // out to the light and back toward the chest, rising and falling, and
+    // drooping under its own weight; the lower frill of each pair wider and
+    // lying back toward the waistcoat, the upper one standing out from its
+    // seam and falling outward over it. (Before, five tiers stacked one under
+    // the other, fanned like folded paper: at game scale a white Christmas
+    // tree. Seen from the front, an upper frill that lay back as the lower
+    // one does made a flat white plank down the middle.)
+    const JAB = globalThis.__jab ?? {};
+    const JAB_TOP = 1.488, JAB_LEN = JAB.len ?? 0.16;
+    const jabotSeed = (side, layer) => side * 1.7 + layer * 2.9;
+    const jabotPhase = (side, layer, v) => {
+      const seed = jabotSeed(side, layer);
+      const n = (JAB.n ?? 5.0) + layer * 0.8;
+      // (unevenly: the flutes crowd and spread as the gathers were drawn up)
+      return (v * n + 0.16 * Math.sin(v * 7.3 + seed) + 0.07 * Math.sin(v * 17.9 + seed * 3.1)) * Math.PI * 2 + seed;
     };
-    const jabotPoint = (i, u, t) => {
-      const top = 1.478 - i * 0.023, h = 0.046 + i * 0.004;
-      const w0 = 0.018 + i * 0.006, w1 = 0.05 + i * 0.011;
-      const sx = u - 0.5;
-      const fold = jabotFold(i, u, t);
-      // (each tier hangs a little off the middle, not ruled straight down)
-      const x = sx * (w0 + (w1 - w0) * Math.pow(t, 0.8)) + 0.0025 * Math.sin(i * 2.3 + 0.4) * t;
-      const y = top - t * h + 0.0055 * t * t * fold + 0.002 * t * Math.sin(sx * 9 + i);
-      const front = profileAt(COAT, Math.min(1.53, y)).b;
-      const z = front + 0.004 + i * 0.0028 + t * 0.012 + (0.0008 + 0.0068 * Math.pow(t, 0.8)) * fold - x * x * 3;
+    // (round crests, the hollows between them narrower)
+    const jabotFlute = (ph) => { const c = Math.sin(ph); return Math.sign(c) * Math.pow(Math.abs(c), c > 0 ? 0.7 : 1.3); };
+    const jabotPoint = (side, layer, v, t) => {
+      const seed = jabotSeed(side, layer);
+      const y0 = JAB_TOP - layer * 0.008 - v * JAB_LEN * (1 - layer * 0.1);
+      const front = profileAt(COAT, Math.min(1.53, y0)).b;
+      const w = (layer ? JAB.w1 ?? 0.042 : JAB.w0 ?? 0.056) * (0.62 + 0.38 * smooth(0, 0.3, v) - 0.22 * smooth(0.6, 1, v))
+        * (1 + 0.12 * Math.sin(v * 13.7 + seed * 1.3));
+      const ph = jabotPhase(side, layer, v);
+      const c = jabotFlute(ph);
+      const amp = (JAB.amp ?? 0.42) * (0.7 + 0.4 * Math.sin(v * 11.1 + seed * 2));
+      // the frill leaves its seam standing out from the chest, the upper one
+      // the more, and falls away outward, its edge curling to the front;
+      // fluted from the seam, where it is gathered in fine close pleats
+      const gather = (JAB.gather ?? 0.22) * Math.sin(ph * 3.1 + seed) * (1 - t);
+      const th = (layer ? JAB.th1 ?? 1.25 : JAB.th0 ?? 0.5) - (layer ? JAB.dec1 ?? 0.9 : 0.1) * t + amp * c * ((JAB.amp0 ?? 0.65) + (1 - (JAB.amp0 ?? 0.65)) * Math.pow(t, 0.7)) + gather + 0.3 * t * t;
+      const r = t * w;
+      const x = side * (0.0012 + r * Math.cos(th));
+      // (some flutes flopping lower than others)
+      const droop = (JAB.droop ?? 0.42) * (1 + 0.45 * Math.sin(v * 9.7 + seed * 2.3));
+      const y = y0 + r * 0.24 * Math.cos(ph) - w * droop * Math.pow(t, 1.4);
+      const z = front + 0.004 + layer * 0.004 + r * Math.sin(th);
       return new THREE.Vector3(x, y, z);
     };
-    const jabotShade = (i, u, t, lace) => {
-      const fold = jabotFold(i, u, t);
-      const under = i === 0 ? 1 : 0.5 + 0.5 * Math.min(1, Math.max(0, t / 0.4));
-      const hollow = 0.72 + 0.28 * Math.min(1, Math.max(0, 0.5 + 0.5 * fold)) ** 0.8;
-      return (lace ? 0.25 + 0.75 * under : under) * hollow;
+    const jabotShade = (side, layer, v, t) => {
+      const c = jabotFlute(jabotPhase(side, layer, v));
+      const open = Math.min(1, t * 1.6);
+      // (the hollows turned to the chest in their own shade, the gathers
+      // at the seam close and dark, the lower frill under the upper one,
+      // the top under the stock)
+      const hollow = 1 - open * (1 - (0.6 + 0.4 * Math.pow(0.5 + 0.5 * c, 0.75)));
+      const seam = 0.42 + 0.58 * smooth(0, 0.38, t);
+      const under = layer ? 1 : 0.62 + 0.38 * smooth(0.45, 0.95, t);
+      return hollow * seam * under * (0.72 + 0.28 * smooth(0, 0.14, v));
     };
-    const jabotTier = (key, t0, t1, rep, lace) => geo(key, () => {
+    const jabotFrills = (key, t0, t1, nt) => geo(key, () => {
       const parts = [];
-      for (let i = 0; i < 5; i++) {
-        parts.push(gridSurface((u, v) => jabotPoint(i, u, t0 + (t1 - t0) * v), 72, 10, {
-          uvFn: (u, v) => [u * (rep + i * 0.6), 1 - v], shade: (u, v) => jabotShade(i, u, t0 + (t1 - t0) * v, lace) }));
+      for (const side of [-1, 1]) {
+        for (const layer of [0, 1]) {
+          // the lace's pattern laid along the free edge by its length,
+          // not stretched over the flutes' crests
+          const NS = 240, arc = [0];
+          let prev = jabotPoint(side, layer, 0, 1);
+          for (let k = 1; k <= NS; k++) {
+            const p = jabotPoint(side, layer, k / NS, 1);
+            arc.push(arc[k - 1] + p.distanceTo(prev));
+            prev = p;
+          }
+          const along = (v) => { const f = v * NS, k = Math.min(NS - 1, Math.floor(f)); return arc[k] + (arc[k + 1] - arc[k]) * (f - k); };
+          parts.push(gridSurface((v, b) => jabotPoint(side, layer, v, t0 + (t1 - t0) * b), 96, nt, {
+            uvFn: (v, b) => [along(v) / 0.032, 1 - b], shade: (v, b) => jabotShade(side, layer, v, t0 + (t1 - t0) * b) }));
+        }
       }
       return mergeGeometries(parts.map((g) => normaliseForMerge(g, true)));
     });
     const lawn = cached(matCache, 'lawn', () => new THREE.MeshPhysicalMaterial({
       color: 0xd6d0c2, roughness: 0.72, sheen: 0.8, sheenColor: new THREE.Color(0xffffff), sheenRoughness: 0.5, side: THREE.DoubleSide, vertexColors: true,
     }));
-    const jabotLace = cached(matCache, 'lace-vc', () => { const c = cloneMat(laceMaterial()); c.vertexColors = true; return c; });
-    body.add(new THREE.Mesh(jabotTier('jabotLawn2', 0, 0.62, 1, false), lawn));
-    body.add(new THREE.Mesh(jabotTier('jabotLace2', 0.58, 1, 2.2, true), jabotLace));
+    // (a close net, a Brussels ground: the jabot's lace hangs clear of
+    // anything to show through it, and its open net read as a glassy fin)
+    const jabotLace = cached(matCache, 'lace-vc', () => {
+      const c = cloneMat(laceMaterial()); c.vertexColors = true;
+      c.defines = { LACE_NET_K: (JAB.net ?? 1.7).toFixed(2) };
+      return c;
+    });
+    const jk = JAB.key ?? '';
+    // the shirt's opening behind the frills, its lawn where they part
+    body.add(new THREE.Mesh(geo('jabotShirt' + jk, () => gridSurface((u, v) => {
+      const y = JAB_TOP + 0.004 - v * (JAB_LEN + 0.004), x = (u - 0.5) * 0.012;
+      return new THREE.Vector3(x, y, profileAt(COAT, Math.min(1.53, y)).b + 0.0025 - x * x * 3);
+    }, 4, 12, { shade: (u, v) => 0.42 * (0.7 + 0.3 * smooth(0, 0.1, v)) })), lawn));
+    body.add(new THREE.Mesh(jabotFrills('jabotLawn3' + jk, 0, JAB.lw ?? 0.58, 10), lawn));
+    body.add(new THREE.Mesh(jabotFrills('jabotLace3' + jk, (JAB.lw ?? 0.58) - 0.04, 1, 7), jabotLace));
   } else {
     const flare = o.scale > 1.04 ? 1.08 : 1;
     garment = shaded(cloth);
