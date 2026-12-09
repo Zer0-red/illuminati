@@ -6762,16 +6762,25 @@ function swayMaterial(base, u, band = null) {
   return m;
 }
 
-// A figure that steps in front of the lens dissolves through an ordered
-// 4x4 dither rather than vanishing in a single frame. Each character gets
-// its own copies of its materials, sharing one uDissolve uniform; the copies
-// compile to the same programs as their originals plus the discard, so a
-// second dissolving guest costs nothing new.
+// A figure that steps in front of the lens dissolves rather than vanishing
+// in a single frame. In a multisampled target it fades through its pixels'
+// samples (alpha to coverage, in quarters, every pixel alike): an even
+// veil, the figure in front of itself still, with no pattern of holes.
+// (Spread over 2x2 blocks to step in sixteenths, one pixel in four held a
+// quarter more of the figure than the rest, and the sharpening in the
+// grade drew that out into a fine grid of dots.) Anywhere else (the
+// floor's mirror, the balanced setting) it falls back to discarding an
+// ordered 4x4 dither of whole pixels. Each character gets its own copies
+// of its materials, sharing the uniforms; the copies compile to the same
+// programs as their originals plus the fade, so a second dissolving guest
+// costs nothing new.
 const DITHER = /* glsl */ `
-  uniform float uDissolve;
+  uniform float uDissolve, uDissolveMS;
   float ditherBayer2(vec2 a) { a = floor(a); return fract(dot(a, vec2(0.5, a.y * 0.75))); }
   void main() {
-    if (ditherBayer2(0.5 * gl_FragCoord.xy) * 0.25 + ditherBayer2(gl_FragCoord.xy) >= uDissolve) discard;`;
+    if ( uDissolveMS < 0.5 && ditherBayer2(0.5 * gl_FragCoord.xy) * 0.25 + ditherBayer2(gl_FragCoord.xy) >= uDissolve) discard;
+    float gDissolveQ = uDissolveMS < 0.5 ? 1.0 : clamp( floor( uDissolve * 4.0 + 0.5 ), 0.0, 4.0 ) * 0.25;
+    if ( gDissolveQ <= 0.0 ) discard;`;
 
 function ditherClone(orig, u) {
   // (shared, not copied: clone() deep-copies userData through JSON, and a
@@ -6781,27 +6790,38 @@ function ditherClone(orig, u) {
   orig.userData = {};
   const m = orig.clone();
   orig.userData = m.userData = ud;
+  m.alphaToCoverage = true;
   const hook = orig.onBeforeCompile, key = orig.customProgramCacheKey();
   m.onBeforeCompile = (sh, r) => {
     hook.call(orig, sh, r);
     sh.uniforms.uDissolve = u;
-    sh.fragmentShader = sh.fragmentShader.replace('void main() {', DITHER);
+    sh.uniforms.uDissolveMS = u.ms;
+    sh.fragmentShader = sh.fragmentShader.replace('void main() {', DITHER).replace(/\}\s*$/, '  gl_FragColor.a *= gDissolveQ;\n}\n');
   };
   m.customProgramCacheKey = () => key + '|dither';
   return m;
 }
 
-// f = 1: drawn as usual on the shared materials; below 1, that fraction of
-// the figure's pixels survives.
+// (which way a dissolving figure fades is set as each of its meshes is
+// drawn, from the target it is drawn into)
+function dissolveTarget(renderer) {
+  const t = renderer.getRenderTarget();
+  this.userData.dissolveU.ms.value = t && t.samples > 1 ? 1 : 0;
+}
+
+// f = 1: drawn as usual on the shared materials; below 1, that much of the
+// figure is left.
 export function setDissolve(ch, f) {
-  const d = (ch.dissolve ||= { u: { value: 1 }, on: false, saved: new Map(), mats: new Map() });
+  const d = (ch.dissolve ||= { u: { value: 1, ms: { value: 0 } }, on: false, saved: new Map(), hooks: new Map(), mats: new Map() });
   d.u.value = f;
   const want = f < 0.999;
   if (want === d.on) return;
   d.on = want;
   if (!want) {
     for (const [o, m] of d.saved) o.material = m;
+    for (const [o, h] of d.hooks) o.onBeforeRender = h;
     d.saved.clear();
+    d.hooks.clear();
     return;
   }
   // (the wigs draw with an array, the combed shell, the locks and the
@@ -6819,6 +6839,10 @@ export function setDissolve(ch, f) {
     if (m === o.material) return;
     d.saved.set(o, o.material);
     o.material = m;
+    const own = o.onBeforeRender;
+    d.hooks.set(o, own);
+    o.userData.dissolveU = d.u;
+    o.onBeforeRender = function (r, ...rest) { dissolveTarget.call(this, r); own.call(this, r, ...rest); };
   });
 }
 
