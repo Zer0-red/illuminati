@@ -5962,7 +5962,12 @@ function cameoBrooch(gold) {
 // (down: the way a ruffle of its own hangs, in the world, swung off the
 // plumb by the arm's movements: swingingLace)
 const LACE_DOWN = { value: new THREE.Vector3(0, -1, 0) };
-function laceMaterial(hang = false, down = null) {
+// (origin: where the band's centre is, for a ruffle baked into the mesh of
+// the forearm that carries it, whose frame the ruffle's is otherwise; the
+// ruffle turned about the elbow, a lever the length of the forearm, and
+// round a level wrist stood out in a bell a foot across)
+const LACE_O = { value: new THREE.Vector3() };
+function laceMaterial(hang = false, down = null, origin = null) {
   const make = () => {
     const m = new THREE.MeshPhysicalMaterial({
       // (old linen thread, ivory rather than paper white: in candlelight a
@@ -5999,14 +6004,14 @@ function laceMaterial(hang = false, down = null) {
       // the glove. (A ruffle merged into a figure's body has the body's
       // frame: there the arm hangs, gravity is down the lace, and only its
       // length changes.)
-      if (hang) sh.uniforms.uLaceDown = down || LACE_DOWN;
+      if (hang) { sh.uniforms.uLaceDown = down || LACE_DOWN; sh.uniforms.uLaceO = origin || LACE_O; }
       if (hang) sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
         ${(globalThis.__laceFlute ?? 1) ? '#define LACE_FLUTE' : ''}
-        uniform vec3 uLaceDown;
+        uniform vec3 uLaceDown, uLaceO;
         vec3 gLaceP;
         vec3 laceTurn(vec3 v, vec3 k, float c, float s) { return v * c + cross(k, v) * s + k * dot(k, v) * (1.0 - c); }`).replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
         {
-          vec3 p = position;
+          vec3 p = position - uLaceO;
           float t = clamp(1.0 - uv.y, 0.0, 1.0);
           vec3 dn = normalize(transpose(mat3(modelMatrix)) * uLaceDown);
           // (merged into a figure's body, a metre and more above its feet,
@@ -6056,14 +6061,27 @@ function laceMaterial(hang = false, down = null) {
           vec3 g0 = normalize(transpose(mat3(modelMatrix)) * vec3(0.0, -1.0, 0.0));
           float gr = dot(g0, rh), ga = -g0.y;
           // (limp lace cannot stand up the back of a raised hand: with the
-          // hand above the wrist, it all falls back)
-          float phi = mix(atan(max(gr, 0.0) + 0.1, ga), -0.4, smoothstep(0.0, 0.6, -gr) * smoothstep(-0.3, 0.3, ga));
+          // hand above the wrist, it all falls back; with the forearm level
+          // it still lies on the back of the hand, where half fallen back
+          // it stood up off it in a crest)
+          float phi = mix(atan(max(gr, 0.0) + 0.1, ga), -0.4, smoothstep(0.0, 0.6, -gr) * smoothstep(${(globalThis.__laceTop ?? [-0.45, -0.1]).map((v) => v.toFixed(3)).join(", ")}, ga));
           // (limp, lace falling back over the cuff turns right at the band
           // it is sewn to; turned along its length, as lace hanging
           // forward curves, it stood round the wrist in a puffed collar)
           phi = min(phi, 2.9);
+          // Gravity across the flute's own plane (at the side of a level
+          // forearm it is all across it) leans the flute round the arm
+          // toward the floor, the more as less of it lies in the plane:
+          // turned only in its plane, toward the arm or away, the lace at
+          // the sides of a wrist swung forward in the walk stood straight
+          // out from it, a collar seen from the front.
+          vec3 tg = vec3(-rh.z, 0.0, rh.x);
+          vec3 dl = normalize((vec3(0.0, -cos(phi), 0.0) + rh * sin(phi)) * (length(vec2(ga, gr)) + 0.15) + tg * dot(g0, tg) * ${(globalThis.__laceLean ?? 1).toFixed(3)});
+          vec3 kd = vec3(-dl.z, 0.0, dl.x);
+          float kdl = length(kd);
+          vec3 kf = kdl > 1e-4 ? kd / kdl : cross(rh, vec3(0.0, 1.0, 0.0));
+          phi = acos(clamp(-dl.y, -1.0, 1.0));
           phi *= smoothstep(0.0, mix(0.7, ${(globalThis.__laceHinge ?? 0.15).toFixed(3)}, smoothstep(0.8, 2.2, phi)), t) * (1.0 - bodyFrame);
-          vec3 kf = cross(rh, vec3(0.0, 1.0, 0.0));
           float cf = cos(phi), sf = sin(phi);
           float fold = max(0.0, -cf) * ${(globalThis.__laceFold ?? 0.6).toFixed(3)};
           rp = mix(rp, 0.038 + (rp - 0.038) * (1.0 - fold), step(0.038, rp));
@@ -6086,7 +6104,7 @@ function laceMaterial(hang = false, down = null) {
           // (lit as the soft, half-transparent froth it is: the shading of
           // each flute's two sides shared out with the round of the ruffle,
           // or each flute reads as a crisp fold of paper)
-          vec3 rn = normalize(vec3(position.x, -0.35 * length(position.xz), position.z));
+          vec3 rn = normalize(vec3(position.x - uLaceO.x, -0.35 * length(position.xz - uLaceO.xz), position.z - uLaceO.z));
           rn *= sign(dot(objectNormal, rn) + 1e-4);
           objectNormal = normalize(mix(objectNormal, rn, 0.55));
           objectNormal = laceTurn(objectNormal, vec3(0.0, 1.0, 0.0), cos(-laceRot), sin(-laceRot));
@@ -6096,7 +6114,7 @@ function laceMaterial(hang = false, down = null) {
         #else
           objectNormal = laceTurn(objectNormal, k, c, s);
         #endif
-          gLaceP = p + swing;
+          gLaceP = p + swing + uLaceO;
         }`).replace('#include <begin_vertex>', `#include <begin_vertex>
         transformed = gLaceP;`);
     };
@@ -6115,9 +6133,9 @@ const LACE_G = new THREE.Vector3(0, -9.8, 0);
 // (anchor, point: where the band is, for lace merged into a figure's body,
 // whose own meshes are gone by the time it is drawn; the merged mesh that
 // carries it is handed to the function returned, to step it as it draws)
-function swingingLace(meshes, { len = 0.07, damping = 0.3, gain = 1, anchor = null, point = null } = {}) {
+function swingingLace(meshes, { len = 0.07, damping = 0.3, gain = 1, anchor = null, point = null, origin = null } = {}) {
   const down = { value: new THREE.Vector3(0, -1, 0) };
-  const mat = laceMaterial(true, down);
+  const mat = laceMaterial(true, down, origin && { value: origin.clone() });
   for (const m of meshes) m.material = mat;
   const K = 9.8 / len, C = 2 * damping * Math.sqrt(K);
   const st = { t: -1, n: 0, p: new THREE.Vector3(), u: new THREE.Vector3(), h: new THREE.Vector3(0, -1, 0), w: new THREE.Vector3() };
@@ -7858,7 +7876,10 @@ export function createCharacter(opts = {}) {
         elbow.add(lace);
         cuffLace.push(lace);
       }
-      swingingLace(cuffLace, { len: 0.05 });
+      // (baked into the forearm's mesh with it: the band's place on the
+      // forearm both swings the lace and is the ruffle's centre)
+      const band = new THREE.Vector3(0, -0.236, 0.027);
+      elbow.userData.lace = swingingLace(cuffLace, { len: 0.05, anchor: elbow, point: band, origin: band });
       // palm to the thigh, the thumb forward
       const hand = new THREE.Mesh(handRig(s), gloveHandMaterial(glove));
       hand.position.set(0, -0.27, 0.027);
@@ -8599,6 +8620,11 @@ export function createCharacter(opts = {}) {
     const { elbow, knee, ankle, sleeve } = limb.userData;
     bake(limb, new Set([elbow || knee, sleeve].filter(Boolean)));
     if (elbow) bake(elbow, new Set([limb.userData.hand].filter(Boolean)));
+    if (elbow && elbow.userData.lace) {
+      const { mat, attach } = elbow.userData.lace;
+      const m = elbow.children.find((c) => c.material === mat);
+      if (m) attach(m);
+    }
     if (knee) {
       bake(knee, new Set([ankle]));
       bake(ankle, new Set());
