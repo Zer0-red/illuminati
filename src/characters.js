@@ -6822,6 +6822,16 @@ function hangingSleeve(orig) {
         // (and the hem, dragged down below the arm, swings back from the
         // hand there, the cloth's weight drawing it toward the elbow)
         transformed += ( gd * 0.036 * under * under - ax * 0.01 * under ) * aHang * across;
+        // Nor does it stand off the arm all round, held open as a tube: on
+        // top it lies on the arm, and what it has to spare hangs below. (Cut
+        // full and posed round, a raised arm's sleeve was a smooth inflated
+        // bolster, an oven glove, from the shoulder to the cuff.)
+        vec3 COL = vec3( ${(globalThis.__col ?? [0.03, 0.5, 0.04]).map((v) => v.toFixed(4)).join(', ')} );
+        float rr = length( vec2( position.x, position.z - max( 0.0, -0.3 - position.y ) * 0.03 ) );
+        float loose = smoothstep( -0.03, -0.12, position.y );
+        float top = max( 0.0, -dot( rd, gp / max( across, 1e-4 ) ) );
+        transformed -= rd * max( 0.0, rr - COL.x ) * pow( top, COL.y ) * across * loose;
+        transformed += gd * COL.z * under * under * across * loose * ( 1.0 - aHang );
         // The hanging cloth is not a smooth pouch (from in front, a dark
         // ball under the raised forearm): it falls in folds from the arm
         // to the lowest point, rings round the sleeve a few centimetres
@@ -6832,9 +6842,46 @@ function hangingSleeve(orig) {
         float fk = 6.2832 / 0.048, fph = position.y * fk + 1.1 * sin( phi * 2.0 + 0.7 ) + 0.5 * sin( phi * 3.0 );
         float fw = aHang * across * ( 0.3 + 0.7 * under );
         transformed += rd * 0.0055 * sin( fph ) * fw;
+        // A forearm raised: the loose cloth slides down it to the elbow,
+        // as a wide sleeve does, the mouth falling back from the wrist
+        // over the undersleeve and the length of it gathered up in deep
+        // rings in the last few inches above the joint (held up, the
+        // sleeve stood round the arm as a stiff tube, open at the top).
+        // How far each point goes rises over those inches, so the cloth
+        // crowds there and not at the hem.
+        float lift = max( 0.0, -dot( ax, gd ) );
+        float ht = pow( aHang, 0.714 );
+        vec3 SLV = vec3( ${(globalThis.__slv ?? [0.075, 0.009, 0.7]).map((v) => v.toFixed(4)).join(', ')} );
+        float zt = clamp( ht / SLV.z, 0.0, 1.0 );
+        transformed -= ax * SLV.x * lift * zt * zt * ( 3.0 - 2.0 * zt );
+        float bw = lift * sin( 3.1416 * zt ) * step( ht, SLV.z );
+        // (not rings all round, a bellows: each gather runs part way round
+        // and slants, broken where the next one crowds it, as cloth pushed
+        // up a tube buckles)
+        float bph = position.y * 6.2832 / 0.026 + 2.2 * sin( phi * 2.0 + 0.4 ) + 1.3 * sin( phi * 3.0 + 1.9 + position.y * 30.0 );
+        float bam = 0.35 + 0.65 * smoothstep( -0.4, 0.8, sin( phi * 2.0 + position.y * 70.0 + 0.8 ) );
+        bw *= bam;
+        transformed += rd * SLV.y * bw * ( 0.55 + 0.45 * sin( bph ) );
+        // Round a bent elbow the loose cloth does not stand off the joint
+        // as a round bulb (an oven glove, with the forearm raised): what lies
+        // under the elbow hangs from it, drawn down to a low point.
+        vec3 ELB = vec3( ${(globalThis.__elb ?? [0.08, 0.085, 3.0]).map((v) => v.toFixed(4)).join(', ')} );
+        float ew = exp( -pow( ( position.y + 0.3 ) / ELB.y, 2.0 ) );
+        float eu = max( 0.0, dot( rd, gd ) );
+        float ed = ew * pow( eu, ELB.z );
+        transformed += gd * ELB.x * ed;
+        // (falling in folds that run down to the low point, not a smooth
+        // pouch: the cloth drawn down there is gathered from all round)
+        float eph = phi * 7.0 + 1.7 * sin( position.y * 41.0 + phi * 2.0 );
+        float ef = ew * smoothstep( 0.05, 0.6, eu ) * ${(globalThis.__elbF ?? 0.006).toFixed(4)};
+        transformed += rd * ef * sin( eph );
+        #ifndef FLAT_SHADED
+          vec3 tgV = normalize( ( modelViewMatrix * vec4( cross( ax, rd ), 0.0 ) ).xyz );
+          vNormal = normalize( vNormal - tgV * ( 7.0 * ef / 0.06 * cos( eph ) ) );
+        #endif
         #ifndef FLAT_SHADED
           vec3 axV = normalize( ( modelViewMatrix * vec4( ax, 0.0 ) ).xyz );
-          vNormal = normalize( vNormal + axV * ( 0.0055 * fk * cos( fph ) * fw ) );
+          vNormal = normalize( vNormal + axV * ( 0.0055 * fk * cos( fph ) * fw + 0.3 * SLV.y * 6.2832 / 0.026 * cos( bph ) * bw ) );
         #endif
       }
       #endif`);
