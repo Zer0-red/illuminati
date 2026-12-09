@@ -1042,19 +1042,50 @@ export function gownDamask() {
     const mk = () => { const c = canvas(S), x = c.getContext('2d'); return [c, x, x.createImageData(S, S)]; };
     const [cc, cx, ci] = mk(), [ac, ax, ai] = mk(), [rc, rx, ri] = mk();
     const r = mulberry32(19);
-    const slub = new Float32Array(S);
-    for (let i = 0; i < S; i++) slub[i] = (r() - 0.5) * 0.1;
+    // The slubs: no two threads of a reeled silk are quite the same, and a
+    // thicker or more twisted one, or a pick beaten in harder, runs right
+    // across the cloth as a streak of its own lustre, a little paler or
+    // duller than its neighbours, in bands from a hair's breadth to a
+    // finger's. (A row of white noise, a third of a millimetre to a row,
+    // averaged away to nothing in any pixel, and a black silk's gloss lay on
+    // it unbroken, as on a moulded vinyl.) Octaves of smooth noise that wrap
+    // with the tile, and here and there a thick pick standing out.
+    const streaks = () => {
+      const out = new Float32Array(S);
+      for (const [cell, amp] of [[3, 0.45], [11, 0.35], [37, 0.25], [128, 0.15]]) {
+        const n = Math.max(1, Math.round(S / cell)), k = new Float32Array(n);
+        for (let i = 0; i < n; i++) k[i] = r() * 2 - 1;
+        for (let i = 0; i < S; i++) {
+          const f = (i / S) * n, i0 = Math.floor(f) % n, t = f - Math.floor(f);
+          out[i] += amp * (k[i0] + (k[(i0 + 1) % n] - k[i0]) * t * t * (3 - 2 * t));
+        }
+      }
+      for (let j = 0; j < S / 45; j++) {
+        const c = r() * S, w = 1 + r() * 3, a = (r() < 0.6 ? 1 : -0.7) * (0.5 + r() * 0.6);
+        for (let i = Math.floor(c - 3 * w); i <= c + 3 * w; i++) out[((i % S) + S) % S] += a * Math.exp(-0.5 * ((i - c) / w) ** 2);
+      }
+      return out;
+    };
+    // (the ground's floats are the weft's, across the rows; the figure's
+    // the warp's, down the columns)
+    const slub = streaks(), slubW = streaks();
+    for (let i = 0; i < S; i++) { slub[i] *= 0.06; slubW[i] *= 0.04; }
     const sm = (a, b, t) => { t = Math.max(0, Math.min(1, (t - a) / (b - a))); return t * t * (3 - 2 * t); };
     for (let i = 0; i < S * S; i++) {
       const o = i * 4, y = (i / S) | 0, xx = i % S;
       // the figure, and the weaver's shading inside it (lighter at the rim)
       const fr = ld[o] / 255, k = sm(0.04, 0.22, fr);
-      const v = (0.9 + 0.08 * k + 0.04 * fr) * (1 + slub[y] * (1 - k) * 0.7 + slub[xx] * k * 0.7 + (r() - 0.5) * 0.03);
+      const v = (0.9 + 0.08 * k + 0.04 * fr) * (1 + slub[y] * (1 - k) * 0.7 + slubW[xx] * k * 0.7 + (r() - 0.5) * 0.03);
       ci.data[o] = ci.data[o + 1] = ci.data[o + 2] = Math.max(0, Math.min(255, v * 255));
       ai.data[o] = (0.5 + 0.5 * k) * 255;
       ai.data[o + 1] = (1 - 0.5 * k) * 255;
       ai.data[o + 2] = (0.75 + 0.25 * k) * 255;
-      ri.data[o] = ri.data[o + 1] = ri.data[o + 2] = Math.max(0, Math.min(255, (0.62 - 0.3 * k + slub[y] * 0.2) * 255));
+      // (a slub's gloss differs more than its colour: the streaks are seen
+      // in the light along a fold, and hardly at all out of it. The figure's
+      // satin glossier than the ground, but no mirror: as near one as it
+      // was, its highlight was a pinpoint, and on a black silk the flowers
+      // were black holes wherever it was not)
+      ri.data[o] = ri.data[o + 1] = ri.data[o + 2] = Math.max(0, Math.min(255, (0.62 - 0.2 * k + slub[y] * 1.8 * (1 - k) + slubW[xx] * 1.6 * k) * 255));
       ci.data[o + 3] = ai.data[o + 3] = ri.data[o + 3] = 255;
     }
     cx.putImageData(ci, 0, 0); ax.putImageData(ai, 0, 0); rx.putImageData(ri, 0, 0);

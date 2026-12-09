@@ -4485,6 +4485,13 @@ function fabric(color, kind = 'velvet') {
     const fs = brocade ? flowerSilk() : null;
     // a figured silk woven in one colour, the figure only in the grain
     const dm = kind === 'damask' ? gownDamask() : null;
+    // A black silk is never pitch black: the dye (logwood and iron) leaves
+    // it a deep grey-brown that the light gets into, and its lustre lies
+    // over that body as a soft grey sheen. Dyed to a true black, nothing was
+    // left of the cloth but its gloss, a smooth white highlight on a void:
+    // oiled leather or vinyl. (How near a black: the brightest channel.)
+    const blk = dm ? 1 - THREE.MathUtils.smoothstep(Math.max(c.r, c.g, c.b), 0.015, 0.05) : 0;
+    if (blk > 0) c.multiplyScalar(1 + blk * (Math.min(2.8, Math.pow(0.032 / Math.max(c.r, c.g, c.b, 1e-3), 0.85)) - 1));
     const map = kind === 'velvet' ? texView('velour_velvet', 'grey', 3) : dm ? rep(dm.map, DAMASK_REP) : brocade || kind === 'satin' ? null : wool ? rep(bc.map, 5) : texView('rough_linen', 'grey', 4);
     const normalMap = kind === 'velvet' ? texView('velour_velvet', 'nor', 3) : brocade ? rep(fs.normal, BROCADE_REP) : dm ? rep(dm.normal, DAMASK_REP) : wool ? rep(bc.normal, 5) : texView('rough_linen', 'nor', 4);
     const mat = new THREE.MeshPhysicalMaterial({
@@ -4513,7 +4520,9 @@ function fabric(color, kind = 'velvet') {
       // (glossy enough that the satin ground lights up along each fold's
       // crest and the figure goes dark against it, as a damask does: at the
       // map's full roughness the skirt read as a printed cotton)
-      mat.roughness = globalThis.__silkR ?? 0.7;
+      // (a black's gloss broader and a shade rougher: what shows of it is
+      // its lustre, not the shapes of the lamps)
+      mat.roughness = globalThis.__silkR ?? 0.7 + 0.1 * blk;
       mat.roughnessMap = rep(dm.rough, DAMASK_REP);
       mat.anisotropyMap = rep(dm.aniso, DAMASK_REP);
       mat.envMapIntensity = 0.7;
@@ -4525,7 +4534,7 @@ function fabric(color, kind = 'velvet') {
       mat.specularColor = new THREE.Color().setHSL(hsl.h, Math.min(1, hsl.s * 0.7), 0.72);
       // (silk fibroin's own reflectance, and the light that has passed
       // through the dyed fibre and back: the damask's gloss is strong)
-      if (dm) mat.specularColor.multiplyScalar(globalThis.__silkS ?? 2);
+      if (dm) mat.specularColor.multiplyScalar(globalThis.__silkS ?? 2 - 0.9 * blk);
     }
     let uThread = null, uPoly = null, uPolyMap = null;
     if (brocade) {
