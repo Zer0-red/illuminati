@@ -2859,6 +2859,89 @@ function hoodDrape(p) {
   return { r, side };
 }
 
+// The black silk coif under a hood or a zendale, round the mask: what
+// shows of the head in the gap between the mask's edge and the hood. Lit,
+// with a silk's sheen and soft gathers running back over the skull, and
+// shaded by the hood over it, darkest under the crown and toward the back.
+// (Drawn unlit, as a head nobody would see, it read as a black hole cut
+// round the mask.)
+function coifSilk() {
+  return cached(matCache, 'coifSilk', () => {
+    // [albedo, roughness, sheen, gathers' depth (m), shade deep in the hood]
+    const K = globalThis.__coifSilk ?? [0.02, 0.4, 0.8, 0.0018, 0.3];
+    const m = new THREE.MeshPhysicalMaterial({
+      color: new THREE.Color(K[0], K[0] * 0.94, K[0] * 1.06), roughness: K[1], metalness: 0,
+      sheen: K[2], sheenColor: new THREE.Color(0x3c3a44), sheenRoughness: 0.42, specularIntensity: 0.55,
+    });
+    m.onBeforeCompile = (shader) => {
+      shader.vertexShader = 'varying vec3 vCo;\n' + shader.vertexShader
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vCo = position;');
+      shader.fragmentShader = 'varying vec3 vCo;\n' + shader.fragmentShader
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+  {
+    // the gathers, as a height over the skull, bent into the normal by its
+    // screen derivatives; none over the brow, where it is drawn smooth
+    float az = atan( vCo.x, vCo.z ), el = vCo.y / 0.105;
+    float ph = az * 7.0 + 1.1 * sin( el * 3.0 + az * 1.3 );
+    // (faded where a gather would be finer than a couple of pixels: at the
+    // skull's edge they shimmered into a braided cord)
+    float h = ${K[3].toFixed(5)} * sin( ph ) * smoothstep( 0.15, 0.6, abs( az ) / 3.1416 + 0.25 * el ) * ( 1.0 - smoothstep( 0.4, 1.2, fwidth( ph ) ) );
+    vec3 dpx = dFdx( - vViewPosition ), dpy = dFdy( - vViewPosition );
+    vec3 r1 = cross( dpy, normal ), r2 = cross( normal, dpx );
+    float det = dot( dpx, r1 );
+    vec3 grad = sign( det ) * ( dFdx( h ) * r1 + dFdy( h ) * r2 );
+    normal = normalize( abs( det ) * normal - grad );
+  }`)
+        .replace('#include <opaque_fragment>', `outgoingLight *= mix( ${K[4].toFixed(3)}, 1.0, smoothstep( -0.05, 0.07, vCo.z ) ) * ( 1.0 - 0.4 * smoothstep( 0.03, 0.11, vCo.y ) );
+  #include <opaque_fragment>`);
+    };
+    m.customProgramCacheKey = () => 'coifSilk';
+    return m;
+  });
+}
+
+// The inside of a hood, seen past the mask: its lining in the hood's own
+// dye, lit only as far as light gets in at the opening. Near the lip it
+// catches the candles, deeper in it falls to almost nothing, darkest
+// under the crown, the cloth gathered in folds that run back from the
+// face. (An unlit black ball, it read as a hole cut through the figure.)
+function hoodLining(color) {
+  return cached(matCache, 'hoodLining-' + color, () => {
+    const c = new THREE.Color(color);
+    const m = new THREE.MeshStandardMaterial({ color: c.multiplyScalar(0.55), roughness: 0.88, side: THREE.BackSide });
+    // [direct light deep in, at the lip, crown shade, bounce, bounce deep in]
+    const K = globalThis.__hoodIn ?? [0.12, 0.6, 0.45, 0.05, 0.45];
+    m.onBeforeCompile = (shader) => {
+      shader.vertexShader = 'varying vec3 vHood;\n' + shader.vertexShader
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vHood = position;');
+      shader.fragmentShader = 'varying vec3 vHood;\n' + shader.fragmentShader
+        .replace('#include <opaque_fragment>', `{
+    // (the ball runs from z -0.163 at the back of the head to 0.123 at the
+    // face; the opening's lip is near its front)
+    float into = smoothstep( -0.17, 0.115, vHood.z );
+    float a = atan( vHood.y, vHood.x );
+    float fold = 0.5 + 0.5 * sin( a * 9.0 + 1.7 * sin( a * 3.0 + 0.6 ) + vHood.z * 18.0 );
+    float crown = 1.0 - ${K[2].toFixed(3)} * smoothstep( 0.02, 0.15, vHood.y );
+    outgoingLight *= mix( ${K[0].toFixed(3)}, ${K[1].toFixed(3)}, into * into ) * mix( 0.6, 1.2, fold ) * crown;
+    // what gets in at the opening and is thrown about inside, off the
+    // lining and the mask: the lamps' light where the hood is, whichever
+    // way it faces and unshadowed, a small part of it
+    vec3 bounce = vec3( 0.0 );
+    #if NUM_POINT_LIGHTS > 0
+    for ( int i = 0; i < NUM_POINT_LIGHTS; i ++ ) {
+      float d = length( pointLights[ i ].position - geometryPosition );
+      bounce += pointLights[ i ].color * getDistanceAttenuation( d, pointLights[ i ].distance, pointLights[ i ].decay );
+    }
+    #endif
+    outgoingLight += diffuseColor.rgb * bounce * ${K[3].toFixed(3)} * mix( ${K[4].toFixed(3)}, 1.0, into ) * mix( 0.55, 1.25, fold ) * crown;
+  }
+  #include <opaque_fragment>`);
+    };
+    m.customProgramCacheKey = () => 'hoodLining';
+    return m;
+  });
+}
+
 function hoodGeometry(R = 0.15, peakAmt = 0.045, key = 'hood') {
   // (the robes' hoods and a bauta's silk zendale fall in draped folds, with
   // a flat turned-back hem round the face; smooth, with a rolled rim, the
@@ -7814,7 +7897,7 @@ export function createCharacter(opts = {}) {
   const head = new THREE.Group();
   head.position.set(0, 1.64, 0.01);
   body.add(head);
-  const shadowSkin = cached(matCache, 'shadowSkin', () => new THREE.MeshBasicMaterial({ color: 0x050303 }));
+  const shadowSkin = coifSilk();
   const hooded = o.headwear === 'hood';
   const veiled = o.headwear === 'tricorn' && o.build !== 'coat'; // silk zendale under the hat
   // what the head wears hangs from the old skull's centre; the sculpted
@@ -7958,7 +8041,7 @@ export function createCharacter(opts = {}) {
       g.scale(0.86, 1.12, 1.02);
       g.translate(0, 0.01, -0.02);
       return g;
-    }), cached(matCache, 'hoodInner', () => new THREE.MeshBasicMaterial({ color: 0x020101, side: THREE.BackSide })));
+    }), hoodLining(o.hoodColor || o.robe));
     dress.add(inner);
   }
   if (veiled) {
