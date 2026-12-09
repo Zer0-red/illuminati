@@ -7,7 +7,7 @@ import { findPath, roomAt, ROOMS, BIER } from './world.js';
 import { shroud, strap } from './shroud.js';
 import { lilies } from './flora.js';
 import { seatMusician } from './quartet.js';
-import { rigCouple, holdHands } from './hold.js';
+import { rigCouple, holdHands, danceBody } from './hold.js';
 import { coinTrick, talkingHands } from './gestures.js';
 import { damp, dampAngle, wrapAngle, mulberry32 } from './util.js';
 import { clothStep, clothWalk } from './cloth.js';
@@ -674,9 +674,9 @@ export class NPCManager {
         // the turn comes in steps, quickest as the feet pass on each beat
         const beats = (t + p.offset) / beat;
         const spin = -(t * (Math.PI * 2 / (bar * 2)) + p.offset * 3 + 0.09 * Math.sin(beats * Math.PI * 2));
-        // (a little more than an arm's length between them: closer, the
-        // joined hands crowded in front of their faces)
-        const R = 0.42;
+        // (an arm's length between them, a little bent at the elbow; the
+        // raised hands held out to the side, clear of their faces)
+        const R = 0.38;
         const ox = Math.cos(spin) * R, oz = Math.sin(spin) * R;
         p.a.pos.set(cx + ox, 0, cz + oz);
         p.b.pos.set(cx - ox, 0, cz - oz);
@@ -685,15 +685,9 @@ export class NPCManager {
         p.b.facing = Math.atan2(ox, oz) - 0.04;
         p.a.sync();
         p.b.sync();
-        const inBar = (t + p.offset) % bar / bar;
-        const rise = inBar < 1 / 3 ? -0.02 * Math.sin(inBar * 3 * Math.PI) : 0.018 * Math.sin((inBar - 1 / 3) * 1.5 * Math.PI);
+        let rise = 0;
         for (const [n, sgn] of [[p.a, 1], [p.b, -1]]) {
-          const b = n.char.body;
-          b.position.y = rise;
-          b.rotation.x = -0.06; // leaning back against the partner's frame
-          b.rotation.z = sgn * Math.sin(spin * 2) * 0.03 - 0.04;
-          // eyes on each other's masks, his a little down, hers up
-          n.char.head.rotation.set(sgn > 0 ? 0.05 : -0.1, sgn > 0 ? 0.08 : -0.06, 0);
+          rise = danceBody(n.char, sgn, beats, spin);
           const sw = n.char.sway;
           // the turn carries the hem outward and behind
           sw.lag.value.set(0.05, -0.08, n.char.opts.build === 'gown' ? 0.09 : 0.05, n.char.opts.build === 'gown' ? 0.36 : 0.3);
