@@ -2342,8 +2342,8 @@ function sleeveRestFolds(y, out, fr, YE) {
 }
 
 function skinnedSleeveGeometry(side) {
-  const MID = (globalThis.__elbowMid ?? 1) > 0;
-  return geo('skinnedSleeve' + side + (MID ? 'm' : ''), () => {
+  const MID = (globalThis.__elbowMid ?? 1) > 0, SH = (globalThis.__shoulderMid ?? 1) > 0;
+  return geo('skinnedSleeve' + side + (MID ? 'm' : '') + (SH ? 's' : ''), () => {
     const NU = 48, NV = 96;
     const curve = new THREE.CatmullRomCurve3([[0, 0, 0], [0, -0.14, 0.003], [0, -0.26, 0.008], [0, -0.38, 0.02], [0, -0.495, 0.034]]
       .map((p) => new THREE.Vector3(...p)), false, 'centripetal');
@@ -2404,8 +2404,8 @@ function skinnedSleeveGeometry(side) {
       meta.push({ y, rad, f });
       return p;
     }, NU, NV, { uvScale: [2, 2] });
-    // weights: 0 the body, 1 the upper arm, 2 the forearm, 3 the elbow's
-    // half-turned bone
+    // weights: 0 the body (the collar bone), 1 the upper arm, 2 the
+    // forearm, 3 the elbow's half-turned bone, 4 the shoulder's
     const n = g.attributes.position.count;
     const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
     const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -2424,7 +2424,21 @@ function skinnedSleeveGeometry(side) {
       // drew the sleeve to half its thickness there, the cloth folding
       // flat into the crook and a sharp corner at the point of the elbow)
       si.set([0, 1, 2, 3], i * 4);
-      if (MID) {
+      if (SH && y > -0.15) {
+        // (and the sleeve head the same at the shoulder: its crown sewn
+        // into the armhole on the collar bone, the joint on a bone turned
+        // half as far as the arm, the upper arm blended in below it. Shared
+        // between the collar bone and the arm, the head took the average of
+        // the two, and with the arm reached out level before the figure it
+        // folded flat behind the shoulder, the sleeve ending there in a
+        // round cap like a tube pushed into the coat's side)
+        // (the arm taken up over 14 cm and the crown three quarters on the
+        // collar bone: taken up over 9 cm, with the crown held harder, the
+        // head stood up in a knob over a dip where the arm came in)
+        const wc = 0.3 * sm(-0.02, 0.03, y) + 0.45 * sm(0.01, HEAD, y), wa = sm(-0.02, -0.16, y);
+        si.set([0, 1, 4, 3], i * 4);
+        sw.set([wc, wa, 1 - wc - wa, 0], i * 4);
+      } else if (MID) {
         const wu = sm(YE - 0.005, YE + 0.055, y), wf = sm(YE + 0.005, YE - 0.055, y);
         sw.set([wb, (1 - wb) * wu, (1 - wb) * wf, (1 - wb) * (1 - wu - wf)], i * 4);
       } else {
@@ -9058,8 +9072,18 @@ export function createCharacter(opts = {}) {
     // the half-turned one at the elbow
     const { sleeve, elbow } = arm.userData;
     if (!sleeve) continue;
+    // a bone at the shoulder joint turned half as far as the arm, beside it
+    // (its place and turn taken from the arm's whenever the matrices update)
+    const shoulderMid = new THREE.Group();
+    shoulderMid.updateMatrix = function () {
+      this.position.copy(arm.position);
+      this.quaternion.slerpQuaternions(Q_ID, arm.quaternion, 0.5);
+      THREE.Object3D.prototype.updateMatrix.call(this);
+    };
+    arm.parent.add(shoulderMid);
+    arm.userData.shoulderMid = shoulderMid;
     root.updateMatrixWorld(true);
-    sleeve.bind(new THREE.Skeleton([arm.userData.clav || trunk, arm, elbow, arm.userData.elbowMid]));
+    sleeve.bind(new THREE.Skeleton([arm.userData.clav || trunk, arm, elbow, arm.userData.elbowMid, shoulderMid]));
   }
   if (legMesh) {
     // the pelvis, then each leg's thigh, shin and foot, left (+x) first
