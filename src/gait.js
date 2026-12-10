@@ -323,7 +323,7 @@ export class Gait {
     // or stopped.)
     const root = ch.root, fy = root.rotation.y, cf = Math.cos(fy), sf = Math.sin(fy);
     const rx = root.position.x, rz = root.position.z;
-    if (this._rx !== undefined && Math.hypot(rx - this._rx, rz - this._rz) > 0.5) for (const L of this.locks) { L.on = L.torn = false; L.u = 1; L.ox = L.oz = L.oy = 0; }
+    if (this._rx !== undefined && Math.hypot(rx - this._rx, rz - this._rz) > 0.5) for (const L of this.locks) { L.on = L.torn = L.hop = L.land = false; L.u = 1; L.ox = L.oz = L.oy = 0; }
     this._rx = rx; this._rz = rz;
     for (let i = 0; i < 2; i++) {
       const L = this.locks[i], f = this.feet[i];
