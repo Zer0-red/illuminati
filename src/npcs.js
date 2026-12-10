@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { createCharacter } from './characters.js';
 import { cloneModel } from './models.js';
-import { moveCircle, sightBlocked } from './collision.js';
+import { moveCircle, sightBlocked, pathClear } from './collision.js';
 import { findPath, roomAt, ROOMS, BIER } from './world.js';
 import { shroud, strap } from './shroud.js';
 import { lilies } from './flora.js';
@@ -105,6 +105,10 @@ export class NPC {
     this.char.root.rotation.y = this.facing;
   }
 }
+
+// the rite's bow: the kneeler's lean from the knees, the back's bow from the
+// hips (upright, then the depth of the bow) and the head's on it
+const BOW = { lean: 0.1, c0: 0.08, c1: 0.6, h0: 0.05, h1: 0.3 };
 
 export class NPCManager {
   constructor(scene, roomGroups) {
@@ -290,7 +294,8 @@ export class NPCManager {
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * Math.PI * 2 + Math.PI / 12;
       const x = Math.cos(a) * 3.3, z = cz + Math.sin(a) * 3.3;
-      const n = this.add({ build: 'robe', robe: 0x0a0809, hoodColor: 0x0a0809, mask: i % 3 === 0 ? 'gold' : 'volto', headwear: 'hood' }, { x, z, facing: face(x, z, 0, cz), room: 'sanctum', pose: 'kneel', watcher: false, kind: 'ritual' });
+      // (with a spine, to bow from the hips: see update)
+      const n = this.add({ build: 'robe', robe: 0x0a0809, hoodColor: 0x0a0809, mask: i % 3 === 0 ? 'gold' : 'volto', headwear: 'hood', spine: true }, { x, z, facing: face(x, z, 0, cz), room: 'sanctum', pose: 'kneel', watcher: false, kind: 'ritual' });
       this.ritual.push(n);
     }
     this.add({ build: 'robe', robe: 0x5c0408, mask: 'gm', headwear: 'hood', hoodColor: 0x5c0408, trim: 0xc59a42, trimMetal: true, halo: true, staff: 'gold', wheel: true, scale: 1.06 }, { id: 'gm_rite', name: 'The Grand Master', x: 0, z: cz, facing: 0, room: 'sanctum', watcher: false, kind: 'ritual' });
@@ -425,17 +430,24 @@ export class NPCManager {
   giveWay(n, ax, az) {
     const rn = personalSpace(n);
     let rx = 0, rz = 0;
+    const sides = n.waySides || (n.waySides = new Map());
     for (const m of this.all) {
       if (m === n || m.room !== n.room || m.hidden || m.dancer || !m.char.root.visible) continue;
       const ox = n.pos.x - m.pos.x, oz = n.pos.z - m.pos.z;
       const od = Math.hypot(ox, oz), R = rn + personalSpace(m);
-      if (od > R + 0.9 || od < 1e-4) continue;
+      if (od > R + 0.9 || od < 1e-4) { sides.delete(m); continue; }
       // (only those ahead, or alongside)
       const ahead = -(ox * ax + oz * az) / od;
-      if (ahead < -0.3) continue;
+      if (ahead < -0.3) { sides.delete(m); continue; }
       const w = Math.min(1.5, (R + 0.9 - od) / 0.9 * 1.2) * (0.4 + 0.6 * Math.max(0, ahead));
-      // round them on the side the walker already favours
-      const side = ox * az - oz * ax >= 0 ? 1 : -1;
+      // round them on the side the walker already favours, and once
+      // chosen, keep to it till it is plainly the wrong one (chosen afresh
+      // every frame, a walker coming straight at someone went one way and
+      // the other by turns, and shuffled on the spot)
+      const cr = (ox * az - oz * ax) / od;
+      let side = sides.get(m);
+      if (side === undefined || cr * side < -0.35) side = cr >= 0 ? 1 : -1;
+      sides.set(m, side);
       rx += (ox / od) * w * 0.7 + az * side * w * 0.8;
       rz += (oz / od) * w * 0.7 - ax * side * w * 0.8;
     }
@@ -445,7 +457,22 @@ export class NPCManager {
   walkTo(n, target, speed, dt, arrive = true) {
     const dx = target.x - n.pos.x, dz = target.z - n.pos.z;
     const d = Math.hypot(dx, dz);
-    if (d < 0.15) return true;
+    // (coming to where they meant to stop, they slow into it and stand,
+    // ready to set off again from a stand; passing a point on the way, they
+    // go on without checking)
+    // (and a spot they cannot quite reach, against a table or another
+    // guest's skirts, they give up as soon as they stop getting any nearer
+    // to it, rather than shuffle to and fro at it)
+    let near0 = false;
+    if (arrive) {
+      const a = n.arr && n.arr.target === target ? n.arr : (n.arr = { target, best: d, t: 0 });
+      if (d < a.best - 0.01) { a.best = d; a.t = 0; } else a.t += dt;
+      near0 = d < 0.6 && a.t > 0.5;
+    }
+    if (d < (arrive ? 0.02 : 0.15) || near0) {
+      if (arrive) { n.vel = 0; n.vs = null; n.arr = null; n.steer = null; }
+      return true;
+    }
     // the way to go, bent round whoever stands ahead
     let ax = dx / d, az = dz / d;
     if (!n.dancer) {
@@ -456,14 +483,37 @@ export class NPCManager {
       const al = Math.hypot(ax, az) || 1;
       ax /= al; az /= al;
     }
+    // (the last half metre to a stop is stepped straight on to the spot,
+    // still facing the way they came: led by the facing all the way in, as
+    // on the way, they circled round it, turning about to make it)
+    const near = arrive ? Math.max(0, Math.min(1, (0.6 - d) / 0.45)) : 0;
+    // (the way eased round, not taken up outright frame by frame)
+    if (!n.dancer) {
+      const st = n.steer || (n.steer = { x: ax, z: az });
+      const ke = 1 - Math.exp(-dt * 10);
+      st.x += (ax - st.x) * ke; st.z += (az - st.z) * ke;
+      const sl = Math.hypot(st.x, st.z);
+      if (sl > 1e-3) { ax = st.x / sl; az = st.z / sl; }
+    }
     const want = Math.atan2(ax, az);
-    n.facing = dampAngle(n.facing, want, 6, dt);
+    n.facing = dampAngle(n.facing, want, 6 * (1 - near), dt);
     const off = Math.abs(wrapAngle(want - n.facing));
-    let goal = speed * Math.max(0.15, Math.min(1, 1.2 - off));
-    if (arrive) goal = Math.min(goal, 0.3 + d * 1.5);
-    n.vel = damp(n.vel || 0, goal, goal > (n.vel || 0) ? 4 : 7, dt);
+    let goal = speed * (Math.max(0.15, Math.min(1, 1.2 - off)) * (1 - near) + near);
+    // (slowing at an even rate to a stand at the spot, and the pace eased
+    // up and down as a spring: taken up at its full rate of change, the
+    // figure jerked into motion, and it stopped dead from half a walking
+    // pace on arriving)
+    // (the braking held to outright, not through the spring, whose lag
+    // brought them on to the spot still at a walk)
+    const brake = arrive ? Math.sqrt(2 * 1.1 * d) : Infinity;
+    const vs = n.vs || (n.vs = { x: n.vel || 0, v: 0 });
+    if (vs.x !== (n.vel || 0)) { vs.x = n.vel || 0; vs.v = 0; }
+    n.vel = Math.max(0, spring(vs, Math.min(goal, brake), goal > vs.x ? 6 : 8, dt));
+    if (n.vel > brake) { n.vel = brake; vs.v = Math.min(vs.v, 0); }
+    vs.x = n.vel;
     const step = Math.min(d, n.vel * dt);
-    const mx = Math.sin(n.facing) * 0.6 + ax * 0.4, mz = Math.cos(n.facing) * 0.6 + az * 0.4;
+    const lead = 0.6 * (1 - near);
+    const mx = Math.sin(n.facing) * lead + ax * (1 - lead), mz = Math.cos(n.facing) * lead + az * (1 - lead);
     const ml = Math.hypot(mx, mz) || 1;
     const old = { x: n.pos.x, z: n.pos.z };
     moveCircle(n.pos, (mx / ml) * step, (mz / ml) * step, 0.3);
@@ -499,6 +549,28 @@ export class NPCManager {
     const ang = Math.abs(wrapAngle(Math.atan2(dx, dz) - look));
     if (ang > fov && d > 1.4) return false;
     return !sightBlocked(n.pos.x, n.pos.z, target.x, target.z);
+  }
+
+  // The body's pose carried over from one way of moving to the next and
+  // let go of over a quarter of a second. (Walking and standing each set
+  // the hips' sway and roll outright: passing from one to the other, the
+  // figure jumped a couple of centimetres sideways in a frame.)
+  crossfade(n, mode, dt, fn) {
+    const P = n.char.body.position, R = n.char.body.rotation, C = n.char.chest ? n.char.chest.rotation : null;
+    const pre = [P.x, P.y, R.x, R.z, C ? C.x : 0, C ? C.z : 0];
+    fn();
+    // (standing eases the chest round by itself, so only walking, which
+    // sets it outright, needs it carried over)
+    const cw = C && mode === 'walk';
+    if (n.animMode !== undefined && n.animMode !== mode) n.poseOff = [pre[0] - P.x, pre[1] - P.y, pre[2] - R.x, pre[3] - R.z, cw ? pre[4] - C.x : 0, cw ? pre[5] - C.z : 0];
+    n.animMode = mode;
+    const o = n.poseOff;
+    if (!o) return;
+    const k = Math.exp(-dt * 9);
+    for (let i = 0; i < 6; i++) o[i] *= k;
+    P.x += o[0]; P.y += o[1]; R.x += o[2]; R.z += o[3];
+    if (cw) { C.x += o[4]; C.z += o[5]; }
+    if (Math.abs(o[0]) + Math.abs(o[1]) + Math.abs(o[2]) + Math.abs(o[3]) + Math.abs(o[4]) + Math.abs(o[5]) < 1e-4) n.poseOff = null;
   }
 
   // Robed and gowned figures walk without legs to show: the steps are
@@ -725,21 +797,30 @@ export class NPCManager {
       if (s.wait > 0) {
         s.wait -= dt;
         n.speed = 0;
-        this.idleSway(n, t, dt);
+        this.crossfade(n, 'stand', dt, () => this.idleSway(n, t, dt));
         n.trackHead(dt, n.pos.distanceTo(ppos) < 4 ? ppos : null);
         n.char.gaze = n.pos.distanceTo(ppos) < 4 ? pEyes : null;
         if (s.wait <= 0) {
+          // somewhere in the room they can walk to straight, round nothing
+          // (a spot behind a table or the quartet, walked at, ran them into
+          // its edge and stopped them dead, or ground them along it)
           const R = ROOMS[s.room];
-          s.target = { x: R.x0 + 2 + this.rand() * (R.x1 - R.x0 - 4), z: R.z0 + 2 + this.rand() * (R.z1 - R.z0 - 4) };
+          for (let k = 0; k < 12; k++) {
+            s.target = { x: R.x0 + 2 + this.rand() * (R.x1 - R.x0 - 4), z: R.z0 + 2 + this.rand() * (R.z1 - R.z0 - 4) };
+            if (Math.hypot(s.target.x - n.pos.x, s.target.z - n.pos.z) > 1.5 && pathClear(n.pos.x, n.pos.z, s.target.x, s.target.z, 0.35)) break;
+          }
           s.timeout = 14;
         }
       } else if (s.target) {
         s.timeout -= dt;
-        if (this.walkTo(n, s.target, 1.0, dt) || s.timeout < 0) {
+        // (wedged among the other guests, getting no nearer for a second
+        // and a half, they give it up and stand where they are a while)
+        if (this.walkTo(n, s.target, 1.0, dt) || s.timeout < 0 || (n.arr && n.arr.t > 1.5)) {
           s.target = null;
+          n.vel = 0; n.vs = null; n.arr = null; n.steer = null;
           s.wait = 4 + this.rand() * 6;
         }
-        this.animateWalk(n, dt);
+        this.crossfade(n, 'walk', dt, () => this.animateWalk(n, dt));
         n.trackHead(dt, null);
         n.char.gaze = null;
       }
@@ -748,10 +829,22 @@ export class NPCManager {
 
     // the rite: the circle bows in unison with the chant
     if (visible.has('sanctum')) {
-      const bow = (Math.sin(t * Math.PI * 2 / 4.2) + 1) / 2;
+      const bowAt = (tt) => (Math.sin(tt * Math.PI * 2 / 4.2) + 1) / 2;
+      const bow = bowAt(t);
+      // The kneelers bow from the hips: the knees stay where they are on the
+      // floor, the back goes down over them and the head follows it down and
+      // up a moment behind, each of them a breath ahead of or behind the
+      // others. (Tilted whole from under the floor, as they were, each
+      // swung like a plank on a hinge, the robe sliding to and fro along
+      // the floor with every bow.)
       for (const n of this.ritual) {
-        n.char.body.rotation.x = 0.2 + bow * 0.45;
-        n.char.head.rotation.x = bow * 0.3;
+        const c = n.char, b = bowAt(t - (n.phase % 1) * 0.3);
+        if (!c.chest) { c.body.rotation.x = 0.2 + b * 0.45; c.head.rotation.x = b * 0.3; continue; }
+        const s = n.bowS || (n.bowS = { c: { x: b, v: 0 }, h: { x: b, v: 0 } });
+        const bc = spring(s.c, b, 7, dt), bh = spring(s.h, b, 4.5, dt);
+        c.body.rotation.x = BOW.lean;
+        c.chest.rotation.x = BOW.c0 + bc * BOW.c1;
+        c.head.rotation.x = BOW.h0 + bh * BOW.h1;
       }
       const gmr = this.named.gm_rite;
       gmr.char.body.rotation.z = Math.sin(t * 0.6) * 0.02;

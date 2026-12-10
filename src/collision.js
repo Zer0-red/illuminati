@@ -103,6 +103,22 @@ export function sightBlocked(ax, az, bx, bz) {
   return false;
 }
 
+// Whether a circle of radius r can go straight from a to b and stand at b:
+// no collider, low ones included (tables, plinths), in the way of the
+// segment or under b, each grown by r. (A rect the circle already stands
+// in at a, pressed against a wall, is no hindrance to leaving it.)
+export function pathClear(ax, az, bx, bz, r) {
+  const g = { x0: 0, x1: 0, z0: 0, z1: 0 };
+  for (let i = 0; i < colliders.length; i++) {
+    const c = colliders[i];
+    if (!c.active) continue;
+    g.x0 = c.x0 - r; g.x1 = c.x1 + r; g.z0 = c.z0 - r; g.z1 = c.z1 + r;
+    if (ax > g.x0 && ax < g.x1 && az > g.z0 && az < g.z1) continue;
+    if (segRect(ax, az, bx, bz, g)) return false;
+  }
+  return true;
+}
+
 // Returns fraction t in [0,1] along segment a->b where it first hits an occluder.
 export function raycastOccluders(a, b) {
   let best = 1;
