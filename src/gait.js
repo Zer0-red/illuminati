@@ -53,6 +53,7 @@ export class Gait {
     this.run = 0;
     this.crouch = 0;
     this.turn = 0;
+    this.hipLag = 0;
     this.headYaw = 0;
     this.headPitch = 0;
     this.lastFacing = null;
@@ -60,7 +61,8 @@ export class Gait {
     this.pitch = [0, 0];
     this.free = [0, 0];
     this.down = [false, false];
-    this.locks = [0, 1].map(() => ({ on: false, torn: false, hop: false, u: 1, x: 0, z: 0, yaw: 0, ox: 0, oz: 0, oy: 0, ox0: 0, oz0: 0, oy0: 0 }));
+    this.low = [true, true];
+    this.locks = [0, 1].map(() => ({ on: false, torn: false, hop: false, u: 1, x: 0, z: 0, yaw: 0, ox: 0, oz: 0, oy: 0, ox0: 0, oz0: 0, oy0: 0, land: false, sx: 0, sz: 0, tx: 0, tz: 0, vx: 0, vz: 0 }));
     this.onStep = null;
     this.armBase = ch.arms.map((a) => a.position.clone());
   }
@@ -73,6 +75,20 @@ export class Gait {
     const yawRate = wrapAngle(facing - this.lastFacing) / Math.max(dt, 1e-4);
     this.lastFacing = facing;
     this.turn = damp(this.turn, clamp(yawRate, -4, 4), 6, dt);
+    // the hips come round after the heading only as fast as the feet can
+    // carry them, the head turning first and the shoulders after it; walking,
+    // they keep up with it (the whole figure turned at the heading's rate,
+    // ten radians a second at the height of a turn about from a stand, the
+    // feet had to be stepped round faster than a foot can be lifted and set
+    // down, and were dragged and crossed). The figure is turned by the hips'
+    // lag, the chest and head turned back from it (below)
+    // (a heading set outright, as by a teleport, is taken at once)
+    const kH = lerp(5, 20, sm(0.3, 1.2, speed));
+    const lag0 = this.hipLag;
+    this.hipLag = Math.abs(yawRate * dt) > 1 ? 0 : clamp((this.hipLag - yawRate * dt) * Math.exp(-kH * dt), -1.2, 1.2);
+    // (and how fast the hips themselves are turning)
+    const om = Math.abs(yawRate * dt) > 1 ? 0 : clamp(yawRate + (this.hipLag - lag0) / Math.max(dt, 1e-4), -6, 6);
+    ch.root.rotation.y = facing + this.hipLag;
     // turning on the spot, the feet step round rather than spin in place
     // (the pace as the body actually goes: let go of, it still carries on a
     // step or two, the stride shortening as it slows; taken as nothing the
@@ -82,6 +98,7 @@ export class Gait {
     const v = Math.max(speed, turnStep * 1.1);
     // (the stride eased in and out: set going at its full rate of change,
     // the feet leapt from where they stood into the stride)
+    const w0 = this.w;
     const ws = this.ws || (this.ws = { x: this.w, v: 0 });
     const wT = clamp((v - 0.06) / 0.3, 0, 1);
     this.w = clamp(spring(ws, wT, wT > ws.x ? 9 : 7, dt), 0, 1);
@@ -109,6 +126,16 @@ export class Gait {
     const strideM = Math.max(v, 0.25) / fM;
     const kL = (this.a + this.b) / WALK.leg;
     const freq = lerp(lerp(Math.max(0.55, (v * duty) / S), 1.7, turnStep), fM, mw);
+    // setting off from a stand, the first step is the free foot's or,
+    // turning, the foot on the side turned to: it opens the turn and the other
+    // comes round after it (the stride taken up wherever it had stopped, the
+    // outside foot could lead, swung across in front of the planted one and
+    // set down on top of it)
+    if (w0 <= 0.01 && this.w > 0.01) {
+      const side = Math.abs(yawRate) > 1 ? Math.sign(yawRate) : -(this.stance ? this.stance.on : 1);
+      const k = ch.legs.findIndex((l) => Math.sign(l.position.x) === side);
+      if (k >= 0) this.p = (duty - 0.02 - k * 0.5 + 2) % 1;
+    }
     const prevP = this.p;
     this._freq = freq;
     if (w > 0.01) this.p = (this.p + dt * freq) % 1;
@@ -232,11 +259,35 @@ export class Gait {
         // the figure set off and as it came to a stand)
         const yy = raise * (1 - w) + y * Math.sqrt(w) * liftK;
         this.feet[i].set(lerp(restX, gx, w), yy + this.ankleH + w * rise + 0.13 * Math.sin(rp), lerp(restZ, z, w));
+        // turning, each foot is put where the body will be over it, half way
+        // through the foot's time on the floor: along the curve the hips are
+        // turning through, not straight ahead (set down as if the walk went
+        // straight on, the foot on the inside of a turn was left under the
+        // other hip by the time the weight came onto it, ten or fifteen
+        // centimetres across, and torn up with the other still in the air;
+        // turning on the spot, the stepping foot is set down where the
+        // turn will bring the body round to it)
+        // (a foot in the air is aimed from the last time it stood to the next
+        // over the first part of its swing, not switched in a frame)
+        if (om !== 0 && w > 0) {
+          const fx = this.feet[i].x;
+          let cx = 0, cz = 0;
+          for (const [tc, k] of q < duty ? [[duty / 2 - q, 1]] : [[duty / 2 - q, 1 - sm(duty, 1 - 0.4 * (1 - duty), q)], [1 + duty / 2 - q, sm(duty, 1 - 0.4 * (1 - duty), q)]]) {
+            const tau = tc / Math.max(freq, 0.3), a = clamp(om * tau, -1.2, 1.2), d = v * tau;
+            cx += k * (d * Math.sin(a / 2) + fx * Math.cos(a) - fx);
+            cz += k * (d * Math.cos(a / 2) - d - fx * Math.sin(a));
+          }
+          const K = 0.75;
+          this.feet[i].x += K * w * clamp(cx, -0.2, 0.2);
+          this.feet[i].z += K * w * clamp(cz, -0.15, 0.15);
+        }
         this.pitch[i] = w * pitch + rp;
         // (on the floor, by the stride, in the first part of it: the heel or
         // the ball of the foot down, as it rolls from the one to the other)
         const ay = yy + w * rise + 0.13 * Math.sin(rp), pz = this.pitch[i];
-        this.down[i] = q < 0.6 && ay + this.ankleH * (1 - Math.cos(pz)) - Math.max(TOE_Z * Math.sin(pz), HEEL_Z * Math.sin(pz)) < 0.014;
+        // (and low enough to be standing on it, whatever the stride's phase)
+        this.low[i] = ay + this.ankleH * (1 - Math.cos(pz)) - Math.max(TOE_Z * Math.sin(pz), HEEL_Z * Math.sin(pz)) < 0.014;
+        this.down[i] = q < 0.6 && this.low[i];
       }
     };
     // where a stretched stride would need a longer leg than this one, the
@@ -281,7 +332,21 @@ export class Gait {
       // stepped in first)
       // (a foot torn from its hold is not caught again till it has lifted)
       if (!this.down[i]) L.torn = false;
-      const keep = !L.torn && (this.down[i] && w > 0.02 || (L.on && w <= 0.02 && other.u < 1));
+      // (a foot held on the floor is not let go by the stride's phase alone
+      // while the stride is still too slight to lift it off: setting off or
+      // turning from a stand, the foot whose phase stood in the swing was
+      // carried round over the floor with the hips, skating)
+      let keep = !L.torn && (this.down[i] && w > 0.02 || L.on && this.low[i] && w < 0.3);
+      // (and standing, each foot stays where it stands while the body turns
+      // or shifts over it; left out of its place by more than a few
+      // centimetres, or turned a fifth of a right angle, it is stepped back
+      // in, one foot at a time, the other holding the floor. Let go at a
+      // stand, both feet were carried round with the hips: turned on the
+      // spot, the figure spun on its soles like a turntable)
+      if (w <= 0.02 && !L.torn && this.low[i]) {
+        if (L.on) keep = !(Math.hypot(L.ox, L.oz) + 0.15 * Math.abs(L.oy) > 0.04 && other.on && other.u >= 1);
+        else if (L.u >= 1) keep = true;
+      }
       let held = false;
       if (keep) {
         // (set down again while still easing back from the last hold: it
@@ -305,24 +370,78 @@ export class Gait {
         // (left too far behind or aside by the body, the foot is lifted: as
         // soon as the leg could only keep it down by the hips sinking deeper
         // than the stride itself takes them, as setting off into a run)
-        if (Math.hypot(lx - f.x, lz - f.z) < 0.32 && legSink(i, lx, f.y, lz) < Math.max(ahead, legSink(i, f.x, f.y, f.z)) + 0.03) {
+        // (nor carried by the body turning over it to the line between the
+        // feet: there it is picked up and stepped round while the other holds
+        // the floor. Held on, it was swung across in front of or behind the
+        // other and the legs went through each other)
+        const across = Math.sign(ch.legs[i].position.x) * lx < 0.02 && other.on;
+        if (!across && Math.hypot(lx - f.x, lz - f.z) < 0.32 && legSink(i, lx, f.y, lz) < Math.max(ahead, legSink(i, f.x, f.y, f.z)) + 0.03) {
           L.ox = lx - f.x; L.oz = lz - f.z; L.oy = oy;
           f.x = lx; f.z = lz;
           held = true;
         } else L.torn = L.hop = true;
       }
       if (!held) {
-        if (L.on) { L.on = false; L.u = 0; L.ox0 = L.ox; L.oz0 = L.oz; L.oy0 = L.oy; }
+        // (the stride's place for the foot, on the floor)
+        const tx = rx + f.x * cf + f.z * sf, tz = rz - f.x * sf + f.z * cf;
+        if (L.on) {
+          L.on = false; L.u = 0; L.ox0 = L.ox; L.oz0 = L.oz; L.oy0 = L.oy;
+          if (L.hop) { L.sx = tx + L.ox * cf + L.oz * sf; L.sz = tz - L.ox * sf + L.oz * cf; L.vx = L.vz = 0; }
+        } else if (L.hop && L.u < 1) {
+          const a = Math.min(1, dt * 12);
+          L.vx += ((tx - L.tx) / Math.max(dt, 1e-4) - L.vx) * a; L.vz += ((tz - L.tz) / Math.max(dt, 1e-4) - L.vz) * a;
+        }
+        L.tx = tx; L.tz = tz;
         L.u = Math.min(1, L.u + dt / 0.32);
         const k = 1 - sm(0, 1, L.u);
-        L.ox = L.ox0 * k; L.oz = L.oz0 * k; L.oy = L.oy0 * k;
+        L.oy = L.oy0 * k;
+        if (L.hop && L.u < 1) {
+          // (a foot picked up is carried through the air to where the stride
+          // will want it as it lands, and comes to rest there: led only by
+          // the stride's place as it moved on under the turning body, it
+          // came down still travelling and skidded the last few centimetres)
+          const tau = (1 - L.u) * 0.32;
+          const ex = clamp(L.vx * tau, -0.25, 0.25), ez = clamp(L.vz * tau, -0.25, 0.25);
+          const px = L.sx + (tx + ex - L.sx) * (1 - k) - rx, pz = L.sz + (tz + ez - L.sz) * (1 - k) - rz;
+          const hx = px * cf - pz * sf, hz = px * sf + pz * cf;
+          L.ox = hx - f.x; L.oz = hz - f.z;
+        } else { L.ox = L.ox0 * k; L.oz = L.oz0 * k; }
         f.x += L.ox; f.z += L.oz;
         // (a step in to stand: the foot lifted on its way)
         // (and torn from its place mid-stride, it is picked up and set down
         // again, not dragged over the floor)
-        if (L.u < 1) f.y += (L.hop ? 1 : 1 - w) * Math.sin(Math.PI * L.u) * Math.min(L.hop ? 0.09 : 0.045, Math.hypot(L.ox0, L.oz0) * 0.6);
-        else L.hop = false;
+        // (a foot only turned on its sole is lifted to be turned back too)
+        if (L.u < 1) f.y += (L.hop ? 1 : 1 - w) * Math.sin(Math.PI * L.u) * Math.min(L.hop ? 0.09 : 0.045, (Math.hypot(L.ox0, L.oz0) + 0.08 * Math.abs(L.oy0)) * 0.6);
+        // (and once set down again it can be held where it stands: left torn
+        // until the stride itself next lifted it, a foot hopped round in the
+        // middle of its stance skated along the floor after the stride)
+        else {
+          if (L.hop) { L.torn = false; L.land = this.down[i]; }
+          L.hop = false;
+        }
       }
+    }
+    // ---- a foot in the air passes the standing one, never through it: drawn
+    // out to its own side as it comes by (turning hard or about on the spot,
+    // the swinging leg's path ran across the planted one and the shins went
+    // through each other)
+    for (let i = 0; i < 2; i++) {
+      if (this.locks[i].on) continue;
+      const f = this.feet[i], o = this.feet[1 - i], side = Math.sign(ch.legs[i].position.x);
+      const need = 0.14 * (1 - sm(0.25, 0.55, Math.abs(f.z - o.z))) - side * (f.x - o.x);
+      if (need > 0) f.x += side * need * (this.locks[1 - i].on ? 1 : 0.5);
+    }
+    // (a foot hopped round is caught where it is drawn as it lands, drawn
+    // aside of the other leg as it may be: caught a frame later, or where the
+    // stride alone had it, it was set down where the turning stride had moved
+    // on to and skidded a few centimetres along the floor)
+    for (let i = 0; i < 2; i++) {
+      const L = this.locks[i];
+      if (!L.land) continue;
+      L.land = false;
+      const f = this.feet[i], pz = this.pitch[i];
+      const hz = f.z - ((pz >= 0 ? TOE_Z : HEEL_Z) * (1 - Math.cos(pz)) + this.ankleH * Math.sin(pz));
+      L.on = true; L.x = rx + f.x * cf + hz * sf; L.z = rz - f.x * sf + hz * cf; L.yaw = fy; L.ox = L.oz = L.oy = 0;
     }
     let struck = false;
     for (let i = 0; i < 2; i++) {
@@ -469,7 +588,7 @@ export class Gait {
       // (walking, as it was captured: the thorax turns against the pelvis
       // twice as far as the pelvis turns, and rolls against its drop)
       const cyM = cap('chYaw', qL, Math.pow(g, 0.6), 1), czM = cap('chRoll', qL);
-      cy = lerp(twist * lerp(0.1, 0.09, run) * (1 - cr * 0.5) - body.rotation.y, w * cyM, mw) + this.chestLook - (1 - w) * hold * 0.07;
+      cy = lerp(twist * lerp(0.1, 0.09, run) * (1 - cr * 0.5) - body.rotation.y, w * cyM, mw) + this.chestLook - (1 - w) * hold * 0.07 - this.hipLag * 0.65;
       // (at rest the shoulders tilt against the hips, low over the standing
       // leg, and square to the front again)
       cz = lerp(-w * Math.sin(TAU * p) * 0.025 * 1.3, w * czM, mw) - (1 - w) * rollR * 1.6;
@@ -477,7 +596,7 @@ export class Gait {
       chest.rotation.set(cx, cy, cz, 'YXZ');
     }
     this.headPitch = spring(hs.p, look ? clamp(look.pitch, -0.4, 0.5) * 0.45 : 0, 7, dt) - (body.rotation.x + cx) * 0.7;
-    ch.head.rotation.set(this.headPitch + (1 - w) * breath * 0.012, this.headYaw - body.rotation.y - cy, -(body.rotation.z + cz) * 0.6, 'YXZ');
+    ch.head.rotation.set(this.headPitch + (1 - w) * breath * 0.012, this.headYaw - body.rotation.y - cy - this.hipLag, -(body.rotation.z + cz) * 0.6, 'YXZ');
 
     // ---- the silk hair-bag at the nape: it hangs plumb whatever the head
     // does, is kicked back off the collar by each footfall and falls again,

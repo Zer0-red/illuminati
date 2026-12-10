@@ -175,7 +175,8 @@ export class Player {
     ch.root.rotation.y = this.facing;
     this.gait.update(dt, this.t, { speed: this.speed, moving: this.moving, mode: this.mode, facing: this.facing, look: this.look });
     this.crouch = this.gait.crouch;
-    clothStep(this.char, dt, this.pos.x, this.pos.z, this.facing, this.t);
+    // (the coat's skirts hang from the hips, which turn after the heading)
+    clothStep(this.char, dt, this.pos.x, this.pos.z, ch.root.rotation.y, this.t);
     // the coat's skirts swing through each stride as the simulation of them
     // did (cloth.js), timed by the left foot: its cycle starts at heel strike
     const gt = this.gait, L = ch.legs.findIndex((l) => l.position.x > 0);
