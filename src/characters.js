@@ -9064,5 +9064,16 @@ export function createCharacter(opts = {}) {
   ch.jaw = speaks ? jaw : null;
   ch.face = speaks && human.morphTargetInfluences ? human : null;
   ch.chest = chest;
+  // Every bone the skinned parts are bound to must hang from the figure: a
+  // bone cut loose (merged away with the meshes round it) stays where the
+  // figure was built, and drags its share of the skin back there.
+  root.traverse((c) => {
+    if (!c.isSkinnedMesh) return;
+    for (const b of c.skeleton.bones) {
+      let p = b;
+      while (p && p !== root) p = p.parent;
+      if (!p) console.error('rig: a bone of ' + (c.name || 'a skinned part') + ' (' + (b.name || b.type) + ') is not on the figure');
+    }
+  });
   return ch;
 }
