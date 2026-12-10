@@ -446,8 +446,13 @@ export class Gait {
     }
 
     // ---- head: steadied against the bob, eyes on where the camera looks
+    // (each turn eased in and out as a spring: taken up at its full rate at
+    // once, the head started round like a turret; the chest follows the
+    // head a little later, and the head is held level against the body's
+    // pitch at once, as the balance holds it, not a beat behind the bob)
     const lookYaw = look ? clamp(look.yaw, -1.1, 1.1) * (Math.abs(look.yaw) < 1.9 ? 1 : 0) : 0;
-    this.headYaw = damp(this.headYaw, lookYaw * (1 - w * 0.6), 4, dt);
+    const hs = this.headS || (this.headS = { y: { x: this.headYaw, v: 0 }, p: { x: 0, v: 0 }, c: { x: this.chestLook || 0, v: 0 } });
+    this.headYaw = spring(hs.y, lookYaw * (1 - w * 0.6), 7, dt);
 
     // ---- the chest, where the figure has a spine: it turns against the
     // pelvis, the shoulder going forward with the arm that swings forward
@@ -460,7 +465,7 @@ export class Gait {
     if (chest) {
       let twist = 0;
       ch.arms.forEach((arm) => { twist += Math.sign(arm.position.x) * arm.rotation.x; });
-      this.chestLook = damp(this.chestLook || 0, this.headYaw * 0.3 * (1 - w * 0.5), 3, dt);
+      this.chestLook = spring(hs.c, this.headYaw * 0.3 * (1 - w * 0.5), 4.5, dt);
       // (walking, as it was captured: the thorax turns against the pelvis
       // twice as far as the pelvis turns, and rolls against its drop)
       const cyM = cap('chYaw', qL, Math.pow(g, 0.6), 1), czM = cap('chRoll', qL);
@@ -471,7 +476,7 @@ export class Gait {
       cx = w * (1 - mw) * run * 0.05 + cr * 0.06 + w * mw * cap('chPitch', qL) - (1 - w) * breath * 0.007;
       chest.rotation.set(cx, cy, cz, 'YXZ');
     }
-    this.headPitch = damp(this.headPitch, (look ? clamp(look.pitch, -0.4, 0.5) * 0.45 : 0) - (body.rotation.x + cx) * 0.7, 4, dt);
+    this.headPitch = spring(hs.p, look ? clamp(look.pitch, -0.4, 0.5) * 0.45 : 0, 7, dt) - (body.rotation.x + cx) * 0.7;
     ch.head.rotation.set(this.headPitch + (1 - w) * breath * 0.012, this.headYaw - body.rotation.y - cy, -(body.rotation.z + cz) * 0.6, 'YXZ');
 
     // ---- the silk hair-bag at the nape: it hangs plumb whatever the head
