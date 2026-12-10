@@ -586,16 +586,23 @@ function humanGeometry(buf, info) {
   g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3, true));
   g.setAttribute('tangent', new THREE.BufferAttribute(tan, 4, true));
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2, true));
-  // three "bones": the body (0), the head (1) and the jaw (2), which
-  // carries the lower lip, the chin and the skin over the mandible
+  // four "bones": the body (0), the head (1), the jaw (2), which carries
+  // the lower lip, the chin and the skin over the mandible, and the neck
+  // (3), which turns half as far as the head: the neck's skin passes from
+  // the body to the neck and from the neck to the head. (Passing straight
+  // from the body to a head turned well round, the neck's skin was wrung
+  // thin at the turn, a sixth of its girth gone at a head turned 70°)
   const si = new Uint16Array(nv * 4), sw = new Float32Array(nv * 4);
   for (let i = 0; i < nv; i++) {
     const h = w[i] / 255, j = info ? jawWeight(pos[i * 3], pos[i * 3 + 1] - 1.64, pos[i * 3 + 2] - 0.01, info) : 0;
+    const lo = Math.min(1, 2 * h), hi = Math.max(0, 2 * h - 1);
     si[i * 4 + 1] = 1;
     si[i * 4 + 2] = 2;
-    sw[i * 4] = 1 - h;
-    sw[i * 4 + 1] = h * (1 - j);
-    sw[i * 4 + 2] = h * j;
+    si[i * 4 + 3] = 3;
+    sw[i * 4] = 1 - lo;
+    sw[i * 4 + 1] = hi * (1 - j);
+    sw[i * 4 + 2] = hi * j;
+    sw[i * 4 + 3] = lo - hi;
   }
   g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
   g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));

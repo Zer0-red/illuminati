@@ -31,6 +31,30 @@ export function dampAngle(current, target, lambda, dt) {
   return current + d * (1 - Math.exp(-lambda * dt));
 }
 
+// A critically damped spring, stepped exactly: `s` is {x, v}, drawn toward
+// `target` at angular frequency `omega` (it covers ~90% of the way in
+// 3.9/omega seconds). Unlike damp() it starts from rest and arrives at rest:
+// a body set going eases into the motion instead of jerking into it at full
+// rate, and eases out of it again. With `wrap`, x is an angle.
+export function spring(s, target, omega, dt, wrap = false) {
+  const x0 = wrap ? -wrapAngle(target - s.x) : s.x - target;
+  const e = Math.exp(-omega * dt), k = (s.v + omega * x0) * dt;
+  const x = (x0 + k) * e;
+  s.v = (s.v - omega * k) * e;
+  s.x = wrap ? wrapAngle(target + x) : target + x;
+  return s.x;
+}
+
+// The same for a vector (THREE.Vector3 or alike): `x` and `v` are vectors.
+export function springVec(x, v, target, omega, dt) {
+  const e = Math.exp(-omega * dt);
+  for (const c of ['x', 'y', 'z']) {
+    const x0 = x[c] - target[c], k = (v[c] + omega * x0) * dt;
+    x[c] = target[c] + (x0 + k) * e;
+    v[c] = (v[c] - omega * k) * e;
+  }
+}
+
 // Probability that 2d6 + stat >= dc.
 export function checkChance(stat, dc) {
   const need = dc - stat;

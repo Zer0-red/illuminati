@@ -9,7 +9,7 @@ import { lilies } from './flora.js';
 import { seatMusician } from './quartet.js';
 import { rigCouple, holdHands, danceBody } from './hold.js';
 import { coinTrick, talkingHands } from './gestures.js';
-import { damp, dampAngle, wrapAngle, mulberry32 } from './util.js';
+import { damp, dampAngle, wrapAngle, mulberry32, spring } from './util.js';
 import { clothStep, clothWalk } from './cloth.js';
 
 const clampAbs = (x, m) => Math.max(-m, Math.min(m, x));
@@ -87,11 +87,16 @@ export class NPC {
       want = wrapAngle(a - this.facing);
       if (Math.abs(want) > maxYaw) want = Math.sign(want) * maxYaw;
     }
-    this.headYaw = damp(this.headYaw, want, 4, dt);
+    // (the head eased round, and eased to a stop)
+    const hy = this.hy || (this.hy = { x: this.headYaw || 0, v: 0 });
+    if (hy.x !== this.headYaw) hy.x = this.headYaw || 0;
+    this.headYaw = spring(hy, want, 6, dt);
     // (the head rides on the chest, which turns against the stride: held
     // steady, it looks where the figure means to)
     this.char.head.rotation.y = this.headYaw - (this.chestNet || 0);
-    this.headPitch = damp(this.headPitch || 0, target ? 0.05 : this.idlePitch || 0, 3, dt);
+    const hp = this.hp || (this.hp = { x: this.headPitch || 0, v: 0 });
+    if (hp.x !== this.headPitch) hp.x = this.headPitch || 0;
+    this.headPitch = spring(hp, target ? 0.05 : this.idlePitch || 0, 5, dt);
     this.char.head.rotation.x = this.headPitch + (this.nod || 0);
   }
 
@@ -561,24 +566,32 @@ export class NPCManager {
     b.rotation.y *= Math.exp(-dt * 4); // settling from the last stride
     b.position.x = shift * 0.018;
     b.position.y = (n.baseBodyY || 0) + breath * 0.0035;
-    let lean = 0;
-    n.nod = 0;
+    // the speaker leans in and beats out the phrase with small nods; a
+    // listener nods slowly along. (The lean and each kind of nod eased in
+    // and out as the floor passes from one to another: switched outright,
+    // the whole figure jerked upright, or into a lean, in a frame.)
+    let lean = 0, nodS = 0, nodL = 0;
     const cl = n.cluster;
+    const pulse = (x) => { const s = Math.max(0, Math.sin(x)); return s * s * 1.3; };
     if (n.speakUntil > t) {
       lean = 0.03 + 0.015 * Math.sin(t * 2.1 + k);
-      n.nod = Math.max(0, Math.sin(t * 4.3 + k)) * 0.06 * (0.5 + 0.5 * Math.sin(t * 0.9 + k));
+      nodS = 0.06;
     } else if (cl) {
       const speaker = cl.members[cl.speaker];
       if (speaker === n) {
         lean = 0.035 + 0.02 * Math.sin(t * 2.1 + k);
-        n.nod = Math.max(0, Math.sin(t * 4.3 + k)) * 0.07 * (0.5 + 0.5 * Math.sin(t * 0.9 + k));
+        nodS = 0.07;
         n.idleYaw = Math.sin(t * 0.5 + k) * 0.35;
       } else if (speaker) {
         const a = Math.atan2(speaker.pos.x - n.pos.x, speaker.pos.z - n.pos.z);
         n.idleYaw = clampAbs(wrapAngle(a - n.facing), 1.0);
-        n.nod = Math.max(0, Math.sin(t * 1.7 + k)) * 0.025;
+        nodL = 0.025;
       }
-    } else {
+    }
+    const es = n.eased || (n.eased = { lean: { x: 0, v: 0 }, nodS: { x: 0, v: 0 }, nodL: { x: 0, v: 0 } });
+    lean = spring(es.lean, lean, 4, dt);
+    n.nod = spring(es.nodS, nodS, 5, dt) * pulse(t * 4.3 + k) * (0.5 + 0.5 * Math.sin(t * 0.9 + k)) + spring(es.nodL, nodL, 4, dt) * pulse(t * 1.7 + k);
+    if (!cl && !(n.speakUntil > t)) {
       n.glanceTimer -= dt;
       if (n.glanceTimer <= 0) {
         n.glanceTimer = 2.5 + this.rand() * 6;

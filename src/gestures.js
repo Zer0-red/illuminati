@@ -3,6 +3,7 @@
 // under the cloak.
 import * as THREE from 'three';
 import { reachingArms, reachArm, handShape } from './characters.js';
+import { spring, springVec } from './util.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 let coinMat = null;
@@ -131,9 +132,16 @@ export function talkingHands(npc) {
   // the left hand keeps the rest it was given; with a goblet, it holds it
   const set = goblet ? { ...base, rest: [base.rest[0], HOLD[kind]] } : base;
   const clone = (p) => P(p.at.clone(), p.pole.clone(), p.dir.clone(), p.up.clone());
-  // the gesture the hand is moving toward, and where it has got to
+  // the gesture the hand is moving toward, and where it has got to (with
+  // how fast it is getting there: each part of it is a spring)
   const cur = clone(set.talk[0]), out = clone(set.rest[0]);
+  const vel = P(V(0, 0, 0), V(0, 0, 0), V(0, 0, 0), V(0, 0, 0));
+  const ws = { x: 0, v: 0 }, ls = { x: 0, v: 0 };
   let w = 0, lift = 0, last = null, next = 0, pose = set.talk[0], shape = SHAPES[0], seed = npc.phase * 7.13;
+  // (where the last gesture set off from, and how far it had to go: the
+  // hand travels on an arc out from the body between the two)
+  const from = V(0, 0, 0), arcN = V(0, 0, 0);
+  let span = 0;
   const fing = [0, 0, 0];
   const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
   for (let i = 0; i < 2; i++) reachArm(arms[i], set.rest[i].at, set.rest[i].pole, set.rest[i].dir, set.rest[i].up);
@@ -203,10 +211,13 @@ export function talkingHands(npc) {
       const target = speaking ? 1 : 0;
       // speaking to you, face to face, the hand comes higher, before the
       // chest where it is seen, rather than at the waist among a circle
-      lift += ((addressing ? 1 : 0) - lift) * (1 - Math.exp(-dt * 3));
-      w += (target - w) * (1 - Math.exp(-dt * (speaking ? 2.2 : 3)));
+      // (each eased in and out as a limb moves, from rest and to rest: as a
+      // rate of approach they set off at full speed, a puppet's jerk at the
+      // start of every gesture)
+      lift = spring(ls, addressing ? 1 : 0, 4.5, dt);
+      w = Math.min(1, Math.max(0, spring(ws, target, speaking ? 4 : 5, dt)));
       if (w < 0.002 && !speaking) {
-        w = 0;
+        w = 0; ws.x = ws.v = 0;
         idleHands(t, dt);
         return;
       }
@@ -215,12 +226,22 @@ export function talkingHands(npc) {
         const pi = Math.floor(rnd() * set.talk.length);
         pose = set.talk[pi]; shape = SHAPES[pi];
         next = t + 0.8 + rnd() * 1.8;
+        from.copy(cur.at);
+        span = from.distanceTo(pose.at);
+        // (the arc bows forward, away from the chest, and a little up)
+        arcN.set(0, 0.35, 1).normalize();
       }
-      const k = 1 - Math.exp(-dt * 4.5);
-      cur.at.lerp(pose.at, k); cur.pole.lerp(pose.pole, k); cur.dir.lerp(pose.dir, k); cur.up.lerp(pose.up, k);
+      const om = 7.5;
+      springVec(cur.at, vel.at, pose.at, om, dt); springVec(cur.pole, vel.pole, pose.pole, om, dt);
+      springVec(cur.dir, vel.dir, pose.dir, om * 1.15, dt); springVec(cur.up, vel.up, pose.up, om * 0.9, dt);
       const e = ease(Math.min(1, w)), r = set.rest[0];
       drift(t, dt, true);
       out.at.lerpVectors(r.at, cur.at, e).addScaledVector(off[0], 1 - e);
+      // (on its way from one gesture to the next, bowed out on an arc)
+      if (span > 0.01) {
+        const u = Math.min(1, Math.max(0, 1 - cur.at.distanceTo(pose.at) / span));
+        out.at.addScaledVector(arcN, Math.sin(Math.PI * u) * span * 0.22 * e);
+      }
       restOther();
       // the hand drops a little on each stressed word, with the nod
       out.at.y -= (npc.nod || 0) * 0.45 * e;

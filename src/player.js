@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { createCharacter, setDissolve } from './characters.js';
 import { Gait } from './gait.js';
 import { moveCircle, raycastOccluders } from './collision.js';
-import { clamp, damp, dampAngle, wrapAngle } from './util.js';
+import { clamp, damp, spring, wrapAngle } from './util.js';
 import { ROOMS, roomAt } from './world.js';
 import { clothStep, clothWalk } from './cloth.js';
 
@@ -97,6 +97,7 @@ export class Player {
     this.pos.set(x, 0, z);
     if (facing !== undefined) this.facing = facing;
     this.room = roomAt(x, z) || this.room;
+    this.sp = this.fa = null;
   }
 
   update(dt, input, camYaw, canMove, camPitch = 0.2) {
@@ -115,23 +116,45 @@ export class Player {
     const target = this.mode === 'sneak' ? 1.45 : this.mode === 'hurry' ? 4.6 : 1.6;
     const len = Math.hypot(fx, fz);
     this.moving = len > 0;
+    // (the pace and the heading as springs, each with its rate of change;
+    // anything that set them outright since is taken as it stands)
+    const sp = this.sp || (this.sp = { x: this.speed, v: 0 }), fa = this.fa || (this.fa = { x: this.facing, v: 0 });
+    if (sp.x !== this.speed) { sp.x = this.speed; sp.v = 0; }
+    if (fa.x !== this.facing) { fa.x = this.facing; fa.v = 0; }
     if (len > 0) {
       fx /= len; fz /= len;
       // rotate input by camera yaw: forward = (sin, cos), right = (-cos, sin)
       const s = Math.sin(camYaw), c = Math.cos(camYaw);
       const wx = s * -fz - c * fx;
       const wz = c * -fz + s * fx;
-      this.speed = damp(this.speed, target, 8, dt);
-      this.facing = dampAngle(this.facing, Math.atan2(wx, wz), 10, dt);
-      moveCircle(this.pos, wx * this.speed * dt, wz * this.speed * dt, this.radius);
+      // The body turns toward where it is sent as a body does, easing into
+      // the turn and out of it, and goes the way it faces (sent straight
+      // off the way it was facing, it slid sideways or backwards for a
+      // moment while it swung round); sent far round, it checks its pace
+      // while it turns, and sets off again as it comes round
+      const want = Math.atan2(wx, wz);
+      const align = (1 + Math.cos(wrapAngle(want - this.facing))) / 2;
+      spring(fa, want, this.mode === 'hurry' ? 9 : 8.5, dt, true);
+      // (and the pace eases up from a stand and down again, rather than
+      // starting at its full rate of change: a man sets off over a step)
+      const goal = target * (0.2 + 0.8 * align ** 1.5);
+      spring(sp, goal, goal > sp.x ? (this.mode === 'hurry' ? 5.5 : 6.5) : 7.5, dt);
+      this.facing = fa.x;
+      this.speed = Math.max(0, sp.x);
+      moveCircle(this.pos, Math.sin(this.facing) * this.speed * dt, Math.cos(this.facing) * this.speed * dt, this.radius);
     } else {
-      this.speed = damp(this.speed, 0, 10, dt);
+      fa.v *= Math.exp(-12 * dt);
+      fa.x = this.facing = wrapAngle(this.facing + fa.v * dt);
+      // (and coming to a stand, it carries on a little and settles)
+      spring(sp, 0, 8, dt);
+      this.speed = Math.max(0, sp.x);
+      if (this.speed > 1e-3) moveCircle(this.pos, Math.sin(this.facing) * this.speed * dt, Math.cos(this.facing) * this.speed * dt, this.radius);
     }
     this.room = roomAt(this.pos.x, this.pos.z) || this.room;
     // turning to whatever was just used, eyes on it; walking off ends it
     const G = this.gesture;
     if (G && (this.moving || G.t > G.dur)) this.gesture = null;
-    else if (G) this.facing = dampAngle(this.facing, G.yaw, 7, dt);
+    else if (G) this.facing = spring(fa, G.yaw, 7, dt, true);
     this.look.yaw = this.gesture ? 0 : wrapAngle(camYaw - this.facing);
     this.look.pitch = this.gesture ? clamp((1.5 - G.h) / Math.max(G.d, 0.6), -0.3, 0.9) : camPitch - 0.2;
     this.animate(dt);
@@ -178,6 +201,8 @@ export class Player {
         }
       }
     }
+    // (the shoulders last, after the arms whatever moved them)
+    this.gait.shoulders(dt, this.t);
   }
 
   headPos(out = new THREE.Vector3()) {

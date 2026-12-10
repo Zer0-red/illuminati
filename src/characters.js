@@ -1629,6 +1629,15 @@ function coatPleats(ad, y) {
 const COAT_ARMHOLE = 0.032; // how much narrower under the arms
 // the spine's pivot at the waist, and the height by which the chest carries all
 const SPINE = [1.0, 1.3];
+// the ball of the foot, ahead of the ankle, where the toes bend
+export const TOE_Z = 0.12;
+// the inner end of the collar bone, at the top of the breastbone (|x|, y, z)
+const CLAV = [0.025, 1.425, 0.045];
+// how much of the clothes over the shoulder go with the collar bone: from
+// the side of the neck out over the point and down round the armhole
+export function clavWeight(x, y) {
+  return smooth(0.065, 0.15, Math.abs(x)) * smooth(1.2, 1.33, y);
+}
 // `armed`: the coat of a figure with sleeves. Its body is cut narrower under
 // the arms, as a coat is, so that the sleeves hang outside it from the
 // shoulder points and the breadth of the shoulders is the sleeve heads'; an
@@ -7222,7 +7231,7 @@ export function reachArm(arm, target, pole, dir, up) {
 // ---------------------------------------------------------------- assembly
 
 const bakeCache = new Map();
-const spineGeoCache = new WeakMap();
+const spineGeoCache = new WeakMap(), clavGeoCache = new WeakMap();
 const _inv = new THREE.Matrix4();
 const _rel = new THREE.Matrix4();
 
@@ -7302,15 +7311,15 @@ function neckSkinned(mesh, body, H) {
         while (k > 0 && bd[k - 1] > d) { bd[k] = bd[k - 1]; bj[k] = bj[k - 1]; k--; }
         bd[k] = d; bj[k] = j;
       }
-      let t = 0, w0 = 0, w1 = 0, w2 = 0;
+      let t = 0, w0 = 0, w1 = 0, w2 = 0, w3 = 0;
       for (let k = 0; k < 4; k++) {
         if (bj[k] < 0) continue;
         const f = 1 / (Math.sqrt(bd[k]) + 1e-4);
         t += f;
-        w0 += f * HW.getComponent(bj[k], 0); w1 += f * HW.getComponent(bj[k], 1); w2 += f * HW.getComponent(bj[k], 2);
+        w0 += f * HW.getComponent(bj[k], 0); w1 += f * HW.getComponent(bj[k], 1); w2 += f * HW.getComponent(bj[k], 2); w3 += f * HW.getComponent(bj[k], 3);
       }
-      si[i * 4 + 1] = 1; si[i * 4 + 2] = 2;
-      if (t > 0) { sw[i * 4] = w0 / t; sw[i * 4 + 1] = w1 / t; sw[i * 4 + 2] = w2 / t; } else sw[i * 4] = 1;
+      si[i * 4 + 1] = 1; si[i * 4 + 2] = 2; si[i * 4 + 3] = 3;
+      if (t > 0) { sw[i * 4] = w0 / t; sw[i * 4 + 1] = w1 / t; sw[i * 4 + 2] = w2 / t; sw[i * 4 + 3] = w3 / t; } else sw[i * 4] = 1;
     }
     g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
     g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
@@ -8255,6 +8264,14 @@ export function createCharacter(opts = {}) {
       body.add(pivot);
       pivot.userData.knee = knee;
       pivot.userData.ankle = ankle;
+      // the toes: a joint across the ball of the foot, on the sole, where
+      // the shoe bends as the heel leaves the floor (gait.js)
+      if (LJ) {
+        const toe = new THREE.Group();
+        toe.position.set(0, -dims.ankle, TOE_Z);
+        ankle.add(toe);
+        pivot.userData.toe = toe;
+      }
       legs.push(pivot);
     }
     if (LJ) {
@@ -8264,15 +8281,42 @@ export function createCharacter(opts = {}) {
       // leg drawn behind into the coat's close-cut waist, where the skirt
       // cannot be pushed out of its way, and broke through it)
       const hipY = dims.thigh + dims.shin + dims.ankle;
-      const legGeo = globalThis.__fullSeat ? A.legs.geometry : geo('legsSeat', () => {
+      const legGeo = geo(globalThis.__fullSeat ? 'legsFull' : 'legsSeat', () => {
         const g = A.legs.geometry.clone();
         const p = g.attributes.position;
-        const k = globalThis.__seatK ?? 0.4;
+        const k = globalThis.__fullSeat ? 0 : globalThis.__seatK ?? 0.4;
         for (let i = 0; i < p.count; i++) {
           const z = p.getZ(i);
           if (z >= 0) continue;
           const f = k * smooth(hipY - 0.16, hipY - 0.02, p.getY(i));
           p.setZ(i, z * (1 - f));
+        }
+        // the shoe's fore part and the foot in it go with the toes, the
+        // crease drawn over the ball a few fingers wide (the buckle, over
+        // the instep, stays behind it on the foot)
+        const si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
+        for (let i = 0; i < p.count; i++) {
+          if (p.getY(i) > 0.12) continue;
+          const side = p.getX(i) > 0 ? 0 : 1, ank = side ? 6 : 3, toe = 7 + side;
+          const t = smooth(TOE_Z - 0.03, TOE_Z + 0.03, p.getZ(i));
+          if (t <= 0) continue;
+          let j = -1, free = -1, least = -1;
+          for (let c = 0; c < 4; c++) {
+            const b = si.getComponent(i, c), w = sw.getComponent(i, c);
+            if (b === ank && w > 0) j = c;
+            else if (w === 0 && free < 0) free = c;
+            else if (least < 0 || w < sw.getComponent(i, least)) least = c;
+          }
+          if (j < 0) continue;
+          if (free < 0) {
+            // (no free slot: the least of the others goes to the foot)
+            sw.setComponent(i, j, sw.getComponent(i, j) + sw.getComponent(i, least));
+            free = least;
+          }
+          const w = sw.getComponent(i, j) * t;
+          sw.setComponent(i, j, sw.getComponent(i, j) - w);
+          si.setComponent(i, free, toe);
+          sw.setComponent(i, free, w);
         }
         g.computeBoundingSphere();
         return g;
@@ -8907,7 +8951,7 @@ export function createCharacter(opts = {}) {
   // back from the waist to under the arms, so the coat turns as cloth over
   // a body does and its skirts stay with the hips.
   let chest = null;
-  const spined = [];
+  const spined = [], clavs = [];
   // (and for the guests and guards who walk the halls: their arms are
   // baked into the body, so they are skinned to the spine with the rest)
   if ((o.arms && o.build === 'coat') || o.spine) {
@@ -8918,6 +8962,27 @@ export function createCharacter(opts = {}) {
     root.updateMatrixWorld(true);
     chest.attach(head);
     for (const a of arms) chest.attach(a);
+    // The shoulder girdle, for the figure whose arms swing free: a collar
+    // bone each side from the top of the breastbone out to the point of the
+    // shoulder, which carries the arm's socket. It rides forward as the arm
+    // swings forward and back as it goes back, rises as the arm is lifted
+    // and with the breath (gait.js shoulders()); the coat's shoulders and
+    // the sleeve heads are skinned to it, so the shoulder line moves with
+    // the arm rather than standing square and still over a swinging one.
+    // (The arm hangs from the chest still, its socket set where the collar
+    // bone carries it: its swing is the arm's own.)
+    if (o.arms) {
+      for (const a of arms) {
+        const s = Math.sign(a.position.x);
+        const clav = new THREE.Group();
+        clav.name = 'clavicle';
+        clav.position.set(s * CLAV[0], CLAV[1] - SPINE[0], CLAV[2]);
+        chest.add(clav);
+        clav.userData.off = a.position.clone().sub(clav.position);
+        a.userData.clav = clav;
+        clavs.push(clav);
+      }
+    }
     for (const c of [...body.children]) {
       if (!c.isMesh || c.isSkinnedMesh || c === blob) continue;
       const pos = c.geometry.attributes.position;
@@ -8926,18 +8991,25 @@ export function createCharacter(opts = {}) {
       if (top <= SPINE[0]) continue;
       // (the bake left these in the body's own frame; figures dressed alike
       // share their baked clothes, and so share the skinned copy too)
-      let g = spineGeoCache.get(c.geometry);
+      const cache = clavs.length ? clavGeoCache : spineGeoCache;
+      let g = cache.get(c.geometry);
       if (!g) {
         g = c.geometry.clone();
         const si = new Uint16Array(pos.count * 4), sw = new Float32Array(pos.count * 4);
         for (let i = 0; i < pos.count; i++) {
           const w = smooth(SPINE[0], SPINE[1], pos.getY(i));
+          // (with collar bones: the shoulder, from the side of the neck out
+          // over the point and down round the armhole, every layer alike,
+          // the coat, its trimmings, the waistcoat under it; the right
+          // collar bone is the third bone, the left the fourth)
+          const x = pos.getX(i), wc = clavs.length ? clavWeight(x, pos.getY(i)) : 0;
           si[i * 4 + 1] = 1;
-          sw[i * 4] = 1 - w; sw[i * 4 + 1] = w;
+          if (clavs.length) si[i * 4 + 2] = x < 0 ? 2 : 3;
+          sw[i * 4] = (1 - w) * (1 - wc); sw[i * 4 + 1] = w * (1 - wc); sw[i * 4 + 2] = wc;
         }
         g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
         g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
-        spineGeoCache.set(c.geometry, g);
+        cache.set(c.geometry, g);
       }
       const sk = new THREE.SkinnedMesh(g, c.material);
       sk.name = c.name;
@@ -8950,7 +9022,7 @@ export function createCharacter(opts = {}) {
       spined.push(sk);
     }
     root.updateMatrixWorld(true);
-    for (const sk of spined) sk.bind(new THREE.Skeleton([body, chest]));
+    for (const sk of spined) sk.bind(new THREE.Skeleton(clavs.length ? [body, chest, ...clavs] : [body, chest]));
   }
   const trunk = chest || body;
   for (const arm of arms) {
@@ -8958,18 +9030,30 @@ export function createCharacter(opts = {}) {
     const { sleeve, elbow } = arm.userData;
     if (!sleeve) continue;
     root.updateMatrixWorld(true);
-    sleeve.bind(new THREE.Skeleton([trunk, arm, elbow]));
+    sleeve.bind(new THREE.Skeleton([arm.userData.clav || trunk, arm, elbow]));
   }
   if (legMesh) {
     // the pelvis, then each leg's thigh, shin and foot, left (+x) first
     root.updateMatrixWorld(true);
     const L = legs.find((l) => l.position.x > 0), R = legs.find((l) => l.position.x < 0);
-    legMesh.bind(new THREE.Skeleton([body, L, L.userData.knee, L.userData.ankle, R, R.userData.knee, R.userData.ankle]));
+    legMesh.bind(new THREE.Skeleton([body, L, L.userData.knee, L.userData.ankle, R, R.userData.knee, R.userData.ankle, L.userData.toe, R.userData.toe]));
   }
   if (human) {
-    // two "bones", the body and the head: the neck bends between them
+    // the body, the head and the jaw, and between the body and the head
+    // the neck, turned and bent half as far as the head whenever it is
+    // drawn (assets.js humanGeometry)
+    const neck = new THREE.Object3D();
+    neck.name = 'neck';
+    neck.position.copy(head.position);
+    head.parent.add(neck);
+    neck.updateMatrix = function () {
+      this.position.copy(head.position);
+      this.quaternion.identity().slerp(head.quaternion, 0.5);
+      THREE.Object3D.prototype.updateMatrix.call(this);
+    };
+    ch.neck = neck;
     root.updateMatrixWorld(true);
-    human.bind(new THREE.Skeleton([trunk, head, jaw]));
+    human.bind(new THREE.Skeleton([trunk, head, jaw, neck]));
     for (const sk of neckSkins) sk.bind(human.skeleton);
     human.castShadow = true;
   }
