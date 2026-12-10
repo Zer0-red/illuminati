@@ -8921,7 +8921,10 @@ export function createCharacter(opts = {}) {
     }
     if (knee) {
       bake(knee, new Set([ankle]));
-      bake(ankle, new Set());
+      // (the toe joint is a bone of the skinned legs: merged away with the
+      // ankle's meshes, it was left behind where the foot was bound, and
+      // the fore part of each shoe stretched back to it from a lifted foot)
+      bake(ankle, new Set([limb.userData.toe].filter(Boolean)));
     }
   }
 
