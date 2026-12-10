@@ -2342,7 +2342,8 @@ function sleeveRestFolds(y, out, fr, YE) {
 }
 
 function skinnedSleeveGeometry(side) {
-  return geo('skinnedSleeve' + side, () => {
+  const MID = (globalThis.__elbowMid ?? 1) > 0;
+  return geo('skinnedSleeve' + side + (MID ? 'm' : ''), () => {
     const NU = 48, NV = 96;
     const curve = new THREE.CatmullRomCurve3([[0, 0, 0], [0, -0.14, 0.003], [0, -0.26, 0.008], [0, -0.38, 0.02], [0, -0.495, 0.034]]
       .map((p) => new THREE.Vector3(...p)), false, 'centripetal');
@@ -2403,7 +2404,8 @@ function skinnedSleeveGeometry(side) {
       meta.push({ y, rad, f });
       return p;
     }, NU, NV, { uvScale: [2, 2] });
-    // weights: 0 the body, 1 the upper arm, 2 the forearm
+    // weights: 0 the body, 1 the upper arm, 2 the forearm, 3 the elbow's
+    // half-turned bone
     const n = g.attributes.position.count;
     const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
     const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -2415,9 +2417,20 @@ function skinnedSleeveGeometry(side) {
       const { y, rad, f } = meta[i];
       occ.fill(Math.min(1, Math.max(0.55, 1 + 120 * Math.min(0, f + 0.0006))), i * 3, i * 3 + 3);
       const wb = 0.55 * sm(-0.06, 0.02, y) + 0.35 * sm(0, HEAD, y);
-      const we = sm(YE + 0.04, YE - 0.04, y);
-      si.set([0, 1, 2, 0], i * 4);
-      sw.set([wb, (1 - wb) * (1 - we), (1 - wb) * we, 0], i * 4);
+      // (the joint itself rides a bone turned half as far as the forearm,
+      // the cloth above and below blended into it over 6 cm: blended
+      // straight from the upper arm to the forearm, the rings at the joint
+      // took the average of the two, which at the run's right-angled elbow
+      // drew the sleeve to half its thickness there, the cloth folding
+      // flat into the crook and a sharp corner at the point of the elbow)
+      si.set([0, 1, 2, 3], i * 4);
+      if (MID) {
+        const wu = sm(YE - 0.005, YE + 0.055, y), wf = sm(YE + 0.005, YE - 0.055, y);
+        sw.set([wb, (1 - wb) * wu, (1 - wb) * wf, (1 - wb) * (1 - wu - wf)], i * 4);
+      } else {
+        const we = sm(YE + 0.04, YE - 0.04, y);
+        sw.set([wb, (1 - wb) * (1 - we), (1 - wb) * we, 0], i * 4);
+      }
       // the bent elbow: on the inside, the cloth pushed out and folded
       // across the crook, the folds fanning a little round its sides; over
       // the point of the elbow, drawn in close
@@ -7205,6 +7218,7 @@ function hangingSleeve(orig) {
 
 const _ra = new THREE.Vector3(), _rb = new THREE.Vector3(), _rp = new THREE.Vector3(), _re = new THREE.Vector3();
 const DOWN = new THREE.Vector3(0, -1, 0);
+const Q_ID = new THREE.Quaternion();
 // Two-bone reach in body space: the elbow bends toward `pole`; the hand's
 // fingers run along `dir` with its back toward `up`. Returns the wrist,
 // which falls short of `target` when it is out of reach.
@@ -8042,6 +8056,17 @@ export function createCharacter(opts = {}) {
       const elbow = new THREE.Group();
       elbow.position.set(0, -0.26, 0.008);
       pivot.add(elbow);
+      // and at the elbow a bone that turns half as far as the forearm, for
+      // the sleeve over the joint (its turn taken from the forearm's each
+      // time the figure's matrices are brought up to date, whoever set it)
+      const elbowMid = new THREE.Group();
+      elbowMid.position.copy(elbow.position);
+      elbowMid.updateMatrix = function () {
+        this.quaternion.slerpQuaternions(Q_ID, elbow.quaternion, 0.5);
+        THREE.Object3D.prototype.updateMatrix.call(this);
+      };
+      pivot.add(elbowMid);
+      pivot.userData.elbowMid = elbowMid;
       // the sleeve: one length of cloth from the sleeve head to the cuff,
       // skinned to the shoulder, the upper arm and the forearm (bound once
       // the figure is built, below)
@@ -8911,8 +8936,8 @@ export function createCharacter(opts = {}) {
     if (eyes) gazeEyes(eyes, eyeMat, H.info.eyes, seed, ch, gz);
   }
   for (const limb of [...arms, ...legs]) {
-    const { elbow, knee, ankle, sleeve } = limb.userData;
-    bake(limb, new Set([elbow || knee, sleeve].filter(Boolean)));
+    const { elbow, knee, ankle, sleeve, elbowMid } = limb.userData;
+    bake(limb, new Set([elbow || knee, sleeve, elbowMid].filter(Boolean)));
     if (elbow) bake(elbow, new Set([limb.userData.hand].filter(Boolean)));
     if (elbow && elbow.userData.lace) {
       const { mat, attach } = elbow.userData.lace;
@@ -9029,11 +9054,12 @@ export function createCharacter(opts = {}) {
   }
   const trunk = chest || body;
   for (const arm of arms) {
-    // the sleeve's head with the body, the rest with the arm's two bones
+    // the sleeve's head with the body, the rest with the arm's two bones and
+    // the half-turned one at the elbow
     const { sleeve, elbow } = arm.userData;
     if (!sleeve) continue;
     root.updateMatrixWorld(true);
-    sleeve.bind(new THREE.Skeleton([arm.userData.clav || trunk, arm, elbow]));
+    sleeve.bind(new THREE.Skeleton([arm.userData.clav || trunk, arm, elbow, arm.userData.elbowMid]));
   }
   if (legMesh) {
     // the pelvis, then each leg's thigh, shin and foot, left (+x) first
