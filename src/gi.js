@@ -160,9 +160,11 @@ export const GI = {
   get envDiffuse() { return uParams[1]; },
   get occlusion() { return uOccP[1]; },
   set occlusion(v) { uOccP[1] = v; },
+  // how many figures shade each pixel, at most (src/perf.js)
+  maxOccluders: NOCC,
   // columns: [{ x, z, r, top }], nearest first; the rest are dropped
   setOccluders(cols) {
-    const n = Math.min(cols.length, NOCC);
+    const n = Math.min(cols.length, NOCC, this.maxOccluders);
     for (let i = 0; i < n; i++) {
       const c = cols[i];
       uOcc[i * 4] = c.x; uOcc[i * 4 + 1] = c.z; uOcc[i * 4 + 2] = c.r; uOcc[i * 4 + 3] = c.top;

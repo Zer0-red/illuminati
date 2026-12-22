@@ -36,11 +36,23 @@ mistake. There are four endings.
 
 ## Graphics
 
-The pause menu (Esc) toggles **Graphics: High / Balanced**, and the choice
-is remembered. High renders shadows at 2048 px with ambient occlusion,
-4× MSAA and depth of field in conversations. Balanced halves the shadow
-resolution, drops those three, and takes fewer volumetric, parallax and
-dust samples for laptops. `?quality=balanced` in the URL selects it too.
+The pause menu (Esc) cycles **Graphics: Auto / High / Balanced / Low**, and
+the choice is remembered. `?quality=auto|high|balanced|low` in the URL selects
+it too.
+
+- **Auto** (the default) starts from a guess at the graphics chip and moves
+  down a tier if the machine cannot keep up.
+- **High** renders shadows at 2048 px with ambient occlusion, 4× MSAA, live
+  floor reflections and depth of field in conversations.
+- **Balanced** halves the shadow resolution, drops those four, and takes fewer
+  lights and fewer volumetric, parallax and dust samples.
+- **Low** goes further on each of these and leaves the stone walls flat.
+
+At every tier the resolution is capped, eases down while frames come late, and
+comes back when there is room (`src/perf.js`). Heavy meshes are drawn with
+lighter index lists in the distance, in the floor's reflection and in the
+shadow maps, worked out by a background worker once the game is up
+(`src/lod.js`).
 
 What the shaders do:
 

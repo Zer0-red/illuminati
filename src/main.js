@@ -21,6 +21,8 @@ import { createComposer } from './postfx.js';
 import { createDust } from './dust.js';
 import { setParallaxQuality } from './pom.js';
 import { ledgerModel, obsidianKey } from './props.js';
+import { LOD, buildLods } from './lod.js';
+import { Performance } from './perf.js';
 import { UI } from './ui.js';
 import { materials } from './materials.js';
 import { A, loadAssets } from './assets.js';
@@ -128,13 +130,13 @@ class Game {
 
   initRenderer() {
     const r = (this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' }));
-    r.setPixelRatio(Math.min(devicePixelRatio, 1.5));
     r.toneMapping = THREE.ACESFilmicToneMapping;
     r.toneMappingExposure = 1.3;
     r.outputColorSpace = THREE.SRGBColorSpace;
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFShadowMap;
     $('stage').appendChild(r.domElement);
+    this.perf = new Performance(r, { apply: (q, s) => this.applyTier(q, s), resize: () => this.resize() });
   }
 
   initScene() {
@@ -184,12 +186,11 @@ class Game {
     this.player = new Player(scene);
     this.player.stepCallback = (p) => this.audio.footstep(ROOMS[p.room]?.floor, p.mode);
     this.rig = new CameraRig(camera);
-    const q = new URLSearchParams(location.search).get('quality') || localStorage.getItem('ordo-quality') || 'high';
+    const q = this.perf.tier;
     this.lights.rooms = ROOMS;
-    this.post = createComposer(this.renderer, scene, camera, q === 'balanced' ? 'balanced' : 'high', this.lights.volume);
-    this.lights.enableShadows(q === 'balanced' ? 1024 : 2048);
-    setParallaxQuality(this.post.quality);
-    this.dust = createDust(this.lights.volume, q === 'balanced' ? 1600 : 3200);
+    this.post = createComposer(this.renderer, scene, camera, q, this.lights.volume);
+    this.dust = createDust(this.lights.volume);
+    this.applyTier(q, this.perf.settings);
     scene.add(this.dust.points);
     this.mirror = new FloorReflection(this.renderer);
     this.mirror.hidden.push(this.dust.points);
@@ -212,6 +213,20 @@ class Game {
       if (n.kind === 'guest' && !n.id && !n.dancer) n.murmur = MURMURS[i++ % MURMURS.length];
     }
     this.tagShadowLayers();
+    LOD.closeShadow = this.playerLight.shadow.camera;
+    buildLods(scene, [this.player.char.root, ...this.npcs.all.map((n) => n.char.root)]);
+  }
+
+  // Set everything a tier of graphics decides (src/perf.js).
+  applyTier(q, s) {
+    if (this.post.quality !== q) this.post.setQuality(q);
+    this.lights.enableShadows(s.shadow);
+    this.lights.setActive(s.lights);
+    setParallaxQuality(q);
+    this.dust.setCount(s.dust);
+    GI.maxOccluders = s.occluders;
+    LOD.pixels = s.lod;
+    this.showQuality?.();
   }
 
   // The one shadow-casting light hangs in a single room, and the walls keep
@@ -239,6 +254,12 @@ class Game {
     }
     this.scene.traverse((o) => { if (o.isMesh && o.layers.mask === 1) o.layers.enableAll(); });
     this.lights.shadowLayers = layers;
+    // The lamp by the player's shoulder is there to model figures: only they
+    // are drawn into its map, not the whole house round them each frame.
+    const FIGURES = 30;
+    this.scene.traverse((o) => { if (o.isMesh) o.layers.disable(FIGURES); });
+    for (const c of [this.player.char, ...this.npcs.all.map((n) => n.char)]) c.root.traverse((o) => { if (o.isMesh) o.layers.enable(FIGURES); });
+    this.playerLight.shadow.camera.layers.set(FIGURES);
   }
 
   buildEnvironment() {
@@ -281,7 +302,7 @@ class Game {
 
   resize() {
     const w = innerWidth, h = innerHeight;
-    const pr = Math.min(devicePixelRatio, 1.5);
+    const pr = this.perf.ratio(w, h);
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h);
     this.camera.aspect = w / h;
@@ -289,9 +310,15 @@ class Game {
     this.post.setSize(w, h, pr);
     this.mirror.setSize(w * pr, h * pr);
     this.viewH = h * pr;
+    this.lensChanged();
     WIG_VIEW_H.value = this.viewH;
+  }
+
+  // the size things are drawn at: the frame's height and the angle of view
+  lensChanged() {
     this.lights.setViewport(this.viewH, this.camera.fov);
     this.dust.setViewport(this.viewH, this.camera.fov);
+    LOD.pxPerM = this.viewH / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2));
   }
 
   // ---------------------------------------------------------------- screens
@@ -327,15 +354,11 @@ class Game {
     $('btn-journal').addEventListener('click', () => { this.setPaused(false); this.openJournal(); });
     $('btn-restart').addEventListener('click', () => { this.clearSave(); location.reload(); });
     const qBtn = $('btn-quality');
-    const showQ = () => { qBtn.textContent = `Graphics: ${this.post.quality === 'high' ? 'High' : 'Balanced'}`; };
+    const name = { high: 'High', balanced: 'Balanced', low: 'Low' };
+    const showQ = () => { qBtn.textContent = `Graphics: ${this.perf.choice === 'auto' ? `Auto (${name[this.perf.tier]})` : name[this.perf.tier]}`; };
+    this.showQuality = showQ;
     showQ();
-    qBtn.addEventListener('click', () => {
-      this.post.setQuality(this.post.quality === 'high' ? 'balanced' : 'high');
-      this.lights.enableShadows(this.post.quality === 'high' ? 2048 : 1024);
-      setParallaxQuality(this.post.quality);
-      try { localStorage.setItem('ordo-quality', this.post.quality); } catch { /* private mode */ }
-      showQ();
-    });
+    qBtn.addEventListener('click', () => this.perf.cycle());
     $('btn-again').addEventListener('click', () => { this.clearSave(); location.reload(); });
     // the night is kept when the tab is put away or closed
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.saveGame(); });
@@ -1270,8 +1293,13 @@ class Game {
     const here = ROOMS[roomAt(this.camera.position.x, this.camera.position.z)];
     this.mirror.enabled = this.probe && this.post.quality === 'high' && !!here && (here.floor === 'marble' || here.floor === 'parquet');
     this.updateOccluders();
+    this.lights.tickShadow(this.perf.settings.shadowEvery);
     this.mirror.render(this.scene, this.camera);
+    // (the mirror's render has just brought every matrix up to date)
+    this.scene.matrixWorldAutoUpdate = !this.mirror.uniforms.uReflOn.value;
     this.post.composer.render(dt);
+    this.scene.matrixWorldAutoUpdate = true;
+    this.perf.frame(!this.probe || this.painting !== false || !LOD.done);
     input.endFrame();
   }
 
@@ -1336,7 +1364,7 @@ class Game {
             this.lights.timer = 0;
             this.lights.update(1, 0, at, vis);
           }
-          this.renderer.shadowMap.needsUpdate = true;
+          this.renderer.shadowMap.needsUpdate = this.lights.spot.light.shadow.needsUpdate = true;
           const c = await captureSH(this.renderer, this.scene, at, size);
           for (const v of c) sh.push(+v.toPrecision(4));
         }
@@ -1623,6 +1651,10 @@ class Game {
     const vis = this.visibleRooms;
     for (const [id, g] of Object.entries(this.world.roomGroups)) g.visible = vis.has(id);
     for (const s of this.npcs.sentinels) s.char.root.visible = vis.has(s.room);
+    // a room come into view brings its own shadows with it
+    const key = [...vis].join();
+    if (key !== this.shownRooms) this.lights.spot.light.shadow.needsUpdate = true;
+    this.shownRooms = key;
   }
 
   isViolating() {
@@ -1760,8 +1792,7 @@ class Game {
     }
     if (this.rig.fovChanged) {
       this.rig.fovChanged = false;
-      this.lights.setViewport(this.viewH, this.camera.fov);
-      this.dust.setViewport(this.viewH, this.camera.fov);
+      this.lensChanged();
     }
 
     if (playing && !this.inScene) this.rules(dt);

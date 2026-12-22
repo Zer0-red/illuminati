@@ -90,6 +90,7 @@ export function createDust(volume, count = 3200) {
   pts.name = 'dust';
   return {
     points: pts,
+    setCount(n) { g.setDrawRange(0, Math.min(n, count)); },
     update(t, camera) {
       mat.uniforms.time.value = t;
       // centred ahead of the camera, so most motes are in view

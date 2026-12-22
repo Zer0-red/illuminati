@@ -1,7 +1,8 @@
 // Multisampled scene render, ground-truth ambient occlusion, a shallow depth
 // of field for conversations, bloom for candle flames, then a film-like grade:
 // vignette, grain, slight chromatic fringe, and a red pulse with suspicion.
-// 'high' quality runs everything; 'balanced' drops the AO, DoF and MSAA.
+// 'high' quality runs everything; 'balanced' drops the AO, DoF and MSAA, and
+// 'low' marches the air more coarsely still.
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -487,6 +488,8 @@ const GradeShader = {
   `,
 };
 
+const VOL_STEPS = { high: 10, balanced: 5, low: 3 };
+
 export function createComposer(renderer, scene, camera, quality = 'high', volume) {
   const size = renderer.getSize(new THREE.Vector2());
   const target = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: quality === 'high' ? 4 : 0 });
@@ -495,7 +498,7 @@ export function createComposer(renderer, scene, camera, quality = 'high', volume
   const composer = new EffectComposer(renderer, target);
   composer.addPass(new RenderPass(scene, camera));
   const vol = new VolumePass(camera, volume);
-  vol.setSteps(quality === 'high' ? 10 : 5);
+  vol.setSteps(VOL_STEPS[quality]);
   composer.addPass(vol);
   const ao = new GTAOPass(scene, camera, size.x, size.y);
   ao.blendIntensity = 0.85;
@@ -569,7 +572,7 @@ export function createComposer(renderer, scene, camera, quality = 'high', volume
     setQuality(q) {
       this.quality = q;
       ao.enabled = q === 'high';
-      vol.setSteps(q === 'high' ? 10 : 5);
+      vol.setSteps(VOL_STEPS[q]);
       if (q !== 'high') dof.enabled = false;
       composer.renderTarget1.samples = composer.renderTarget2.samples = q === 'high' ? 4 : 0;
       composer.renderTarget1.dispose();

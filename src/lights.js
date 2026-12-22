@@ -92,6 +92,7 @@ export class LightManager {
       scene.add(l);
       this.pool.push({ light: l, src: null, level: 0 });
     }
+    this.active = count;
     this.timer = 0;
     this.spot = null;
     this.rooms = {};
@@ -124,6 +125,29 @@ export class LightManager {
     this.relSrc = [];
   }
 
+  // How many of the pool really light the scene. Each costs every pixel of
+  // every surface; the sources that lose theirs are laid on by the volume
+  // pass instead, as the far ones always are. (Hidden, not merely dark: the
+  // shaders are then compiled for fewer lights.)
+  setActive(n) {
+    this.active = Math.min(n, this.pool.length);
+    this.pool.forEach((slot, i) => {
+      slot.light.visible = i < this.active;
+      if (i >= this.active) slot.src = null;
+    });
+    this.timer = 0;
+  }
+
+  // The room's shadow map is drawn again only every so many frames: the
+  // light stands still, and the guests turn slowly under it.
+  tickShadow(every) {
+    const sh = this.spot.light.shadow;
+    sh.autoUpdate = false;
+    this.shadowAge = (this.shadowAge || 0) + 1;
+    if (this.shadowAge >= every && this.spot.light.intensity > 0) sh.needsUpdate = true;
+    if (sh.needsUpdate) this.shadowAge = 0;
+  }
+
   // A shaft of moonlight: the window rectangle (corner, edge across, edge up)
   // swept along the light's direction until it reaches the floor.
   addShaft(room, corner, across, up, dir, { color = 0x8fa6e0, strength = 1, panes = [2, 4] } = {}) {
@@ -154,6 +178,7 @@ export class LightManager {
         sh.map.dispose();
         sh.map = null;
       }
+      sh.needsUpdate = true;
     }
   }
 
@@ -258,13 +283,14 @@ export class LightManager {
       this.relSrc = cands.slice(0, this.pool.length + RELIGHT).map((c) => c[1]);
       this.volShafts = this.shafts.filter((sh) => visibleRooms.has(sh.room))
         .sort((a, b) => a.center.distanceTo(focus) - b.center.distanceTo(focus)).slice(0, VOL_SHAFTS);
-      const chosen = new Set(cands.slice(0, this.pool.length).map((c) => c[1]));
+      const chosen = new Set(cands.slice(0, this.active).map((c) => c[1]));
       // Keep slots whose source is still chosen.
       for (const slot of this.pool) {
         if (slot.src && chosen.has(slot.src)) chosen.delete(slot.src);
         else slot.src = null;
       }
-      for (const slot of this.pool) {
+      for (let i = 0; i < this.active; i++) {
+        const slot = this.pool[i];
         if (slot.src) continue;
         const next = chosen.values().next();
         if (next.done) break;
@@ -313,6 +339,7 @@ export class LightManager {
             l.target.updateMatrixWorld();
             // only what stands in the light's own room casts into its map
             l.shadow.camera.layers.set(this.shadowLayers?.[s.room] ?? 0);
+            l.shadow.needsUpdate = true;
           }
         }
       } else if (sp.src) sp.level = Math.min(1, sp.level + dt * 1.5);

@@ -11,9 +11,9 @@ import * as THREE from 'three';
 export const POM = { steps: 20 };
 const pomMaterials = [];
 
-// 'high' marches 20 layers, 'balanced' 8.
+// 'high' marches 20 layers, 'balanced' 8; 'low' leaves the walls flat.
 export function setParallaxQuality(q) {
-  const steps = q === 'high' ? 20 : 8;
+  const steps = q === 'high' ? 20 : q === 'low' ? 0 : 8;
   if (steps === POM.steps) return;
   POM.steps = steps;
   for (const m of pomMaterials) m.needsUpdate = true;
@@ -36,6 +36,9 @@ export function parallax(mat, { depth = 0.03, lo = 0.015, hi = 0.22 } = {}) {
           vec3 c = textureGrad(map, uv, gx, gy).rgb;
           return smoothstep(pomRange.x, pomRange.y, dot(c, vec3(0.3, 0.55, 0.15)));
         }
+        #if POM_STEPS == 0
+        vec2 pomOffset(vec2 uv) { return vec2(0.0); }
+        #else
         vec2 pomOffset(vec2 uv) {
           vec3 V = normalize(vViewPosition);
           vec3 N = normalize(vNormal) * (gl_FrontFacing ? 1.0 : -1.0);
@@ -70,6 +73,7 @@ export function parallax(mat, { depth = 0.03, lo = 0.015, hi = 0.22 } = {}) {
           float w = after / (after - before + 1e-5);
           return mix(cuv, prev, clamp(w, 0.0, 1.0)) - uv;
         }
+        #endif
         void main() {`)
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n  vec2 pomOff = pomOffset(vMapUv);')
       .replace('#include <map_fragment>', swap('map_fragment', 'vMapUv'))
