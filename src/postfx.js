@@ -107,6 +107,15 @@ const VolumeShader = /* glsl */ `
         if (!(any(isnan(nb)) || any(isinf(nb)))) m = max(m, dot(min(nb, vec3(48.0)), vec3(0.2126, 0.7152, 0.0722)));
       }
       float l = dot(col, vec3(0.2126, 0.7152, 0.0722)), cap = 6.0 * m + 2.0;
+      // (nor two or three together, caught on a hair or the edge of a mask,
+      // with nothing of the kind a few pixels off)
+      float ring = 0.0;
+      for (int k = 0; k < 4; k++) {
+        vec2 o = k == 0 ? vec2(2.0, 1.0) : k == 1 ? vec2(-1.0, 2.0) : k == 2 ? vec2(-2.0, -1.0) : vec2(1.0, -2.0);
+        vec3 nb = texture2D(tDiffuse, vUv + o * tx * 1.6).rgb;
+        if (!(any(isnan(nb)) || any(isinf(nb)))) ring = max(ring, dot(min(nb, vec3(48.0)), vec3(0.2126, 0.7152, 0.0722)));
+      }
+      cap = min(cap, 6.0 * ring + 4.0);
       if (l > cap) col *= cap / l;
     }
     float depth = texture2D(tDepth, vUv).x;
