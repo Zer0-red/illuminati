@@ -181,13 +181,13 @@ export class NPCManager {
     const face = (x, z, tx, tz) => Math.atan2(tx - x, tz - z);
 
     // ---------------- named characters
-    this.add({ build: 'robe', robe: 0x09090b, mask: 'bauta', headwear: 'tricorn', trim: 0x8a6a2a, fold: false }, { id: 'majordomo', name: 'The Majordomo', x: 0, z: 2.0, facing: 0, room: 'foyer' });
-    const lady = this.add({ build: 'gown', robe: 0x1a1a1e, mask: 'feather', headwear: 'bun', hair: 0xd2cabe, skin: 0xe0c8b0 }, { id: 'lady', name: 'The Lady in Feathers', smile: [0.55, 0.1], x: 5.6, z: -11.2, facing: face(5.6, -11.2, 3, -13), room: 'ballroom' });
+    this.add({ spine: true, build: 'robe', robe: 0x09090b, mask: 'bauta', headwear: 'tricorn', trim: 0x8a6a2a, fold: false }, { id: 'majordomo', name: 'The Majordomo', x: 0, z: 2.0, facing: 0, room: 'foyer' });
+    const lady = this.add({ spine: true, build: 'gown', robe: 0x1a1a1e, mask: 'feather', headwear: 'bun', hair: 0xd2cabe, skin: 0xe0c8b0 }, { id: 'lady', name: 'The Lady in Feathers', smile: [0.55, 0.1], x: 5.6, z: -11.2, facing: face(5.6, -11.2, 3, -13), room: 'ballroom' });
     this.giveGoblet(lady, 'brass_goblet_02');
-    this.add({ build: 'robe', robe: 0x5a0508, mask: 'bauta', headwear: 'hood', hoodColor: 0x5a0508, trim: 0x9a7a2a, trimMetal: true, fold: false }, { id: 'cardinal', name: 'The Cardinal', x: -5.8, z: -12.4, facing: face(-5.8, -12.4, -3, -14), room: 'ballroom' });
-    const banker = this.add({ build: 'robe', robe: 0x0a0a0c, mask: 'gold', headwear: 'tricorn', trim: 0x8a6a2a, trimMetal: true, fold: false }, { id: 'banker', name: 'The Banker', x: 6.2, z: -24.2, facing: face(6.2, -24.2, 3, -22), room: 'ballroom' });
+    this.add({ spine: true, build: 'robe', robe: 0x5a0508, mask: 'bauta', headwear: 'hood', hoodColor: 0x5a0508, trim: 0x9a7a2a, trimMetal: true, fold: false }, { id: 'cardinal', name: 'The Cardinal', x: -5.8, z: -12.4, facing: face(-5.8, -12.4, -3, -14), room: 'ballroom' });
+    const banker = this.add({ spine: true, build: 'robe', robe: 0x0a0a0c, mask: 'gold', headwear: 'tricorn', trim: 0x8a6a2a, trimMetal: true, fold: false }, { id: 'banker', name: 'The Banker', x: 6.2, z: -24.2, facing: face(6.2, -24.2, 3, -22), room: 'ballroom' });
     banker.play = coinTrick(banker);
-    this.add({ build: 'robe', robe: 0x1a140e, mask: 'scholar', headwear: 'none', hair: 0xcfc8b8, bands: true, gloves: 'white', fold: false }, { id: 'librarian', name: 'The Librarian', x: -15.1, z: -16.3, facing: face(-15.1, -16.3, -17, -14.5), room: 'library' });
+    this.add({ spine: true, build: 'robe', robe: 0x1a140e, mask: 'scholar', headwear: 'none', hair: 0xcfc8b8, bands: true, gloves: 'white', fold: false }, { id: 'librarian', name: 'The Librarian', x: -15.1, z: -16.3, facing: face(-15.1, -16.3, -17, -14.5), room: 'library' });
     // those you speak with talk with their hands while their lines play
     for (const id of ['majordomo', 'cardinal', 'librarian']) this.named[id].play = talkingHands(this.named[id]);
     this.add({ build: 'robe', robe: 0x0a0506, mask: 'red', headwear: 'hood', staff: true }, { id: 'warden', name: 'The Warden', x: 0, z: -27.3, facing: 0, room: 'ballroom', watcher: false });
@@ -204,7 +204,7 @@ export class NPCManager {
         const x = cx + Math.cos(a) * 0.85, z = cz + Math.sin(a) * 0.85;
         // one or two in each group talk with their hands
         const talker = i < Math.max(1, n - 1);
-        const g = this.add(this.randomGuest(r, talker ? { fold: false } : {}), { x, z, facing: face(x, z, cx, cz), room: 'ballroom' });
+        const g = this.add(this.randomGuest(r, talker ? { fold: false, spine: true } : { spine: true }), { x, z, facing: face(x, z, cx, cz), room: 'ballroom' });
         g.cluster = cl;
         cl.members.push(g);
         // (the goblet first: a talker holds it in the hand that rests)
@@ -238,13 +238,13 @@ export class NPCManager {
 
     // ---------------- foyer
     for (const [x, z, tx, tz] of [[-5.2, -2.8, -4.4, -3.6], [-4.4, -3.6, -5.2, -2.8], [5.4, 2.5, 4.6, 3.1], [4.6, 3.1, 5.4, 2.5]]) {
-      this.add(this.randomGuest(r), { x, z, facing: face(x, z, tx, tz), room: 'foyer' });
+      this.add(this.randomGuest(r, { spine: true }), { x, z, facing: face(x, z, tx, tz), room: 'foyer' });
     }
 
     // ---------------- library & gallery visitors
-    this.add(this.randomGuest(r), { x: -21.2, z: -20.2, facing: -Math.PI / 2, room: 'library' });
-    this.add(this.randomGuest(r, { build: 'gown', headwear: 'bun' }), { x: -12.2, z: -22.6, facing: Math.PI / 2, room: 'library' });
-    this.add(this.randomGuest(r), { x: 11.6, z: -12.6, facing: -Math.PI / 2, room: 'gallery' });
+    this.add(this.randomGuest(r, { spine: true }), { x: -21.2, z: -20.2, facing: -Math.PI / 2, room: 'library' });
+    this.add(this.randomGuest(r, { build: 'gown', headwear: 'bun', spine: true }), { x: -12.2, z: -22.6, facing: Math.PI / 2, room: 'library' });
+    this.add(this.randomGuest(r, { spine: true }), { x: 11.6, z: -12.6, facing: -Math.PI / 2, room: 'gallery' });
     const s1 = this.add(this.randomGuest(r, { build: 'gown', headwear: 'bun', spine: true }), { x: 12, z: -24, facing: 0, room: 'gallery' });
     s1.stroll = { room: 'gallery', wait: 3 };
     this.strollers.push(s1);
@@ -634,9 +634,13 @@ export class NPCManager {
     st.u = Math.min(1, st.u + dt / (1.3 / tp));
     const hold = st.from + (st.on - st.from) * ease(0.15, 0.8, st.u);
     const shift = hold * 0.85 + Math.sin(t * 0.71 * tp + k * 2.3) * 0.15;
-    b.rotation.z = shift * 0.016;
+    // with a spine the hips go well over, the shoulders tilting back the
+    // other way to keep the head above the feet (contrapposto); all of a
+    // piece, any more than a touch of it was a skittle rocking
+    const sup = n.char.chest && n.pose === 'stand' ? 1 : 0;
+    b.rotation.z = shift * (0.016 + 0.012 * sup);
     b.rotation.y *= Math.exp(-dt * 4); // settling from the last stride
-    b.position.x = shift * 0.018;
+    b.position.x = shift * (0.018 + 0.012 * sup);
     b.position.y = (n.baseBodyY || 0) + breath * 0.0035;
     // the speaker leans in and beats out the phrase with small nods; a
     // listener nods slowly along. (The lean and each kind of nod eased in
@@ -674,9 +678,23 @@ export class NPCManager {
     b.rotation.x = (n.baseLean || 0) + lean + breath * 0.006;
     const chest = n.char.chest;
     if (chest) {
-      // (the shoulders tilting a little against the hips)
-      const f = Math.exp(-dt * 4);
-      chest.rotation.set(chest.rotation.x * f, chest.rotation.y * f, chest.rotation.z * f - (1 - f) * shift * 0.035, 'YXZ');
+      const f = Math.exp(-dt * 4), g = 1 - f;
+      if (sup) {
+        // the shoulders come round after the eyes and the head, a third of
+        // the way and late, as a listener turns to whoever has begun to
+        // speak; the breath lifts them; and the one who speaks leans on the
+        // phrase from the waist
+        const cy = (n.chestY ||= { x: 0, v: 0 });
+        spring(cy, clampAbs((n.headYaw || 0) * 0.34, 0.3) + Math.sin(t * 0.37 * tp + k * 1.9) * 0.025, 2.6, dt);
+        const px = 0.014 * breath + 1.1 * n.nod * 0.5 + lean * 0.8;
+        chest.rotation.set(
+          chest.rotation.x * f + g * px,
+          chest.rotation.y * f + g * cy.x,
+          chest.rotation.z * f - g * (shift * 0.05 + Math.sin(t * 0.53 * tp + k) * 0.008), 'YXZ');
+      } else {
+        // (the shoulders tilting a little against the hips)
+        chest.rotation.set(chest.rotation.x * f, chest.rotation.y * f, chest.rotation.z * f - g * shift * 0.035, 'YXZ');
+      }
       n.chestNet = b.rotation.y + chest.rotation.y;
     }
     speakJaw(n, t, n.speakUntil > t || (cl && cl.members[cl.speaker] === n), dt);

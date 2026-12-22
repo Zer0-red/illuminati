@@ -47,7 +47,7 @@ function coinRelief() {
 export function coinTrick(npc) {
   const ch = npc.char;
   const [right, left] = reachingArms(ch);
-  for (const k of ['upper', 'fore', 'elbow', 'hand']) ch.body.remove(left[k]);
+  for (const k of ['upper', 'fore', 'elbow', 'hand']) left[k].removeFromParent();
   coinMat ||= new THREE.MeshStandardMaterial({ color: 0xd8aa48, metalness: 1, roughness: 0.3, bumpMap: coinRelief(), bumpScale: 3 });
   const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.0135, 0.0135, 0.0024, 24).rotateX(Math.PI / 2), coinMat);
   right.hand.add(coin);
@@ -151,8 +151,8 @@ export function talkingHands(npc) {
     hand.updateMatrix();
     const grip = V(0, -0.07, -0.026).applyMatrix4(hand.matrix);
     // (measured on its own, so its height is in the body's units)
-    const parent = goblet.parent;
-    parent.remove(goblet);
+    const parent = ch.armFrame || goblet.parent;
+    goblet.removeFromParent();
     goblet.position.set(0, 0, 0);
     goblet.updateMatrixWorld(true);
     _box.setFromObject(goblet);

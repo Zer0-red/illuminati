@@ -7,9 +7,9 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { TonePass } from './tone.js';
 import { VOL_LIGHTS, VOL_SHAFTS, RELIGHT } from './lights.js';
 
 // Participating media, from the scene's depth: the glow of air around every
@@ -257,8 +257,8 @@ class VolumePass extends Pass {
         time: { value: 0 },
         media: { value: new THREE.Vector4(0.0003, 0, 1, 0) },
         mistTint: { value: new THREE.Color(0x8090a8) },
-        shaftGain: { value: 0.09 },
-        glowGain: { value: 0.0011 },
+        shaftGain: { value: 0.03 },
+        glowGain: { value: 0.0006 },
         relightGain: { value: 0.35 },
       },
       vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
@@ -310,6 +310,7 @@ class DofPass extends Pass {
         strength: { value: 1.4 },
         maxCoc: { value: 9 },
         texel: { value: new THREE.Vector2() },
+        fill: { value: 1 },
       },
       vertexShader: /* glsl */ `
         varying vec2 vUv;
@@ -319,6 +320,7 @@ class DofPass extends Pass {
         uniform sampler2D tDiffuse, tDepth;
         uniform float near, far, focus, strength, maxCoc;
         uniform vec2 texel;
+        uniform float fill;
         varying vec2 vUv;
         #define TAPS 56
         float dist(vec2 uv) {
@@ -337,15 +339,25 @@ class DofPass extends Pass {
           vec3 acc = texture2D(tDiffuse, vUv).rgb;
           float wsum = 1.0;
           for (int i = 0; i < TAPS; i++) {
-            float f = (float(i) + 0.5) / float(TAPS);
-            float r = sqrt(f) * maxCoc;
+            // (the second time over, a few taps in the space between the
+            // first pass's, to close the pattern they leave)
+            float n = fill < 1.0 ? 18.0 : float(TAPS);
+            if (float(i) >= n) break;
+            float f = (float(i) + 0.5) / n;
+            float r = sqrt(f) * maxCoc * fill;
             float a = float(i) * 2.39996323;
             vec2 uv = vUv + vec2(cos(a), sin(a)) * r * texel;
             float zs = dist(uv);
             float cs = coc(zs);
             if (zs > z0) cs = min(cs, c0);
-            float w = smoothstep(r - 1.0, r + 0.5, cs);
-            acc += texture2D(tDiffuse, uv).rgb * w;
+            float w = smoothstep(r - 1.0, r + 0.5, cs * fill);
+            // each tap the mean of a short arc of the disc, or a glint
+            // between the taps breaks its blur up into a ring of dots
+            vec2 arc = vec2(-sin(a), cos(a)) * maxCoc * 0.085 * fill * texel, out1 = vec2(cos(a), sin(a)) * maxCoc * 0.05 * fill * texel;
+            vec3 tap = (texture2D(tDiffuse, uv + arc + out1).rgb + texture2D(tDiffuse, uv - arc + out1).rgb + texture2D(tDiffuse, uv - out1).rgb) / 3.0;
+            // and the very brightest held in, by a little
+            w *= 1.0 / (1.0 + 0.12 * max(tap.r, max(tap.g, tap.b)));
+            acc += tap * w;
             wsum += w;
           }
           gl_FragColor = vec4(acc / wsum, 1.0);
@@ -369,6 +381,13 @@ class DofPass extends Pass {
     u.tDepth.value = this.depth;
     u.near.value = this.camera.near;
     u.far.value = this.camera.far;
+    this.half ||= new THREE.WebGLRenderTarget(readBuffer.width, readBuffer.height, { type: THREE.HalfFloatType, depthBuffer: false });
+    if (this.half.width !== readBuffer.width || this.half.height !== readBuffer.height) this.half.setSize(readBuffer.width, readBuffer.height);
+    u.fill.value = 1;
+    renderer.setRenderTarget(this.half);
+    this.quad.render(renderer);
+    u.tDiffuse.value = this.half.texture;
+    u.fill.value = 0.26;
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
     this.quad.render(renderer);
   }
@@ -381,6 +400,10 @@ const GradeShader = {
     suspicion: { value: 0 },
     fade: { value: 0 },
     redFade: { value: 0 },
+    shadowTint: { value: new THREE.Vector3(0.93, 1.0, 1.1) },
+    lightTint: { value: new THREE.Vector3(1.03, 1.0, 0.94) },
+    vignette: { value: 0.42 },
+    grain: { value: 0.022 },
     resolution: { value: new THREE.Vector2(1, 1) },
   },
   vertexShader: /* glsl */ `
@@ -394,6 +417,8 @@ const GradeShader = {
     uniform float fade;
     uniform float redFade;
     uniform vec2 resolution;
+    uniform vec3 shadowTint, lightTint;
+    uniform float vignette, grain;
     varying vec2 vUv;
 
     float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
@@ -428,24 +453,22 @@ const GradeShader = {
         col = clamp((col + (n + s + e + w) * wt) / (1.0 + 4.0 * wt), 0.0, 1.0);
       }
 
-      // grade: crush shadows slightly, warm highlights, cool the lows
+      // grade: the lows lean to moonlight, the highs to candle flame
       float l = dot(col, vec3(0.299, 0.587, 0.114));
-      col = mix(col, col * vec3(0.92, 0.95, 1.08), smoothstep(0.25, 0.0, l) * 0.5);
-      col = mix(col, col * vec3(1.06, 0.98, 0.88), smoothstep(0.3, 0.9, l) * 0.5);
-      col = pow(col, vec3(1.06));
+      col *= mix(shadowTint, lightTint, smoothstep(0.04, 0.62, l));
 
       // vignette
-      float vig = smoothstep(0.85, 0.18, length(c * vec2(1.0, 0.9)));
-      col *= mix(0.35, 1.0, vig);
+      col *= 1.0 - vignette * smoothstep(0.32, 0.8, length(c * vec2(1.0, 0.9)));
 
       // suspicion: a slow red pulse closing in from the edges
       float pulse = 0.5 + 0.5 * sin(time * (2.0 + suspicion * 4.0));
       float edge = smoothstep(0.15, 0.75, length(c));
       col = mix(col, col * vec3(1.4, 0.35, 0.3) + vec3(0.08, 0.0, 0.0), edge * suspicion * (0.35 + 0.25 * pulse));
 
-      // film grain
+      // film grain: in the mid-tones, where film carries it, and hardly at
+      // all in the blacks, which it turned to a crawling grey weave
       float g = hash(uv * resolution + fract(time * 7.13)) - 0.5;
-      col += g * 0.045;
+      col += g * grain * smoothstep(0.0, 0.25, l) * (1.0 - 0.6 * l);
 
       // fades
       col = mix(col, vec3(0.25, 0.0, 0.01) * (0.6 + 0.4 * pulse), redFade);
@@ -504,13 +527,14 @@ export function createComposer(renderer, scene, camera, quality = 'high', volume
     dof.depth = ao.depthTexture = d;
     ao.gtaoMaterial.uniforms.tDepth.value = ao.pdMaterial.uniforms.tDepth.value = ao.depthRenderMaterial.uniforms.tDepth.value = d;
   };
-  const bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.6, 0.5, 0.9);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.4, 0.5, 0.9);
   // halation: the wider the glow, the warmer and redder it runs, as light
   // scatters back through the film base
   const tints = [[1, 1, 1], [1, 0.93, 0.85], [1, 0.82, 0.66], [1, 0.68, 0.48], [1, 0.52, 0.34]];
   bloom.bloomTintColors.forEach((c, i) => c.set(...tints[i]));
   composer.addPass(bloom);
-  composer.addPass(new OutputPass());
+  const tone = new TonePass();
+  composer.addPass(tone);
   const grade = new ShaderPass(GradeShader);
   composer.addPass(grade);
   return {
@@ -518,6 +542,7 @@ export function createComposer(renderer, scene, camera, quality = 'high', volume
     vol,
     bloom,
     grade,
+    tone,
     ao,
     dof,
     quality,

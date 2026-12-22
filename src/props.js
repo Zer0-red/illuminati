@@ -915,7 +915,9 @@ export function fireplace(ctx, x, z, ry, { w = 2.6, h = 2.0 } = {}) {
   }
   // hearth slab
   const [hx, hz] = loc(0, 0.84);
-  b.add(worldBox(w + 0.3, 0.04, 0.9, 1), m.marbleBlack, mtx(hx, 0.02, hz, 0, ry, 0));
+  // (honed, not polished: a polished one threw the fire's light back as a
+  // glowing ball lying on the floor)
+  b.add(worldBox(w + 0.3, 0.04, 0.9, 1), m.marbleHoned, mtx(hx, 0.02, hz, 0, ry, 0));
   // the fire's light comes from the mouth of the firebox, low: hung out in
   // the room at head height it mirrored in the polished black marble as a
   // bulb floating over the grate, a light the fire could never have cast

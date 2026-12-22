@@ -6956,6 +6956,15 @@ export function reachingArms(ch, { white = true, gripping = false, gripSide = 0 
   const o = ch.opts, gown = o.build === 'gown';
   const cloth = fabric(o.robe, gown ? (o.brocade ? 'brocade' : 'damask') : 'velvet');
   const glove = gloveMaterial(gown ? new THREE.Color(o.robe).getHSL({}).l > 0.25 : white);
+  // with a spine they hang from the chest, and what the hands do goes
+  // round with the shoulders: a frame on it, in the body's own measures
+  let frame = ch.body;
+  if (ch.chest) {
+    frame = new THREE.Group();
+    frame.position.y = -SPINE[0];
+    ch.chest.add(frame);
+    ch.armFrame = frame;
+  }
   return [-1, 1].map((s) => {
     const L1 = gown ? 0.27 : 0.3, L2 = gown ? 0.24 : 0.27;
     const shoulder = gown ? new THREE.Vector3(s * 0.14, 1.36, -0.01) : new THREE.Vector3(s * 0.17, 1.32, 0.07);
@@ -6965,7 +6974,7 @@ export function reachingArms(ch, { white = true, gripping = false, gripSide = 0 
     const upper = new THREE.Group(), fore = new THREE.Group();
     upper.position.copy(shoulder);
     fore.position.copy(shoulder).y -= L1;
-    ch.body.add(upper, fore);
+    frame.add(upper, fore);
     if (gown) {
       // a long glove under three tiers of lace, gathered at the elbow, each
       // longer and fuller than the one above, deepest at the back of the arm
@@ -7006,23 +7015,23 @@ export function reachingArms(ch, { white = true, gripping = false, gripSide = 0 
     // bodice as a stiff tube
     const anchor = new THREE.Group();
     anchor.position.copy(shoulder);
-    ch.body.add(anchor);
+    frame.add(anchor);
     // and a fourth at the elbow turned half as far as the forearm, which
     // the cloth over the joint follows: the sleeve goes round the bend in
     // two shallow turns, not one sharp one that left a corner on the
     // outside of the elbow and a fold through it inside
     const mid = new THREE.Group();
     mid.position.copy(fore.position);
-    ch.body.add(mid);
+    frame.add(mid);
     (ch.root || ch.body).updateMatrixWorld(true);
     sleeve.bind(new THREE.Skeleton([upper, fore, anchor, mid]));
     // (where the elbow is, for those who follow it)
     const elbow = new THREE.Group();
-    ch.body.add(elbow);
+    frame.add(elbow);
     const hand = new THREE.Mesh(handRig(s), gloveHandMaterial(glove));
     handShape(hand, gripping || gripSide === s ? 1 : 0);
     hand.scale.setScalar(gown ? 0.84 : 0.92);
-    ch.body.add(hand);
+    frame.add(hand);
     return { s, shoulder, upper, fore, mid, hand, elbow, L1, L2, wrist: new THREE.Vector3() };
   });
 }
@@ -7259,7 +7268,45 @@ export function reachArm(arm, target, pole, dir, up) {
 // ---------------------------------------------------------------- assembly
 
 const bakeCache = new Map();
-const spineGeoCache = new WeakMap(), clavGeoCache = new WeakMap();
+const spineGeoCache = new WeakMap(), clavGeoCache = new WeakMap(), waistGeoCache = new WeakMap();
+
+// The body under the clothes, skinned to the whole trunk as one (bone 0):
+// where the clothes are drawn round from the hips to the chest over the
+// waist, so is it, by a fifth bone at the pelvis. (Turning all with the
+// chest inside a bodice that turned by degrees, it came out through the silk
+// at the waist as a slit of bare skin.) Below the chest the jaw's place in
+// the weights is always empty, and the pelvis takes it.
+function waisted(g) {
+  let out = waistGeoCache.get(g);
+  if (out) return out;
+  const pos = g.attributes.position, si = g.attributes.skinIndex.array.slice(), sw = g.attributes.skinWeight.array.slice();
+  let any = false;
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i), w0 = sw[i * 4];
+    if (y >= SPINE[1] || w0 <= 0 || sw[i * 4 + 2] > 0) continue;
+    const w = smooth(SPINE[0], SPINE[1], y);
+    si[i * 4 + 2] = 4;
+    sw[i * 4] = w0 * w;
+    sw[i * 4 + 2] = w0 * (1 - w);
+    any = true;
+  }
+  out = g;
+  if (any) {
+    // (the shape and its morphs are shared, only the weights are its own)
+    out = new THREE.BufferGeometry();
+    for (const k in g.attributes) out.setAttribute(k, g.attributes[k]);
+    out.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
+    out.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+    out.setIndex(g.index);
+    for (const gr of g.groups) out.addGroup(gr.start, gr.count, gr.materialIndex);
+    out.morphAttributes = g.morphAttributes;
+    out.morphTargetsRelative = g.morphTargetsRelative;
+    out.boundingSphere = g.boundingSphere; out.boundingBox = g.boundingBox;
+    out.userData = g.userData;
+  }
+  waistGeoCache.set(g, out);
+  return out;
+}
 const _inv = new THREE.Matrix4();
 const _rel = new THREE.Matrix4();
 
@@ -9064,7 +9111,9 @@ export function createCharacter(opts = {}) {
       spined.push(sk);
     }
     root.updateMatrixWorld(true);
-    for (const sk of spined) sk.bind(new THREE.Skeleton(clavs.length ? [body, chest, ...clavs] : [body, chest]));
+    // (one skeleton for them all: its bones are read once a frame)
+    const skel = new THREE.Skeleton(clavs.length ? [body, chest, ...clavs] : [body, chest]);
+    for (const sk of spined) sk.bind(skel);
   }
   const trunk = chest || body;
   for (const arm of arms) {
@@ -9106,7 +9155,8 @@ export function createCharacter(opts = {}) {
     };
     ch.neck = neck;
     root.updateMatrixWorld(true);
-    human.bind(new THREE.Skeleton([trunk, head, jaw, neck]));
+    if (chest) for (const sk of [human, ...neckSkins]) sk.geometry = waisted(sk.geometry);
+    human.bind(new THREE.Skeleton(chest ? [trunk, head, jaw, neck, body] : [trunk, head, jaw, neck]));
     for (const sk of neckSkins) sk.bind(human.skeleton);
     human.castShadow = true;
   }

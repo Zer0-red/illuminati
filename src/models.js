@@ -6,6 +6,40 @@ const _box = new THREE.Box3();
 const _v = new THREE.Vector3();
 
 // Clone a model (or one named node of it) and scale it to a real-world size.
+// A set of candlesticks modelled together may keep every flame of the set in
+// one mesh, hung on one of them: its bounds then lie about where it stands
+// (the candelabrum is set down beside its pedestal) and the others' flames
+// burn in mid-air next to it. Only those over the stick itself are kept.
+function ownFlames(node) {
+  const flames = [], box = new THREE.Box3();
+  node.updateMatrixWorld(true);
+  node.traverse((o) => {
+    if (!o.isMesh) return;
+    if (/flame/i.test(o.material?.name || '')) flames.push(o);
+    else box.expandByObject(o);
+  });
+  if (box.isEmpty()) return;
+  box.expandByScalar(0.02);
+  for (const m of flames) {
+    if (m.userData.own) continue;
+    m.userData.own = true;
+    const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry;
+    const pos = g.attributes.position, keep = [];
+    for (let i = 0; i < pos.count; i += 3) {
+      _v.set(0, 0, 0);
+      for (let k = 0; k < 3; k++) _v.add(new THREE.Vector3().fromBufferAttribute(pos, i + k));
+      _v.divideScalar(3).applyMatrix4(m.matrixWorld);
+      if (_v.x > box.min.x && _v.x < box.max.x && _v.z > box.min.z && _v.z < box.max.z) keep.push(i, i + 1, i + 2);
+    }
+    if (!keep.length || keep.length === pos.count) continue;
+    const out = new THREE.BufferGeometry();
+    const p = new Float32Array(keep.length * 3);
+    keep.forEach((i, j) => { p[j * 3] = pos.getX(i); p[j * 3 + 1] = pos.getY(i); p[j * 3 + 2] = pos.getZ(i); });
+    out.setAttribute('position', new THREE.BufferAttribute(p, 3));
+    m.geometry = out;
+  }
+}
+
 export function cloneModel(id, { node, height, width, depth, maxDim, stretch } = {}) {
   const src = A.models[id];
   if (!src) return null;
@@ -13,6 +47,7 @@ export function cloneModel(id, { node, height, width, depth, maxDim, stretch } =
   if (node) {
     const n = src.getObjectByName(node);
     if (!n) return null;
+    ownFlames(n);
     obj = n.clone(true);
     obj.position.set(0, 0, 0);
   } else {
